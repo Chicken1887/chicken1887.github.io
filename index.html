@@ -36,7 +36,7 @@ header .top{display:flex;justify-content:space-between;align-items:center;gap:12
 h1{font-size:clamp(26px,5vw,36px);font-weight:800}
 #box{padding-top:14px;display:grid;gap:18px}
 .ki{display:grid;grid-template:"t g" "k k" "m m"/minmax(0,1fr) auto;gap:8px 12px;align-items:center}.ki strong{font-size:20px;grid-area:t}#kis{grid-area:k}#kimsg{grid-area:m}
-.ki #gear{grid-area:g;width:48px;height:48px;padding:0;display:grid;place-items:center}#gear svg{width:26px}
+.gx{grid-area:g;display:flex;gap:8px}.ki #gear{width:48px;height:48px;padding:0;display:grid;place-items:center}#gear svg{width:26px}
 @media(min-width:620px){.ki{grid-template:"t k g" "m m m"/auto minmax(0,1fr) auto}}
 .cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:4px 28px}
 .col{display:grid;grid-template-columns:minmax(0,1fr) auto 52px;align-items:center;gap:8px;min-height:54px}.col label{font-weight:400;overflow-wrap:anywhere}.col button{font-size:14px}
@@ -76,7 +76,7 @@ main{padding-block:28px 64px}
 main>section{display:grid;gap:18px}
 </style>
 <header><div class="in"><div class="top" id="top"><h1>Abfragetrainer</h1><button id="homeBtn" data-a="home" hidden>Zurück</button></div>
-<div id="box"><div class="ki" role="group" aria-label="KI-System"><strong>KI-System:</strong><span id="kis" class="row"></span><button id="gear" data-a="settings" aria-label="Einstellungen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path stroke-width="3" d="M12 2.5v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/></svg></button><p class="hint" id="kimsg" role="status"></p></div>
+<div id="box"><div class="ki" role="group" aria-label="KI-System"><strong>KI-System:</strong><span id="kis" class="row"></span><span class="gx"><button id="acc" data-a="konto" hidden></button><button id="gear" data-a="settings" aria-label="Einstellungen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path stroke-width="3" d="M12 2.5v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/></svg></button></span><p class="hint" id="kimsg" role="status"></p></div>
 <div class="duo"><div id="cal"><div class="ch"><h2 id="month"></h2><span id="streak"></span></div><div id="heat"></div><div id="legend"></div></div>
 <button class="plus" data-a="evnew" aria-label="Termin oder Abgabe eintragen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg><span>Termin oder Abgabe</span></button></div><div id="plan"></div></div></div></div></header>
 <style>
@@ -113,7 +113,10 @@ main>section{display:grid;gap:18px}
 <main class="in"><section id="app" aria-live="off"><p>Deine Sets werden geladen …</p></section></main>
 <script>
 {
-const STAND=!window.claude,KI={claude:'Claude',chatgpt:'ChatGPT',gemini:'Gemini'};
+const STAND=!window.claude,
+/* Firebase-Projekt für die Konten. Diese Werte sind nicht geheim, den Schutz übernehmen die Regeln in firestore.rules.
+   Solange sie leer sind, ist der Login ausgeblendet. */
+FB={apiKey:'',projectId:''},KT=STAND&&!!(FB.apiKey&&FB.projectId),KI={claude:'Claude',chatgpt:'ChatGPT'};
 const $=s=>document.querySelector(s),app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const FACH={Mathematik:'#b9d5e7',Deutsch:'#eabfb4',Englisch:'#ecdaa2',Latein:'#dcbcc8',Französisch:'#c3cfe9',Physik:'#d0c7e2',Chemie:'#f0cda8',Biologie:'#c5d6b7',Informatik:'#c8cdd2',Geschichte:'#dac7ae',Geographie:'#b6d6d0','Wirtschaft und Recht':'#a9cbd0',Religion:'#dec6de',Musik:'#f0c6ce',Sonstiges:'#d8d3c9'};
@@ -149,13 +152,14 @@ async function openStore(){
   }else{clearTimeout(t);
     try{sets=JSON.parse(localStorage.getItem(LS))||[]}catch{sets=[]}
     try{meta=okMeta(JSON.parse(localStorage.getItem(LM)))}catch{}
-    ready=true;loadMsg='Deine Daten liegen nur auf diesem Gerät in diesem Browser.'+(STAND?' Mit einem Backup sicherst du sie oder nimmst sie auf ein anderes Gerät mit.':'');render()}
+    ready=true;loadMsg='Deine Daten liegen nur auf diesem Gerät in diesem Browser.'+(KT?' Mit einem Konto hast du sie auf all deinen Geräten.':STAND?' Mit einem Backup sicherst du sie oder nimmst sie auf ein anderes Gerät mit.':'');render()}
 }
 function save(set){
+  set.u=Date.now();
   const i=sets.findIndex(x=>x.id===set.id);i<0?sets.push(set):sets[i]=set;
   put(set.id,set);
 }
-function put(id,doc){if(!db)return local();const p=pend[id]??={};p.next=copy(doc);if(!p.run)flush(id)}
+function put(id,doc){if(!db){touch(id);return local()}const p=pend[id]??={};p.next=copy(doc);if(!p.run)flush(id)}
 const direct=()=>!STAND&&meta.ki==='claude',kn=()=>KI[meta.ki];
 const saveMeta=()=>put('meta',meta);
 const inDir=s=>meta.folders.some(f=>f.id===s.folder)?s.folder:'';
@@ -170,10 +174,157 @@ async function flush(id){
 function local(){try{localStorage.setItem(LS,JSON.stringify(sets));localStorage.setItem(LM,JSON.stringify(meta));saveMsg=''}catch{saveMsg='Speichern ist in diesem Browser nicht möglich.'}note()}
 async function remove(id){
   const old=sets;sets=sets.filter(x=>x.id!==id);render();
-  if(!db)return local();
+  if(!db){touch(id);return local()}
   try{await db.doc(col+'/'+id).delete()}catch{sets=old;saveMsg='Das Set konnte nicht gelöscht werden.';render()}
 }
 const note=()=>{const e=$('#note');if(e)e.textContent=saveMsg};
+
+/* Konto: Anmelden und Abgleich über die REST-Schnittstellen von Firebase.
+   Jedes Lernset und "meta" (Ordner, Kalender, Farben) ist ein Dokument unter users/{uid}/items/{id}.
+   cl: s Anmeldung, owner Konto der Daten auf diesem Gerät, dirty noch nicht hochgeladen, rev Stand auf dem Server, srv zuletzt geholt */
+const LK='abfragetrainer.konto.v1',leer=()=>({s:null,owner:'',dirty:{},rev:{},srv:''});
+let cl=leer(),kstate='',epoch=0,running=false,again=false,timer=0,kmode='in';
+if(KT)try{cl={...leer(),...JSON.parse(localStorage.getItem(LK))}}catch{}
+const keep=()=>{try{localStorage.setItem(LK,JSON.stringify(cl))}catch{}};
+const kst=()=>({busy:'Wird abgeglichen …',off:'Keine Verbindung. Deine Änderungen sind auf diesem Gerät gespeichert und werden später hochgeladen.',err:'Der Abgleich hat nicht geklappt. Deine Änderungen sind auf diesem Gerät gespeichert.',auth:'Bitte melde dich neu an, damit deine Lernsets abgeglichen werden.'}[kstate]||'Mit deinem Konto abgeglichen.');
+const showK=()=>document.querySelectorAll('[data-kst]').forEach(e=>{if(cl.s)e.textContent=kst()});
+function touch(id){if(!KT||!cl.owner)return;cl.dirty[id]=(cl.dirty[id]||0)+1;keep();soon()}
+function soon(ms=1500){if(!cl.s)return;clearTimeout(timer);timer=setTimeout(sync,ms)}
+const KERR={EMAIL_EXISTS:'Zu dieser E-Mail-Adresse gibt es schon ein Konto. Melde dich an.',EMAIL_NOT_FOUND:'E-Mail oder Passwort stimmt nicht.',INVALID_PASSWORD:'E-Mail oder Passwort stimmt nicht.',INVALID_LOGIN_CREDENTIALS:'E-Mail oder Passwort stimmt nicht.',INVALID_EMAIL:'Das ist keine gültige E-Mail-Adresse.',WEAK_PASSWORD:'Das Passwort ist zu kurz.',PASSWORD_DOES_NOT_MEET_REQUIREMENTS:'Das Passwort ist zu einfach.',USER_DISABLED:'Dieses Konto ist gesperrt.',TOO_MANY_ATTEMPTS_TRY_LATER:'Zu viele Versuche. Warte ein paar Minuten.',OPERATION_NOT_ALLOWED:'Konten sind in Firebase noch nicht eingeschaltet.'};
+async function req(url,body,tok){
+  let r;try{r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...(tok?{Authorization:'Bearer '+tok}:{'X-Firebase-Locale':'de'})},body:JSON.stringify(body),signal:AbortSignal.timeout?.(30000)})}
+  catch{throw{off:true,msg:'Keine Verbindung. Prüfe dein Internet.'}}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const e=j.error||j[0]?.error||{},c=String(e.message||'').split(' ')[0];throw{status:r.status,code:c,st:e.status,msg:KERR[c]||'Das hat nicht geklappt. Versuch es später noch einmal.'}}
+  return j;
+}
+const authUrl=x=>'https://identitytoolkit.googleapis.com/v1/accounts:'+x+'?key='+FB.apiKey;
+const DOCS=`projects/${FB.projectId}/databases/(default)/documents`,FS='https://firestore.googleapis.com/v1/'+DOCS;
+const ses=(j,mail)=>({uid:j.localId||j.user_id,email:j.email||mail,tok:j.idToken||j.id_token,ref:j.refreshToken||j.refresh_token,exp:Date.now()+(+(j.expiresIn||j.expires_in||3600)-60)*1000});
+async function token(force){
+  if(!force&&Date.now()<cl.s.exp)return cl.s.tok;
+  const mine=epoch,j=await req('https://securetoken.googleapis.com/v1/token?key='+FB.apiKey,{grant_type:'refresh_token',refresh_token:cl.s.ref}).catch(e=>{throw e.status===400||e.status===401||e.status===403?{auth:true}:e});
+  if(mine!==epoch)throw{stale:true};
+  cl.s=ses(j,cl.s.email);keep();return cl.s.tok;
+}
+async function fs(path,body){try{return await req(FS+path,body,await token())}catch(e){if(e.status!==401)throw e;return req(FS+path,body,await token(true))}}
+async function pull(since){
+  const t=since?new Date(Date.parse(since)-10000).toISOString():'1970-01-01T00:00:00Z';
+  const rows=await fs('/users/'+cl.s.uid+':runQuery',{structuredQuery:{from:[{collectionId:'items'}],where:{fieldFilter:{field:{fieldPath:'srv'},op:'GREATER_THAN',value:{timestampValue:t}}},orderBy:[{field:{fieldPath:'srv'},direction:'ASCENDING'}]}});
+  return rows.filter(x=>x.document).map(({document:d})=>({id:d.name.split('/').pop(),name:d.name,json:d.fields.json?.stringValue,gone:!!d.fields.deleted?.booleanValue,srv:d.fields.srv?.timestampValue,time:d.updateTime}));
+}
+/* Auf zwei Geräten geändert: neuere Fassung des Sets, pro Karte der neuere Lernstand */
+function joinSet(a,b){
+  const[n,o]=(a.u||0)>=(b.u||0)?[a,b]:[b,a],old=new Map(o.cards.map(c=>[c.id,c]));
+  return{...n,cards:n.cards.map(c=>{const x=old.get(c.id);return x&&(x.u||0)>(c.u||0)?{...c,b:x.b,d:x.d,u:x.u}:c})};
+}
+const byId=(a,b)=>[...a,...b.filter(y=>!a.some(x=>x.id===y.id))];
+function joinMeta(a,b){
+  const log={...b.log};for(const k in a.log)log[k]=Math.max(+log[k]||0,+a.log[k]||0);
+  return okMeta({ki:a.ki,log,folders:byId(a.folders,b.folders),events:byId(a.events,b.events),colors:Object.fromEntries(['light','dark','fach'].map(k=>[k,{...b.colors[k],...a.colors[k]}]))});
+}
+function takeDocs(docs){
+  let ch=false;
+  for(const d of docs){
+    if(d.srv>cl.srv)cl.srv=d.srv;
+    if(cl.rev[d.id]===d.time)continue;
+    cl.rev[d.id]=d.time;
+    let x=null;if(!d.gone)try{x=JSON.parse(d.json)}catch{continue}
+    const mine=cl.dirty[d.id];ch=true;
+    if(d.id==='meta'){if(x)meta=mine?joinMeta(meta,okMeta(x)):okMeta(x);continue}
+    if(x&&!Array.isArray(x.cards))continue;
+    const i=sets.findIndex(s=>s.id===d.id);
+    if(x)x.id=d.id;
+    if(mine){if(i<0){if(!x)delete cl.dirty[d.id]}else if(x)sets[i]=joinSet(sets[i],x)}
+    else if(!x)sets=sets.filter(s=>s.id!==d.id);
+    else if(i<0)sets.push(x);else sets[i]=x;
+  }
+  return ch;
+}
+async function sync(){
+  if(!cl.s||kstate==='auth')return;if(running){again=true;return}
+  running=true;again=false;clearTimeout(timer);const mine=epoch,stale=()=>{if(mine!==epoch)throw{stale:true}};
+  if(Object.keys(cl.dirty).length||!cl.srv){kstate='busy';showK()}
+  try{
+    for(let n=0;n<4;n++){
+      const docs=await pull(cl.srv);stale();
+      const ch=takeDocs(docs);local();keep();
+      if(ch){if((S.view==='home'||S.view==='folder')&&!S.ff&&!S.ev&&!S.add)render();else if(S.view!=='settings')head()}
+      let clash=false;
+      for(const id of Object.keys(cl.dirty)){
+        const v=cl.dirty[id],x=id==='meta'?meta:sets.find(s=>s.id===id),t=cl.rev[id];
+        try{
+          const j=await fs(':commit',{writes:[{update:{name:DOCS+'/users/'+cl.s.uid+'/items/'+id,fields:{json:{stringValue:x?JSON.stringify(x):''},deleted:{booleanValue:!x}}},updateTransforms:[{fieldPath:'srv',setToServerValue:'REQUEST_TIME'}],currentDocument:t?{updateTime:t}:{exists:false}}]});
+          stale();cl.rev[id]=j.writeResults?.[0]?.updateTime||j.commitTime;if(cl.dirty[id]===v)delete cl.dirty[id];keep();
+        }catch(e){stale();if(!['FAILED_PRECONDITION','ALREADY_EXISTS'].includes(e.st))throw e;clash=true}
+      }
+      if(!clash)break;
+      cl.srv='';for(const id in cl.dirty)delete cl.rev[id];
+    }
+    kstate='';
+  }catch(e){if(!e?.stale)kstate=e?.auth?'auth':e?.off?'off':'err'}
+  running=false;showK();if(again)soon(300);
+}
+const hasMeta=()=>meta.folders.length||meta.events.length||Object.keys(meta.log).length||Object.values(meta.colors).some(c=>Object.keys(c).length);
+const wipeLocal=()=>{sets=[];meta=okMeta({ki:meta.ki});S.folder='';S.quiz=null;S.edit=null;local()};
+function enter(s){
+  epoch++;
+  if(cl.owner&&cl.owner!==s.uid){wipeLocal();cl=leer()}
+  if(!cl.owner){cl=leer();cl.owner=s.uid;sets.forEach(x=>cl.dirty[x.id]=1);if(hasMeta())cl.dirty.meta=1}
+  cl.s=s;kstate='';keep();running=false;go('home');sync();
+}
+function leave(msg){epoch++;clearTimeout(timer);wipeLocal();cl=leer();kstate='';running=false;keep();go('home')}
+const kmsg=(t,ok)=>{const e=$('#kmsg');if(e){e.textContent=t;e.className=ok?'richtig':'err'}};
+function konto(){
+  const inn=cl.s&&kstate!=='auth';
+  if(inn)return`<div class="panel narrow"><h2>Dein Konto</h2><p style="overflow-wrap:anywhere">Angemeldet als <b>${esc(cl.s.email)}</b></p><p class="hint" data-kst role="status">${esc(kst())}</p><p id="kmsg" class="err" role="status"></p><div class="row"><button class="main" data-a="ksync">Jetzt abgleichen</button><button data-a="kout">${del==='kout'?'Trotzdem abmelden':'Abmelden'}</button></div>
+  <h3 class="sub">Konto löschen</h3><p>Dein Konto und alle Lernsets darin werden endgültig gelöscht, auch auf diesem Gerät.</p><form id="kdel" class="q"><input type="email" autocomplete="username" value="${esc(cl.s.email)}" hidden><label>Passwort zur Bestätigung<input id="kdp" type="password" autocomplete="current-password" required></label><div><button class="bad">Konto endgültig löschen</button></div></form></div>`;
+  const neu=kmode==='neu';
+  return`<div class="panel narrow"><h2>${neu?'Konto erstellen':'Anmelden'}</h2><p>${kstate==='auth'?esc(kst()):'Mit einem Konto hast du deine Lernsets auf all deinen Geräten.'+(sets.length?' Die Lernsets auf diesem Gerät werden in das Konto übernommen.':'')}</p>
+  <div class="seg" role="group" aria-label="Anmelden oder Konto erstellen"><button data-a="kmode" data-id="in" aria-pressed="${!neu}">Anmelden</button><button data-a="kmode" data-id="neu" aria-pressed="${neu}">Konto erstellen</button></div>
+  <form id="kf" style="display:grid;gap:14px"><label>E-Mail<input id="km" type="email" autocomplete="username" required value="${esc(S.mail||cl.s?.email||'')}"></label><label>Passwort${neu?' (mindestens 8 Zeichen)':''}<input id="kp" type="password" autocomplete="${neu?'new':'current'}-password" required${neu?' minlength="8"':''}></label><p id="kmsg" class="err" role="status"></p><div class="row"><button class="main" id="kgo">${neu?'Konto erstellen':'Anmelden'}</button>${neu?'':'<button type="button" class="link" data-a="kreset">Passwort vergessen?</button>'}</div></form>
+  <p class="hint">E-Mail-Adresse, Lernsets, Lernstand und Termine werden bei Google Firebase gespeichert. Andere Nutzer sehen sie nicht, der Betreiber dieser Seite kann sie technisch einsehen. Du kannst dein Konto jederzeit selbst löschen.</p></div>`;
+}
+const KA={
+  konto(){S.ev=null;S.ff=null;kmode='in';go('konto')},
+  kmode(m){kmode=m;render()},
+  async ksync(){await sync();render()},
+  async kout(){
+    if(del!=='kout'){await sync();if(running||Object.keys(cl.dirty).length){del='kout';render();return kmsg('Einige Änderungen sind noch nicht hochgeladen. Wenn du dich trotzdem abmeldest, gehen sie verloren.')}}
+    leave();
+  },
+  async kreset(){
+    const m=$('#km').value.trim();if(!m)return kmsg('Gib zuerst deine E-Mail-Adresse ein.');
+    try{await req(authUrl('sendOobCode'),{requestType:'PASSWORD_RESET',email:m})}catch(e){if(e.code!=='EMAIL_NOT_FOUND')return kmsg(e.msg)}
+    kmsg('Wenn es dieses Konto gibt, kommt gleich eine E-Mail mit einem Link. Schau auch im Spam-Ordner nach.',true);
+  }
+};
+function startKonto(){
+  document.addEventListener('submit',async e=>{
+    e.preventDefault();const b=e.target.querySelector('button.main,button.bad');if(b.disabled)return;b.disabled=true;kmsg('');
+    try{
+      if(e.target.id==='kf'){S.mail=$('#km').value.trim();
+        const j=await req(authUrl(kmode==='neu'?'signUp':'signInWithPassword'),{email:S.mail,password:$('#kp').value,returnSecureToken:true});enter(ses(j,S.mail))}
+      else{
+        const s=ses(await req(authUrl('signInWithPassword'),{email:cl.s.email,password:$('#kdp').value,returnSecureToken:true}),cl.s.email);
+        epoch++;clearTimeout(timer);cl.s=s;
+        for(const d of await pull(''))await fs(':commit',{writes:[{delete:d.name}]});
+        await req(authUrl('delete'),{idToken:s.tok});leave();
+      }
+    }catch(x){b.disabled=false;kmsg(x?.msg||'Das hat nicht geklappt. Versuch es noch einmal.')}
+  });
+  document.addEventListener('visibilitychange',()=>sync());
+  addEventListener('online',()=>sync());
+  setInterval(()=>{if(!document.hidden)sync()},120000);
+  /* Zweiter Tab: Stand übernehmen */
+  addEventListener('storage',e=>{
+    if(![LS,LM,LK].includes(e.key)||S.view==='edit')return;
+    try{const o=cl.s?.uid,c={...leer(),...JSON.parse(localStorage.getItem(LK))};cl=c;if(o!==c.s?.uid){epoch++;running=false;kstate='';S.view='home'}
+      sets=JSON.parse(localStorage.getItem(LS))||[];meta=okMeta(JSON.parse(localStorage.getItem(LM)));
+      if((S.view==='home'||S.view==='folder')&&!S.ff&&!S.ev&&!S.add)render()}catch{}
+  });
+  sync();
+}
 
 /* Kartenlogik */
 const isDue=c=>(c.d||'')<=day();
@@ -296,7 +447,7 @@ function verdict(v,x={}){
   if(!Q.res&&!Q.seen[key]){Q.seen[key]=v;Q.first=true;Q.c[v]++}
   else if(Q.res&&Q.first){Q.c[Q.seen[key]]--;Q.seen[key]=v;Q.c[v]++}
   else if(!Q.res)Q.first=false;
-  Q.res={v,...x};Object.assign(card,rate(Q.before,v));save(set);head();render();
+  Q.res={v,...x};Object.assign(card,rate(Q.before,v),{u:Date.now()});save(set);head();render();
 }
 function next(){const Q=S.quiz;if(Q.res?.v==='falsch')Q.q.splice(Math.min(Q.i+4,Q.q.length),0,Q.q[Q.i]);Q.i++;prep();render();scrollTo(0,0);app.querySelector('h2')?.focus()}
 async function check(){
@@ -363,6 +514,7 @@ function head(){
   if(!h)return;
   $('#kis').innerHTML=Object.entries(KI).map(([k,n])=>`<button data-a="ki" data-id="${k}" aria-pressed="${meta.ki===k}">${n}</button>`).join('');
   $('#kimsg').textContent=direct()?'Claude ist verbunden: erstellt Lernsets, bewertet Antworten und beantwortet Rückfragen.':kn()+' ist noch nicht verbunden. Bis dahin läuft es über Kopieren und Einfügen.';
+  $('#acc').hidden=!KT;$('#acc').textContent=cl.s?'Konto':'Anmelden';
   cal();if(!S.ev||!$('#evt'))plan();
 }
 function cal(){
@@ -404,7 +556,7 @@ const V={
 home(){
   if(!ready)return`<p>${esc(loadMsg||'Deine Sets werden geladen …')}</p>`;
   const due=allDue().length,n=[0,0,0,0,0];sets.forEach(s=>s.cards.forEach(c=>n[c.b||0]++));const free=sets.filter(s=>!inDir(s));
-  const info=`<p class="hint">${esc(loadMsg)}</p>${STAND?`<div class="row">${sets.length||meta.events.length?'<button data-a="exp">Backup speichern</button>':''}<button data-a="imp">Backup laden</button><input type="file" id="bak" accept=".json,application/json" hidden></div>`:''}`;
+  const info=`<p class="hint" data-kst>${esc(cl.s?kst():loadMsg)}</p>${STAND?`<div class="row">${sets.length||meta.events.length?'<button data-a="exp">Backup speichern</button>':''}<button data-a="imp">Backup laden</button><input type="file" id="bak" accept=".json,application/json" hidden></div>`:''}`;
   return`<div class="panel"><div class="ph">${addBtn()}<h2>Lernsets</h2></div>${addMenu()}${due?`<div class="row"><button class="main" id="dueBtn" data-a="due">${pl(due,'fällige Karte','fällige Karten')} abfragen</button></div>`:''}${ffForm()}
   ${!sets.length&&!meta.folders.length?`<p>Hier liegen deine Lernsets und Ordner. Mach aus einem Hefteintrag dein erstes Set oder probier den Trainer mit vier Karten zur Mitose aus.</p><div class="row"><button class="main" data-a="new">Erstes Set erstellen</button><button data-a="demo">Mit Beispiel ausprobieren</button></div>`:''}
   ${meta.folders.length?`<div id="dirs">${meta.folders.map(f=>{const l=sets.filter(s=>s.folder===f.id),d=l.flatMap(s=>s.cards.filter(isDue)).length;return`<button class="dir" style="${sty(dcol(f.color))}" data-a="open" data-id="${esc(f.id)}"><b>${esc(f.name)}</b><span>${pl(l.length,'Set','Sets')}${d?', '+d+' fällig':''}</span></button>`}).join('')}</div>`:''}
@@ -421,6 +573,7 @@ settings(){
   <h3 class="sub">Fächer</h3><div class="cols">${Object.keys(FACH).map(f=>colRow('fach',f,f,fcol(f),meta.colors.fach[f])).join('')}</div>
   ${meta.folders.length?`<h3 class="sub">Ordner</h3><div class="cols">${meta.folders.map(f=>colRow('dir',f.id,f.name,dcol(f.color))).join('')}</div>`:''}
   <div class="row"><button class="bad" data-a="colall">${del==='col'?'Wirklich alle zurücksetzen?':'Alle Farben zurücksetzen'}</button></div>${foot()}</div>`},
+konto,
 new(){
   const D=S.draft,cl=D.way==='ki'&&direct(),cp=D.way==='ki'&&!direct(),sel=(id,o,v)=>`<select id="${id}" data-f="${id}">${o.map(([k,t])=>`<option value="${esc(k)}"${k===v?' selected':''}>${esc(t)}</option>`).join('')}</select>`;
   if(busy==='gen')return`<h2>Claude liest dein Material</h2><p id="genmsg" role="status">Das dauert meist bis zu einer Minute, bei vielen Seiten länger.</p><div class="row"><button data-a="stop">Abbrechen</button></div>`;
@@ -479,6 +632,7 @@ const A={
   open(id){S.folder=id;S.ff=null;go('folder')},
   duedir(){start(sets.filter(s=>s.folder===S.folder).flatMap(s=>s.cards.filter(isDue).map(c=>[s.id,c.id])))},
   settings(){S.ev=null;S.ff=null;go('settings')},
+  ...KA,
   colreset(id){const[g,k]=id.split('|');delete(g==='fach'?meta.colors.fach:meta.colors[mode()])[k];saveMeta();render()},
   colall(){if(del!=='col'){del='col';return render()}del='';meta.colors={light:{},dark:{},fach:{}};saveMeta();render()},
   add(){S.add=!S.add;render();$('#addBtn').focus()},
@@ -535,7 +689,7 @@ async function loadBackup(f){
     for(const[k,v]of Object.entries(m.log))if(/^\d{4}-\d\d-\d\d$/.test(k))meta.log[k]=Math.max(+meta.log[k]||0,+v||0);
     for(const g in m.colors)meta.colors[g]={...m.colors[g],...meta.colors[g]};
     m.events.forEach(e=>{if(e.id&&!meta.events.some(y=>y.id===e.id))meta.events.push({id:String(e.id),art:e.art==='Abgabe'?'Abgabe':'Termin',title:String(e.title||'Eintrag'),date:e.date})});
-    local();render();
+    g.forEach(x=>touch(x.id));touch('meta');local();render();
   }catch{saveMsg='Diese Datei ist kein Backup des Abfragetrainers.';note()}
 }
 document.addEventListener('change',e=>{if(e.target.id==='bak'&&e.target.files[0])return loadBackup(e.target.files[0]);if(e.target.dataset.col)return saveMeta();const mv=e.target.dataset.mv;if(e.target.id==='pull'&&e.target.value){const s=sets.find(x=>x.id===e.target.value);s.folder=S.folder;S.add=false;save(s);return render()}if(mv){const s=sets.find(x=>x.id===mv);s.folder=e.target.value;save(s);return render()}if(e.target.id==='up'&&e.target.files.length)addFiles([...e.target.files])});
@@ -543,7 +697,7 @@ document.addEventListener('change',e=>{if(e.target.id==='bak'&&e.target.files[0]
 function boot(old){
   if(old?.view)S={...S,...old};
   if(S.view!=='quiz')render();
-  openStore();
+  openStore();if(KT)startKonto();
   window.claude?.use('sample').then(async s=>{sample=s;limits=s?await s.limits().catch(()=>null):null;const b=document.querySelector('[data-a=gen]');if(S.view==='new'&&b&&document.activeElement?.tagName!=='TEXTAREA')render();else if(b&&s)b.disabled=!!busy});
 }
 const hot=window.claude?.hot;
