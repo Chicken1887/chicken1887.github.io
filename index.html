@@ -119,7 +119,7 @@ const STAND=!window.claude,
    Solange sie leer sind, ist der Login ausgeblendet. */
 FB={apiKey:'AIzaSyA6CfKlUZYRt9YE7KxA88djRv7E5qoH5nM',projectId:'edu-app-45a30'},KT=STAND&&!!(FB.apiKey&&FB.projectId),
 /* Adresse des Cloudflare-Workers (cloudflare/worker.js). Solange sie leer ist, ist die Edu-KI ausgeblendet. */
-CF='',
+CF='https://edu-ki.f9w85j9wgk.workers.dev/',
 /* EDU: diese Seite. ART: dieselbe App als Claude-Artefakt, dort ist Claude direkt eingebaut */
 EDU='https://chicken1887.github.io/',ART='https://claude.ai/artifact/CtKdERnDjkJ4Y5fLVuiLFn',
 KI={claude:'Claude',...(KT&&CF?{edu:'Edu-KI'}:{})};
