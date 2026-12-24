@@ -116,7 +116,7 @@ main>section{display:grid;gap:18px}
 const STAND=!window.claude,
 /* Firebase-Projekt für die Konten. Diese Werte sind nicht geheim, den Schutz übernehmen die Regeln in firestore.rules.
    Solange sie leer sind, ist der Login ausgeblendet. */
-FB={apiKey:'',projectId:''},KT=STAND&&!!(FB.apiKey&&FB.projectId),KI={claude:'Claude',chatgpt:'ChatGPT'};
+FB={apiKey:'AIzaSyA6CfKlUZYRt9YE7KxA88djRv7E5qoH5nM',projectId:'edu-app-45a30'},KT=STAND&&!!(FB.apiKey&&FB.projectId),KI={claude:'Claude',chatgpt:'ChatGPT'};
 const $=s=>document.querySelector(s),app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const FACH={Mathematik:'#b9d5e7',Deutsch:'#eabfb4',Englisch:'#ecdaa2',Latein:'#dcbcc8',Französisch:'#c3cfe9',Physik:'#d0c7e2',Chemie:'#f0cda8',Biologie:'#c5d6b7',Informatik:'#c8cdd2',Geschichte:'#dac7ae',Geographie:'#b6d6d0','Wirtschaft und Recht':'#a9cbd0',Religion:'#dec6de',Musik:'#f0c6ce',Sonstiges:'#d8d3c9'};
