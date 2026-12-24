@@ -3,7 +3,7 @@
 const SEITE = 'https://chicken1887.github.io';       // nur diese Seite darf den Worker benutzen
 const PROJEKT = 'edu-app-45a30';                     // Firebase-Projekt der Konten
 const MODELL = '@cf/google/gemma-4-26b-a4b-it';
-const PRO_TAG = 60;                                  // Anfragen pro Konto und Tag (ungefähr, zählt je Server)
+const PRO_TAG = 200;                                 // Anfragen pro Konto und Tag (ungefähr, zählt je Server)
 
 const JWKS = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 let keys = null, keysBis = 0, zaehler = new Map(), tag = '';
