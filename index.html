@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8">
-<title>Abfragetrainer</title>
-<meta name="claude:search" content="Ein Abfragetrainer für die Schule. Man lädt Fotos, PDFs oder Text aus dem Heft hoch, lässt daraus Fragen erstellen und wird mit Multiple Choice und freien Antworten abgefragt. Falsche Karten kommen öfter dran, wie bei einem Karteikasten mit fünf Fächern (Leitner-System). Lernsets liegen in farbigen Ordnern, ein Monatskalender zeigt Lerntage, Streak, Termine und Abgaben. Oben wählt man das KI-System. Beige, Grau und Hellblau mit Pastellfarben.">
+<title>Edu</title>
+<meta name="claude:search" content="Edu, eine Lern-App für die Schule. Man lädt Fotos, PDFs oder Text aus dem Heft hoch, lässt daraus Fragen erstellen und wird mit Multiple Choice und freien Antworten abgefragt. Falsche Karten kommen öfter dran, wie bei einem Karteikasten mit fünf Fächern (Leitner-System). Lernsets liegen in farbigen Ordnern, ein Monatskalender zeigt Lerntage, Streak, Termine und Abgaben. Oben wählt man das KI-System. Beige, Grau und Hellblau mit Pastellfarben.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
-<meta name="apple-mobile-web-app-title" content="Abfragen">
+<meta name="apple-mobile-web-app-title" content="Edu">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4efe6,#211f1c);--band:light-dark(#e5ded1,#2b2925);--ink:light-dark(#2c3640,#f1ece2);--soft:light-dark(#5f6468,#bdb6a8);--line:light-dark(#d3cabb,#4b463e);--card:light-dark(#fffdf9,#2f2c28);--act:light-dark(#34566f,#a9cfe6);--on:light-dark(#fff,#1d2a33);--sky:light-dark(#cfe2ee,#34495a);--red:light-dark(#b0413a,#f2a097);--ok:light-dark(#3c6b45,#a5d3a8);--mid:light-dark(#8a5a12,#f0c987);--l0:light-dark(#fff,#45413a);--l1:#e58378;--l2:#efb27a;--l3:#a8d0e8;--l4:#5590c4;--l5:light-dark(#1d3d73,#2c559c)}
@@ -75,7 +75,7 @@ h3.sub{font-size:19px}
 main{padding-block:28px 64px}
 main>section{display:grid;gap:18px}
 </style>
-<header><div class="in"><div class="top" id="top"><h1>Abfragetrainer</h1><button id="homeBtn" data-a="home" hidden>Zurück</button></div>
+<header><div class="in"><div class="top" id="top"><h1>Edu</h1><button id="homeBtn" data-a="home" hidden>Zurück</button></div>
 <div id="box"><div class="ki" role="group" aria-label="KI-System"><strong>KI-System:</strong><span id="kis" class="row"></span><span class="gx"><button id="acc" data-a="konto" hidden></button><button id="gear" data-a="settings" aria-label="Einstellungen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path stroke-width="3" d="M12 2.5v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/></svg></button></span><p class="hint" id="kimsg" role="status"></p></div>
 <div class="duo"><div id="cal"><div class="ch"><h2 id="month"></h2><span id="streak"></span></div><div id="heat"></div><div id="legend"></div></div>
 <button class="plus" data-a="evnew" aria-label="Termin oder Abgabe eintragen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg><span>Termin oder Abgabe</span></button></div><div id="plan"></div></div></div></div></header>
@@ -627,7 +627,7 @@ const A={
   evdel(){const id=S.ev.id;if(del!==id){del=id;return plan()}del='';meta.events=meta.events.filter(e=>e.id!==id);S.ev=null;saveMeta();render()},
   askopen(){const Q=S.quiz;Q.askOpen=!Q.askOpen;render();$('#qt')?.focus()},ask,
   cpgrade(){const Q=S.quiz,c=find(Q.q[Q.i]).card;clip(`Bewerte meine Antwort auf eine Karteikarte. Vergleiche den Inhalt mit der Musterlösung, nicht den Wortlaut. Sag zuerst "richtig", "teilweise" oder "falsch" und dann in 1 bis 2 Sätzen, was stimmt und was fehlt.\n${JSON.stringify({frage:c.q,musterloesung:c.a,meine_antwort:Q.ans.slice(0,4000)})}`,'grade')},
-  exp(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({abfragetrainer:1,sets,meta})],{type:'application/json'}));a.download='abfragetrainer-backup-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)},
+  exp(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({abfragetrainer:1,sets,meta})],{type:'application/json'}));a.download='edu-backup-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)},
   imp(){$('#bak').click()},
   open(id){S.folder=id;S.ff=null;go('folder')},
   duedir(){start(sets.filter(s=>s.folder===S.folder).flatMap(s=>s.cards.filter(isDue).map(c=>[s.id,c.id])))},
@@ -690,7 +690,7 @@ async function loadBackup(f){
     for(const g in m.colors)meta.colors[g]={...m.colors[g],...meta.colors[g]};
     m.events.forEach(e=>{if(e.id&&!meta.events.some(y=>y.id===e.id))meta.events.push({id:String(e.id),art:e.art==='Abgabe'?'Abgabe':'Termin',title:String(e.title||'Eintrag'),date:e.date})});
     g.forEach(x=>touch(x.id));touch('meta');local();render();
-  }catch{saveMsg='Diese Datei ist kein Backup des Abfragetrainers.';note()}
+  }catch{saveMsg='Diese Datei ist kein Backup von Edu.';note()}
 }
 document.addEventListener('change',e=>{if(e.target.id==='bak'&&e.target.files[0])return loadBackup(e.target.files[0]);if(e.target.dataset.col)return saveMeta();const mv=e.target.dataset.mv;if(e.target.id==='pull'&&e.target.value){const s=sets.find(x=>x.id===e.target.value);s.folder=S.folder;S.add=false;save(s);return render()}if(mv){const s=sets.find(x=>x.id===mv);s.folder=e.target.value;save(s);return render()}if(e.target.id==='up'&&e.target.files.length)addFiles([...e.target.files])});
 
