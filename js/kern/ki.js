@@ -20,6 +20,10 @@ let z = { tag: '', n: {}, fehl: {} }; try { z = JSON.parse(localStorage.getItem(
 const zaehle = (wer, ok) => { if (z.tag !== heute()) z = { tag: heute(), n: {}, fehl: {} }; const o = ok ? z.n : z.fehl; o[wer] = (o[wer] || 0) + 1; try { localStorage.setItem(ZK, JSON.stringify(z)); } catch {} };
 export const zaehler = () => (z.tag === heute() ? z : { tag: heute(), n: {}, fehl: {} });
 
+/* Letzte Versuche, damit man in den Einstellungen sieht, woran es hakt */
+export const protokoll = [];
+const notiere = (wer, was) => { protokoll.unshift({ zeit: Date.now(), wer, was }); protokoll.length = Math.min(protokoll.length, 14); };
+
 /* ---------- OVH ---------- */
 const laeufe = new Map(), sperre = new Map(), ohneDenk = new Set(); let verfuegbar = null, geprueft = 0;
 async function ovhModelle() {
@@ -36,7 +40,7 @@ async function ovh(modell, verlauf, o) {
   try {
     const r = await fetch(OVH + 'chat/completions', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: modell, messages: verlauf, max_tokens: (o.max || 3000) + (o.stufe === 'stark' ? 1500 : 0), temperature: o.warm ?? 0.4, stream: strom, ...denk }) });
     if (r.status === 400 && denk.reasoning_effort) { ohneDenk.add(modell); return await ovh(modell, verlauf, o); }
-    if (!r.ok) { sperre.set(modell, Date.now() + (r.status === 429 ? 62000 : r.status === 404 ? 864e5 : 3e5)); throw { status: r.status, voll: r.status === 429 }; }
+    if (!r.ok) { const grund = await r.text().catch(() => ''); sperre.set(modell, Date.now() + (r.status === 429 ? 62000 : r.status === 404 ? 864e5 : 3e5)); throw { status: r.status, voll: r.status === 429, grund: grund.slice(0, 160) }; }
     if (!strom) { clearTimeout(wache); wache = setTimeout(ende, 90000); const j = await r.json(); return j.choices?.[0]?.message?.content || ''; }
     const rd = r.body.getReader(), dec = new TextDecoder(); let t = '', rest = '';
     for (; ;) {
@@ -89,9 +93,9 @@ export async function ki(frage, o = {}) {
       else if (st.version >= 2) { const j = await workerRuf('ki', { verlauf, stufe, max: o.max, warm: o.warm }, { signal: o.signal, ms: 100000 }); a = { text: sauber(j.text), anbieter: j.anbieter, modell: schoen(j.modell) }; } else { const j = await workerRuf('', { text: verlauf.map((v) => (typeof v.content === 'string' ? v.content : v.content[0].text)).join('\n\n'), bilder: o.bilder || [] }, { signal: o.signal, ms: 100000 }); a = { text: sauber(j.text), anbieter: 'Cloudflare', modell: 'gemma 4' }; }
       if (!a.text.trim()) throw { leer: true };
       if (o.pruefe && !o.pruefe(a.text)) throw { form: true };
-      zaehle(a.anbieter, true); if (key) { gleich.set(key, a); if (gleich.size > 40) gleich.delete(gleich.keys().next().value); }
+      zaehle(a.anbieter, true); notiere(`${a.anbieter}, ${a.modell}`, 'geantwortet'); if (key) { gleich.set(key, a); if (gleich.size > 40) gleich.delete(gleich.keys().next().value); }
       o.beiText?.(a.text); return a;
-    } catch (e) { if (o.signal?.aborted) throw { code: 'abgebrochen', msg: 'Abgebrochen.' }; letzter = e; zaehle(k.art === 'ovh' ? 'OVHcloud' : 'Worker', false); }
+    } catch (e) { if (o.signal?.aborted) throw { code: 'abgebrochen', msg: 'Abgebrochen.' }; letzter = e; notiere(k.art === 'ovh' ? `OVHcloud, ${schoen(k.m)}` : 'Worker', e?.voll ? 'gerade belegt' : e?.leer ? 'leere Antwort' : e?.form ? 'falsches Format' : e?.name === 'AbortError' ? 'zu langsam' : [e?.status, e?.grund || e?.msg || e?.message].filter(Boolean).join(' ') || 'nicht erreichbar'); zaehle(k.art === 'ovh' ? 'OVHcloud' : 'Worker', false); }
   }
   throw { code: 'ki', msg: navigator.onLine === false ? 'Du bist offline. Die KI braucht Internet.' : !kette.length ? 'Alle freien KI-Plätze sind für etwa eine Minute belegt. Versuch es gleich noch einmal.' : letzter?.form ? 'Die KI hat nicht im richtigen Format geantwortet. Versuch es noch einmal.' : konto() ? 'Gerade hat keine KI geantwortet. Versuch es in einer Minute noch einmal.' : 'Gerade hat keine KI geantwortet. Mit einer Anmeldung stehen mehr Anbieter bereit.' };
 }
