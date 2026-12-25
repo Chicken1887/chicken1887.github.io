@@ -7,7 +7,7 @@ import { konto, vorschlagHolen } from './konto.js';
 import { workerStand, workerRuf } from './ki.js';
 import { wetter, abfahrten, bfv, kalenderAbo, nachrichten } from './quellen.js';
 
-export const ZEITEN = ['02:00', '06:00', '10:00', '18:00'], WORKERNEU = 4;
+export const ZEITEN = ['02:00', '06:00', '10:00', '18:00'], WORKERNEU = 5;
 export const letzte = () => { const j = Date.now(); return Math.max(...[-1, 0].flatMap((t) => ZEITEN.map((z) => +datum(plus(heute(), t), z))).filter((x) => x <= j)); };
 export const naechste = () => { const j = Date.now(); return Math.min(...[0, 1].flatMap((t) => ZEITEN.map((z) => +datum(plus(heute(), t), z))).filter((x) => x > j)); };
 const lese = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } }, merke = (k, x) => { try { localStorage.setItem(k, JSON.stringify(x)); } catch {} };

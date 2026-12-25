@@ -101,6 +101,7 @@ export async function abgleichen() {
       let neu = false;
       for (const d of l) {
         if (d.srv > ab.srv) ab.srv = d.srv;
+        if (d.id.startsWith('tf-')) continue;      // gehört zur Seite der Freunde
         if (!teile(d.id)) { if (!d.weg && d.json) abgleich.alt = [...abgleich.alt.filter((x) => x.id !== d.id), { id: d.id, json: d.json }]; continue; }
         if (ab.stand[d.id] === d.stand) continue;
         ab.stand[d.id] = d.stand; let x = []; try { x = JSON.parse(d.json).i || []; } catch {}
