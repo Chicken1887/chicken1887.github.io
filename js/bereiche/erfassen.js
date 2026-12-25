@@ -1,9 +1,9 @@
 /* Stücke erfassen: Sammel-PDF oder Bilder einlesen, in Stücke trennen und digitalisieren, oder Gespieltes aufschreiben. Läuft auf dem Gerät und endet beim Komponieren */
 import { html, Knopf, Feld, Wahl, Schalter, Sicher, dialog, toast, cx, pl, waehlen, useState, useEffect, useRef } from '../kern/ui.js';
-import { setze, uid } from '../kern/store.js';
+import { setze, aendere, hole, uid } from '../kern/store.js';
 import { konto } from '../kern/konto.js';
 import { leserDa, seite, streifen, schneide } from '../kern/notenpdf.js';
-import { useAuftrag, unterbrochen, starte, neuTeilen, setzeStueck, weg as auftragWeg } from '../kern/notenjob.js';
+import { auftrag, useAuftrag, unterbrochen, starte, neuTeilen, setzeStueck, weg as auftragWeg } from '../kern/notenjob.js';
 import { abcjs, zuAbc, TONARTEN } from './noten.js';
 import { ablegen } from './blaetter.js';
 const TAKTE = ['4/4', '3/4', '2/4', '6/8', '3/8', '5/4', '9/8', '12/8'];
@@ -16,7 +16,9 @@ function Vorschau({ l }) {
 
 /* ---------- PDF und Bilder ---------- */
 /* Das Lesen läuft als Auftrag in notenjob.js weiter, auch wenn dieses Fenster zu ist */
-export const notenScan = (stueck) => dialog('Noten einlesen', Einlesen, { class: 'breitf musik', p: { stueck: typeof stueck === 'string' ? stueck : '' } });
+export const notenScan = (stueck, m) => dialog('Noten einlesen', Einlesen, { class: 'breitf musik', p: { stueck: typeof stueck === 'string' ? stueck : '', ...m } });
+/* Ein Blatt aus der Mappe digital machen */
+export function blattLesen(x, b) { if (auftrag()) toast('Schließ erst dieses Einlesen ab, dann kommt das nächste Blatt dran.', { ms: 6000 }); notenScan(x.stueck, { blatt: x.id, datei: new File([b], `${x.t}.pdf`, { type: 'application/pdf', lastModified: 1 }) }); }
 const rest = (m) => (m ? `, noch etwa ${pl(m, 'Minute', 'Minuten')}` : '');
 /* Hinweis auf der Notenseite, solange ein Auftrag läuft, fertig ist oder unterbrochen wurde */
 export function AuftragKarte() {
@@ -24,10 +26,10 @@ export function AuftragKarte() {
   if (!J && !u) return null; if (!J) return html`<section class="karte auftrag"><div><b>Einlesen wurde unterbrochen</b><small>${u.name}. Schon gelesene Seiten sind gespeichert.</small></div><div class="reihe eng"><${Knopf} art="haupt-k" onClick=${() => { starte(u.dateien, u); notenScan(); }}>Weiter einlesen<//><${Knopf} art="still" onClick=${async () => { await auftragWeg(); su(null); }}>Verwerfen<//></div></section>`;
   return html`<button type="button" class="karte auftrag" onClick=${() => notenScan(J.stueck)}><div><b>${J.stand === 'fertig' ? 'Fertig gelesen, bitte prüfen und speichern' : 'Liest Noten ein'}</b><small role="status">${J.stand === 'fertig' ? `${J.name}, ${pl(J.O.length, 'Stück', 'Stücke')}` : J.t + rest(J.rest)}</small>${J.stand === 'liest' && html`<div class="fort"><i style=${`width:${Math.round(J.p * 100)}%`}></i></div>`}</div></button>`;
 }
-function Einlesen({ zu, stueck }) {
+function Einlesen({ zu, stueck, blatt, datei }) {
   const J = useAuftrag(), [mitKi, sk] = useState(true), [ueben, su] = useState(false), [sp, ssp] = useState(null), [da, sd] = useState(true); useEffect(() => { leserDa().then(sd); }, []);
-  const los = async () => { const d = await waehlen('application/pdf,.pdf,image/*', true); if (d.length) starte(d, { stueck, mitKi }); };
-  if (!J) return html`<div class="einlesen stapel"><p>Wähle eine PDF, Fotos oder Bildschirmfotos. Dein Gerät liest die Noten selbst und schreibt sie digital auf. Stehen mehrere Stücke in der Datei, wird jedes einzeln gespeichert.</p><div class="reihe"><${Knopf} art="haupt-k" i="upload" onClick=${los}>PDF oder Bilder wählen<//></div>${!da && html`<p class="hinweisk">Beim ersten Mal wird der Notenleser geladen, rund 155 MB. Nimm dafür am besten WLAN. Danach geht es ohne Internet.</p>`}${konto() && html`<${Schalter} an=${mitKi} tun=${sk}>Titel und Tempo von der KI lesen lassen, wenn die Seiten nur Bilder sind<//>`}
+  const los = async () => { const d = datei ? [datei] : await waehlen('application/pdf,.pdf,image/*', true); if (d.length) starte(d, { stueck, blatt, mitKi }); };
+  if (!J) return html`<div class="einlesen stapel"><p>${datei ? '' : 'Wähle eine PDF, Fotos oder Bildschirmfotos. '}Dein Gerät liest die Noten selbst und schreibt sie digital auf. Stehen mehrere Stücke in der Datei, wird jedes einzeln gespeichert.</p><div class="reihe"><${Knopf} art="haupt-k" i=${datei ? 'scan-text' : 'upload'} onClick=${los}>${datei ? 'Einlesen starten' : 'PDF oder Bilder wählen'}<//></div>${!da && html`<p class="hinweisk">Beim ersten Mal wird der Notenleser geladen, rund 155 MB. Nimm dafür am besten WLAN. Danach geht es ohne Internet.</p>`}${konto() && html`<${Schalter} an=${mitKi} tun=${sk}>Titel und Tempo von der KI lesen lassen, wenn die Seiten nur Bilder sind<//>`}
     <details><summary>Was erkannt wird und was nicht</summary><ul class="text"><li>Töne, Akkorde, Pausen, Punkte, Triolen, Vorschläge und bis zu drei Stimmen in einer Zeile.</li><li>Schlüssel, Vorzeichen, Tonart- und Taktwechsel, Wiederholungen und Klammern.</li><li>Bögen, Dynamik, Crescendo-Gabeln, Pedal, Triller, Fermaten, staccato, tenuto und Akzente.</li><li>Nicht gelesen werden Fingersätze, Liedtext, Akkordsymbole und Handschrift.</li><li>Eine Seite dauert je nach Gerät etwa eine Minute. Du kannst dabei andere Bereiche von Tagwerk benutzen, aber Tagwerk muss offen bleiben.</li></ul></details><p class="leise klein">Das Lesen läuft auf deinem Gerät. Nur für Titel und Tempo geht ein kleiner Ausschnitt an die KI, und nur mit dem Schalter oben.</p></div>`;
   if (J.stand === 'liest' || sp) { const z = sp || J; return html`<div class="einlesen stapel"><p class="mittel" role="status">${z.t}</p><div class="fort"><i style=${`width:${Math.round(z.p * 100)}%`}></i></div>${!sp && html`<p class="leise">${J.rest ? `Noch etwa ${pl(J.rest, 'Minute', 'Minuten')}. ` : ''}Du kannst das Fenster schließen und in Tagwerk weitermachen. Tagwerk selbst muss offen und im Vordergrund bleiben, der Bildschirm bleibt so lange an.</p><div class="reihe"><${Knopf} onClick=${() => zu()}>Im Hintergrund weiter<//><${Sicher} i="x" art="still" frage="Wirklich abbrechen?" tun=${auftragWeg}>Abbrechen<//></div>`}</div>`; }
   const { Q, S, A, O } = J, st = J.stueck || stueck, W = O.filter((o) => o.an), set = setzeStueck;
@@ -36,7 +38,7 @@ function Einlesen({ zu, stueck }) {
     const samml = J.name.replace(/\.[a-z]+$/i, '').replace(/_/g, ' '), ids = []; let gross = 0;
     try {
       for (const [i, o] of W.entries()) {
-        ssp({ t: `Speichert ${i + 1} von ${W.length}`, p: i / W.length }); const t = o.titel.trim() || (O.length > 1 ? `${samml}, Stück ${O.indexOf(o) + 1}` : samml), pdf = await schneide(Q, A, o.teile, S), zu_ = st || (ueben ? setze('stuecke', { t, wer: o.wer, status: 'idee', tempo: '', zielTempo: '', stellen: [], ziel: '', notiz: '', link: '' }).id : ''), b = await ablegen(pdf, { t, wer: o.wer, stueck: zu_, q: O.length > 1 ? `Aus „${samml}“` : 'Eigene Datei' }); if (!b.datei) gross++;
+        ssp({ t: `Speichert ${i + 1} von ${W.length}`, p: i / W.length }); const t = o.titel.trim() || (O.length > 1 ? `${samml}, Stück ${O.indexOf(o) + 1}` : samml), alt = O.length === 1 && hole('blaetter', J.blatt || ''), pdf = !alt && await schneide(Q, A, o.teile, S), zu_ = st || (ueben ? setze('stuecke', { t, wer: o.wer, status: 'idee', tempo: '', zielTempo: '', stellen: [], ziel: '', notiz: '', link: '' }).id : ''), b = alt || await ablegen(pdf, { t, wer: o.wer, stueck: zu_, q: O.length > 1 ? `Aus „${samml}“` : 'Eigene Datei' }); if (!alt && !b.datei) gross++; if (alt && zu_ && !alt.stueck) aendere('blaetter', alt.id, { stueck: zu_ });
         if (o.l) { const { mess, pruef, ohneTempo, ...l } = o.l; ids.push(setze('werke', { id: uid(), ...l, t, wer: o.wer, blatt: b.id, stueck: zu_, samml: O.length > 1 ? samml : '', nr: i, quelle: { art: 'bild', wert: o.e.wert, g: o.e.g, ...(pruef.length ? { pruef } : {}) } }).id); }
       }
       toast(`${pl(W.length, 'Stück', 'Stücke')} gespeichert, jedes als eigene PDF und als digitale Noten${gross ? `. ${pl(gross, 'PDF ist', 'PDFs sind')} zu groß fürs Konto und liegt nur auf diesem Gerät` : ''}`, { ms: gross ? 8000 : 4000 }); await auftragWeg(); zu(); globalThis.tagwerk.gehe('musik', 'noten', ...(ids.length === 1 ? [ids[0]] : []));

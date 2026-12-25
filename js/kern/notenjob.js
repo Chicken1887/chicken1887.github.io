@@ -7,7 +7,7 @@ import { kiJson } from './ki.js';
 import { wach } from './stoppuhr.js';
 import { leser, leserWeg, quelle, seite, streifen, anfaenge, stuecke, tempoAus } from './notenpdf.js';
 export const MAXS = 150;
-/* { stand: 'liest' | 'fertig', name, t Text, p Anteil, rest Minuten, stueck, Q Quellen, S Seiten, A Systeme, O Stücke } */
+/* { stand: 'liest' | 'fertig', name, t Text, p Anteil, rest Minuten, stueck, blatt (liegt schon in der Mappe), Q Quellen, S Seiten, A Systeme, O Stücke } */
 let J = null, nr = 0; const hoerer = new Set(), sag = (t) => { J = J && { ...J, ...t }; hoerer.forEach((f) => f()); };
 export const auftrag = () => J;
 export function useAuftrag() { const [, s] = useState(0); useEffect(() => { const f = () => s((x) => x + 1); hoerer.add(f); return () => hoerer.delete(f); }, []); return J; }
@@ -38,11 +38,11 @@ async function bilden(Q, S, A, alt, ok) {
 /* Wie gut das Ergebnis vermutlich ist: Anteil der Takte, deren Rhythmus aufgeht */
 function note(l) { const n = l.mess.n, x = l.pruef.length, q = x / Math.max(1, n); return { wert: l.mess.noten < 3 ? 2 : x === 0 ? 9 : q < 0.05 ? 8 : q < 0.12 ? 7 : q < 0.25 ? 6 : q < 0.45 ? 4 : 3, g: [x ? `${n - x} von ${n} Takten gehen rechnerisch auf` : 'Alle Takte gehen rechnerisch auf'] }; }
 
-export async function starte(dateien, { stueck = '', mitKi = true } = {}) {
-  const ich = ++nr, ok = () => ich === nr && !!J, name = dateien[0].name; leserWeg(); J = { stand: 'liest', name, t: 'Öffnet die Datei …', p: 0, stueck, schl: [] }; sag({}); wach(true);
+export async function starte(dateien, { stueck = '', blatt = '', mitKi = true } = {}) {
+  const ich = ++nr, ok = () => ich === nr && !!J, name = dateien[0].name; leserWeg(); J = { stand: 'liest', name, t: 'Öffnet die Datei …', p: 0, stueck, blatt, schl: [] }; sag({}); wach(true);
   try {
     const Q = await quelle(dateien); if (!ok()) return; if (Q.length > MAXS) throw { msg: `Das sind ${Q.length} Seiten. Höchstens ${MAXS} auf einmal, teile die PDF vorher auf.` };
-    cacheSetze('notenauftrag', { dateien, stueck, mitKi, name, u: Date.now() }); const S = [], N = Q.length, K = Q.map((q) => ['noten', RECHNER, q.datei.name, q.datei.size, q.datei.lastModified || 0, q.i].join('|')); sag({ schl: K }); let tFeld = 0, tZeile = 0, nZeilen = 10;      // gemessene Zeiten für ein Bildfeld und eine Notenzeile, daraus die Restzeit
+    cacheSetze('notenauftrag', { dateien, stueck, blatt, mitKi, name, u: Date.now() }); const S = [], N = Q.length, K = Q.map((q) => ['noten', RECHNER, q.datei.name, q.datei.size, q.datei.lastModified || 0, q.i].join('|')); sag({ schl: K }); let tFeld = 0, tZeile = 0, nZeilen = 10;      // gemessene Zeiten für ein Bildfeld und eine Notenzeile, daraus die Restzeit
     for (const [i, q] of Q.entries()) {
       const wo = N > 1 ? `Seite ${i + 1} von ${N}` : 'Liest die Noten', s = await seite(q); let roh = await cacheHole(K[i]); if (!ok()) return;
       if (!roh) {
