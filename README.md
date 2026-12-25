@@ -15,7 +15,7 @@ https://chicken1887.github.io
 | `cloudflare/worker.js` | Kopie des Codes, der bei Cloudflare im Worker `edu-ki` läuft |
 | `cloudflare/wrangler.jsonc` | nur für den Fall, dass Cloudflare den Worker automatisch aus GitHub holen soll |
 | `firestore.rules` | Regeln für Firebase, ENTWICKLER_ID wird beim Eintragen durch die eigene Konto-ID ersetzt |
-| `js/lib/` | mitgelieferte Bibliotheken (Preact, abcjs, Leaflet, jsPDF, PDF.js, Garmin FIT SDK) |
+| `js/lib/` | mitgelieferte Bibliotheken (Preact, abcjs, Leaflet, jsPDF, PDF.js, Garmin FIT SDK, Basic Pitch von Spotify unter Apache 2.0) |
 
 ## Regeln
 
