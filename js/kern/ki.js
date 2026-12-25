@@ -71,14 +71,15 @@ export async function workerRuf(pfad, body, o = {}) {
 /* ---------- Fragen ---------- */
 const sauber = (t) => t.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/^\s+/, '');
 const gleich = new Map();
-/* o: system, stufe 'schnell'|'stark'|'bild', bilder, max, warm, beiText, signal, frisch, pruefe, suche (Claude sucht im Netz), beiSuche, kurz (Ersatz ohne Anmeldung, bis 1000 Zeichen) */
+/* o: system, stufe 'schnell'|'stark'|'bild', bilder, max, warm, beiText, signal, frisch, pruefe, suche (Claude sucht im Netz), beiSuche, privat (nur Anbieter, die Eingaben nicht zum Training nutzen), kurz (Ersatz ohne Anmeldung, bis 1000 Zeichen) */
 export async function ki(frage, o = {}) {
   const baue = (f, sys) => { const v = [...(sys ? [{ role: 'system', content: sys }] : []), ...(Array.isArray(f) ? f : [{ role: 'user', content: f }])]; if (o.bilder?.length) { const l = v.at(-1); v[v.length - 1] = { role: 'user', content: [{ type: 'text', text: l.content }, ...o.bilder.slice(0, 4).map((url) => ({ type: 'image_url', image_url: { url } }))] }; } return v; };
   const verlauf = baue(frage, o.system), stufe = o.bilder?.length ? 'bild' : o.stufe || 'schnell', key = !o.frisch && !o.bilder && JSON.stringify([stufe, verlauf]);
   if (key && gleich.has(key)) { const g = gleich.get(key); o.beiText?.(g.text); return g; }
   const st = konto() ? await workerStand() : null, da = !!st?.version; let klein = zeichen(verlauf) <= OVHMAX ? verlauf : null; if (!klein && !da && o.kurz) klein = baue(o.kurz.slice(0, OVHMAX - 10));
   const wk = da ? ['worker'] : [], ov = klein && ovhFrei() ? ['ovh'] : [], kette = wert('kiVorzug', 'auto') === 'worker' || st?.claude ? [...wk, ...ov] : [...ov, ...wk];
-  if (!kette.length) throw navigator.onLine === false ? { code: 'offline', msg: 'Du bist offline. Die KI braucht Internet.' } : klein ? { code: 'ki', msg: 'Ohne Anmeldung sind 2 kurze Fragen pro Minute möglich. Warte kurz oder melde dich an.' } : { code: 'login', msg: konto() ? 'Dein Cloudflare-Worker ist gerade nicht erreichbar.' : 'Dafür braucht die KI deine Anmeldung. Dann antwortet dein eigener Cloudflare-Worker.' };
+  if (o.privat) { kette.splice(0, 9, ...wk); if (da && st.version < 8 && (st.anbieter || []).some((a) => ['OpenRouter', 'NVIDIA', 'Gemini'].includes(a))) throw { code: 'alt', msg: 'Dafür braucht dein Worker die neue Fassung 8, damit nur Anbieter antworten, die deine Eingaben nicht zum Training nutzen.' }; }
+  if (!kette.length) throw navigator.onLine === false ? { code: 'offline', msg: 'Du bist offline. Die KI braucht Internet.' } : klein && !o.privat ? { code: 'ki', msg: 'Ohne Anmeldung sind 2 kurze Fragen pro Minute möglich. Warte kurz oder melde dich an.' } : { code: 'login', msg: konto() ? 'Dein Cloudflare-Worker ist gerade nicht erreichbar.' : 'Dafür braucht die KI deine Anmeldung. Dann antwortet dein eigener Cloudflare-Worker.' };
   let letzter = null;
   for (const k of kette) {
     if (o.signal?.aborted) throw { code: 'abgebrochen', msg: 'Abgebrochen.' };
@@ -86,7 +87,7 @@ export async function ki(frage, o = {}) {
       let a;
       if (k === 'ovh') a = { text: sauber(await ovh(klein, o)), anbieter: 'OVHcloud', modell: schoen(OVHM) };
       else if (st.version >= 2) {
-        const b = { verlauf, stufe, max: o.max, warm: o.warm, ...(st.claude ? { modell: wert('claudeModell', 'sonnet'), suche: !!o.suche } : {}) };
+        const b = { verlauf, stufe, max: o.max, warm: o.warm, ...(o.privat ? { privat: true } : {}), ...(st.claude ? { modell: wert('claudeModell', 'sonnet'), suche: !!o.suche } : {}) };
         if (o.beiText) { const ctl = new AbortController(), ende = () => ctl.abort(); o.signal?.addEventListener('abort', ende); let w = setTimeout(ende, 90000); const extra = { beiSuche: o.beiSuche }; try { const r = await workerRuf('ki', { ...b, strom: true }, { signal: ctl.signal, roh: true }), t = await strom(r, o.beiText, () => { clearTimeout(w); w = setTimeout(ende, 60000); }, extra); a = { text: sauber(t), ...(extra.quellen ? { quellen: extra.quellen } : {}), anbieter: r.headers.get('X-Anbieter') || 'Worker', modell: schoen(r.headers.get('X-Modell') || '') }; } finally { clearTimeout(w); o.signal?.removeEventListener('abort', ende); } }
         if (!a?.text.trim()) { const j = await workerRuf('ki', b, { signal: o.signal, ms: 170000 }); a = { text: sauber(j.text), anbieter: j.anbieter, modell: schoen(j.modell), ...(j.quellen ? { quellen: j.quellen } : {}) }; }
       } else { const j = await workerRuf('', { text: verlauf.map((v) => (typeof v.content === 'string' ? v.content : v.content[0].text)).join('\n\n'), bilder: o.bilder || [] }, { signal: o.signal, ms: 100000 }); a = { text: sauber(j.text), anbieter: 'Cloudflare', modell: 'gemma 4' }; }

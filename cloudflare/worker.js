@@ -1,4 +1,4 @@
-/* Tagwerk-Worker, Version 7. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
+/* Tagwerk-Worker, Version 8. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
    die einen geheimen Schlüssel brauchen oder keinen direkten Zugriff aus dem Browser erlauben.
    Schlüssel stehen NIE in diesem Code, sondern unter Settings > Variables and Secrets.
 
@@ -69,9 +69,9 @@ async function gastDarf(env) {
 /* ---------- KI: ein Anbieter nach dem anderen, bis einer antwortet ---------- */
 const GEMMA = '@cf/google/gemma-4-26b-a4b-it';
 const KETTE = [
-  { n: 'Claude', key: 'CLAUDE_KEY', eigen: true, m: { stark: ['claude-sonnet-5-6'], schnell: ['claude-haiku-5-5'], bild: ['claude-sonnet-5-6'] } },
-  { n: 'Groq', key: 'GROQ_KEY', url: 'https://api.groq.com/openai/v1/chat/completions', m: { stark: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b'], schnell: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'] } },
-  { n: 'Cloudflare', m: { stark: [GEMMA, '@cf/openai/gpt-oss-120b'], schnell: [GEMMA], bild: [GEMMA] } },
+  { n: 'Claude', key: 'CLAUDE_KEY', eigen: true, privat: true, m: { stark: ['claude-sonnet-5-6'], schnell: ['claude-haiku-5-5'], bild: ['claude-sonnet-5-6'] } },
+  { n: 'Groq', key: 'GROQ_KEY', privat: true, proMinute: 7800, bilder: 3, url: 'https://api.groq.com/openai/v1/chat/completions', m: { stark: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b'], schnell: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'], bild: ['qwen/qwen3.8-27b'] } },
+  { n: 'Cloudflare', privat: true, m: { stark: [GEMMA, '@cf/openai/gpt-oss-120b'], schnell: [GEMMA], bild: [GEMMA] } },
   { n: 'OpenRouter', key: 'OPENROUTER_KEY', url: 'https://openrouter.ai/api/v1/chat/completions', m: { stark: ['openrouter/free'], schnell: ['openrouter/free'], bild: ['openrouter/free'] } },
   { n: 'NVIDIA', key: 'NVIDIA_KEY', url: 'https://integrate.api.nvidia.com/v1/chat/completions', m: { stark: ['openai/gpt-oss-120b'], schnell: ['openai/gpt-oss-20b'] } },
   { n: 'Gemini', key: 'GEMINI_KEY', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', m: { stark: ['gemini-flash-latest'], schnell: ['gemini-flash-lite-latest'], bild: ['gemini-flash-latest'] } },
@@ -101,7 +101,7 @@ async function claude(env, model, messages, { tok, strom, stufe, suche }) {
     flush(x) { if (Q.size) x.enqueue(`data: ${JSON.stringify({ quellen: liste() })}\n\n`); x.enqueue('data: [DONE]\n\n'); },
   })).pipeThrough(new TextEncoderStream());
 }
-async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, strom, suche, modell: wunsch }, gast, ctx, frei, Z) {
+async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, strom, suche, privat, modell: wunsch }, gast, ctx, frei, Z) {
   if (gast) await gastDarf(env);
   if (!Array.isArray(verlauf) || !verlauf.length || verlauf.length > 40) throw krach('anfrage');
   let n = 0, bilder = 0;
@@ -114,15 +114,17 @@ async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, str
   if (n > (gast ? 45000 : 110000) || bilder > 4) throw krach('gross', 413);
   const art = bilder ? 'bild' : ['stark', 'schnell'].includes(stufe) ? stufe : 'schnell', tok = Math.min(8000, Math.max(50, +max || 3000)), t = Math.min(1.5, Math.max(0, +warm || 0)); let voll = 0, alle = 0;
   for (const a of KETTE) {
-    if (!da(env, a) || (gast && a.key) || (a.eigen && !frei)) continue;
+    if (!da(env, a) || (gast && a.key) || (a.eigen && !frei) || (privat && !a.privat) || bilder > (a.bilder || 4)) continue;
+    /* Groq zählt Frage und Antwort zusammen pro Minute. Was nicht hineinpasst, geht gleich an den nächsten */
+    const platz = a.proMinute ? a.proMinute - Math.ceil(n / 3) - bilder * 2048 : tok; if (platz < Math.min(tok, 700)) continue;
     for (const modell of gast ? [GEMMA] : a.eigen && art !== 'schnell' && CLAUDE[wunsch] ? [CLAUDE[wunsch]] : a.m[art] || []) {
       alle++; const k = a.n + modell; if ((pause.get(k) || 0) > Date.now()) { voll++; continue; }
       try {
         let r;
         if (a.eigen) { try { Z('claude'); if (suche) Z('suche'); } catch (e) { throw Object.assign(e, { voll: true }); } try { r = await claude(env, modell, messages, { tok, strom, stufe: art, suche: suche === true }); } catch (e) { if (e.warte) pause.set(k, Date.now() + Math.min(e.warte, 3600) * 1000); throw e; } } else if (!a.key) r = await env.AI.run(modell, { messages, max_completion_tokens: tok, temperature: t, ...(strom ? { stream: true } : {}), ...(modell === GEMMA ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
         else {
-          const q = await fetch(a.url, { method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[a.key], ...(a.n === 'OpenRouter' ? { 'HTTP-Referer': SEITE, 'X-Title': 'Tagwerk' } : {}) }, body: JSON.stringify({ model: modell, messages, max_tokens: tok, temperature: t, ...(strom ? { stream: true } : {}), ...(/gpt-oss/.test(modell) ? { reasoning_effort: 'low' } : {}) }) });
-          if (!q.ok) { const w = +q.headers.get('retry-after') || (q.status === 429 ? 60 : 300); pause.set(k, Date.now() + Math.min(w, 3600) * 1000); throw Object.assign(new Error(`${a.n} ${q.status}`), { voll: q.status === 429 }); }
+          const q = await fetch(a.url, { method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[a.key], ...(a.n === 'OpenRouter' ? { 'HTTP-Referer': SEITE, 'X-Title': 'Tagwerk' } : {}) }, body: JSON.stringify({ model: modell, messages, max_tokens: Math.min(tok, platz), temperature: t, ...(strom ? { stream: true } : {}), ...(/gpt-oss/.test(modell) ? { reasoning_effort: 'low' } : a.n === 'Groq' && /qwen/.test(modell) ? { reasoning_effort: 'none' } : {}) }) });
+          if (!q.ok) { if (q.status === 413 || q.status === 400) throw new Error(`${a.n} ${q.status}`); const w = +q.headers.get('retry-after') || (q.status === 429 ? 60 : 300); pause.set(k, Date.now() + Math.min(w, 3600) * 1000); throw Object.assign(new Error(`${a.n} ${q.status}`), { voll: q.status === 429 }); }
           r = strom ? q.body : await q.json();
         }
         const rein = n / 3.2 + bilder * 1200;
@@ -297,7 +299,7 @@ async function pruefung(env, { ab }) { const a = await env.SPEICHER?.get('pruefu
 export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: kopf });
-    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 7, claude: !!env.CLAUDE_KEY && !!ids(env.ERLAUBT).length, freunde: !!codes(env).length, freundeKi: !!codes(env).length && !!env.SPEICHER && !!env.AI, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a) && (!a.eigen || ids(env.ERLAUBT).length)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
+    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 8, claude: !!env.CLAUDE_KEY && !!ids(env.ERLAUBT).length, freunde: !!codes(env).length, freundeKi: !!codes(env).length && !!env.SPEICHER && !!env.AI, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a) && (!a.eigen || ids(env.ERLAUBT).length)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
     if (req.headers.get('Origin') !== SEITE) return antwort({ fehler: 'seite' }, 403);
     try {
       const uid = await konto((req.headers.get('Authorization') || '').replace(/^Bearer /, '')); if (!uid) throw krach('login', 401);

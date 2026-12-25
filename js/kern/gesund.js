@@ -40,7 +40,7 @@ export function tafel(kal, n = 240) {
   for (let i = 0; i < n; i++) { const t = plus(heute(), -i), d = hole('tag', t); if (!d) continue; const g = plus(t, -1); o.push({ ...d, tag: t, gestern: sport[g] || (hole('tag', g) ? 0 : null), gschritte: hole('tag', g)?.schritte, schach: S[t] ? mittel(S[t]) : null, schule: kal?.fer?.d ? wtag(t) < 5 && !freiAm(kal.fer, t) : null, spaet: d.bett ? nacht(d.bett) : null }); }
   return o;
 }
-function pruefe(a, b) {
+export function pruefe(a, b) {
   const alle = [...a, ...b], d = mittel(a) - mittel(b); let s = 7, n = 0; const zufall = () => (s = (s * 16807) % 2147483647) / 2147483647;
   for (let k = 0; k < 2000; k++) { for (let i = 0; i < a.length; i++) { const j = i + Math.floor(zufall() * (alle.length - i)); [alle[i], alle[j]] = [alle[j], alle[i]]; } let x = 0, y = 0; alle.forEach((v, i) => (i < a.length ? (x += v) : (y += v))); if (Math.abs(x / a.length - y / b.length) >= Math.abs(d) - 1e-9) n++; }
   return { ma: mittel(a), mb: mittel(b), na: a.length, nb: b.length, d, p: (n + 1) / 2001 };
@@ -123,7 +123,7 @@ ${S.map((x, i) => `[${i + 1}] ${x.t} (${x.jahr}, ${x.typ || 'Studie'})\n${x.x.sl
 
 Regeln: Nur Zahlen aus den Daten und Aussagen aus den Studien. Sag ehrlich, wenn eine Studie nur bedingt zu ihm passt (Alter, Profis, wenige Teilnehmer). ${REGEL}
 Form: {"titel":"Kernaussage für ihn, höchstens 60 Zeichen","befund":"2 bis 3 Sätze: was an seinen Werten heute auffällt oder gut ist, mit Zahlen","forschung":[{"nr":1,"satz":"Was die Studie fand, mit Größe des Effekts wenn genannt, und wie belastbar das ist. Höchstens 2 Sätze"}],"heute":["1 bis 3 konkrete Dinge für heute oder heute Abend, passend zu seinen Zeiten"],"grenze":"1 Satz, was die Daten nicht sagen können"}
-Nimm nur Studien auf, die wirklich passen, höchstens 3.`, { stufe: 'stark', max: 2200, frisch: true, form: (x) => typeof x.titel === 'string' && typeof x.befund === 'string' && Array.isArray(x.forschung) && Array.isArray(x.heute) });
+Nimm nur Studien auf, die wirklich passen, höchstens 3.`, { stufe: 'stark', max: 2200, frisch: true, privat: true, form: (x) => typeof x.titel === 'string' && typeof x.befund === 'string' && Array.isArray(x.forschung) && Array.isArray(x.heute) });
   const nr = j.forschung.filter((x) => S[x.nr - 1] && x.satz).slice(0, 3), alt = berichte(); alt.slice(70).forEach((x) => loesche('berichte', x.id));
   return setze('berichte', { id: heute(), thema: k, name: THEMEN[k][0], titel: String(j.titel).slice(0, 90), befund: String(j.befund), forschung: nr.map((x) => ({ satz: String(x.satz), q: x.nr - 1 })), heute: j.heute.slice(0, 3).map(String), grenze: String(j.grenze || ''), quellen: S.map(({ id, t, jahr, au, quelle, x, zitiert, url, frei, typ, apa, doi }) => ({ id, t, jahr, au: au.slice(0, 7), quelle, x: x.slice(0, 1400), zitiert, url: url || doi, frei, typ, apa })), wer: `${anbieter}, ${modell}` });
 }

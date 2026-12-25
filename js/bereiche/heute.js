@@ -24,23 +24,10 @@ function jetzigesWetter({ d: w, zeit }) {
 const gehe = (...a) => globalThis.tagwerk.gehe(...a);
 const farbeVon = (e) => e.farbe || { spiel: '#93c49e', training: '#93c49e', video: '#b7a0dd', termin: '#8fbfe0', geburtstag: '#e6a5c0', aufgabe: '#e8c25a', pruefung: '#e79a83', frei: '#c4b48c', musik: '#f0b3a3', lernen: '#e8c25a' }[e.art] || '#a3b1c2';
 
-/* ---------- Himmel: Sonnenstand und Tagesplan in einem Bild ---------- */
-function Himmel({ kal, w, d }) {
-  const [r, b] = useBreite(), H = 178, m = d.getHours() * 60 + d.getMinutes(), auf = w ? minuten(w.daily.sunrise[0].slice(11)) : 7 * 60 + 50, unter = w ? minuten(w.daily.sunset[0].slice(11)) : 16 * 60 + 30, A = 5 * 60, E = 23 * 60 + 30;
-  const X = (t) => 8 + ((b - 16) * (Math.min(E, Math.max(A, t)) - A)) / (E - A), hor = H - 56, Y = (t) => hor - Math.sin((Math.PI * (t - auf)) / (unter - auf)) * 92, tag = m >= auf && m <= unter, c = w?.current.weather_code ?? 1, wolken = c >= 2 ? (c >= 3 ? 3 : 2) : 0, regen = (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95, schnee = (c >= 71 && c <= 77) || c === 85 || c === 86;
-  const l = kal.tag(heute()).filter((e) => !e.ganz && e.von), berg = (h, s, n) => { let p = `M0 ${H}`; for (let i = 0; i <= n; i++) p += `L${(i * b) / n} ${hor - h * (0.45 + 0.55 * Math.abs(Math.sin(i * s) * Math.cos(i * s * 0.57)))}`; return p + `L${b} ${H}Z`; };
-  const bogen = Array.from({ length: 25 }, (_, i) => { const t = auf + ((unter - auf) * i) / 24; return `${X(t).toFixed(1)} ${Y(t).toFixed(1)}`; }).join('L');
-  return html`<div ref=${r} class="himmel" style=${`height:${H}px`}><svg width=${b} height=${H} role="img" aria-label=${`Sonnenaufgang ${ausMinuten(auf)}, Sonnenuntergang ${ausMinuten(unter)}. ${l.length ? pl(l.length, 'Eintrag', 'Einträge') + ' heute.' : 'Heute nichts mit Uhrzeit.'}`}>
-    <path d=${'M' + bogen} fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="1 8" stroke-linecap="round" opacity=".45" />
-    ${tag ? html`<circle cx=${X(m)} cy=${Y(m)} r="30" fill="#ffd666" opacity=".35" /><circle cx=${X(m)} cy=${Y(m)} r="19" fill="#f9c440" />` : html`<g transform=${`translate(${b - 74} 34)`}><circle r="19" fill="#f3ecd2" /><circle cx="8" cy="-6" r="17" fill="var(--b)" /></g>${[[0.12, 22], [0.3, 46], [0.47, 18], [0.62, 58], [0.9, 88]].map(([x, y]) => html`<circle cx=${x * b} cy=${y} r="1.8" fill="currentColor" opacity=".7" />`)}`}
-    ${Array.from({ length: wolken }, (_, i) => html`<g transform=${`translate(${b * (0.2 + i * 0.29)} ${28 + (i % 2) * 26}) scale(${1.05 - i * 0.12})`} fill=${tag ? 'var(--fl)' : 'color-mix(in srgb,var(--tinte) 24%,var(--b))'} opacity=".85"><ellipse rx="34" ry="13" /><circle cx="-10" cy="-9" r="14" /><circle cx="11" cy="-7" r="11" /></g>`)}
-    ${(regen || schnee) && Array.from({ length: 26 }, (_, i) => { const x = (i * 97) % b, y = 30 + ((i * 53) % 80); return schnee ? html`<circle cx=${x} cy=${y} r="2.4" fill="var(--fl)" />` : html`<path d=${`M${x} ${y}l-3 10`} stroke="var(--a)" stroke-width="2" stroke-linecap="round" opacity=".55" />`; })}
-    <path d=${berg(50, 1.9, 22)} fill="color-mix(in srgb,var(--a) 24%,var(--b))" /><path d=${berg(24, 0.8, 16)} fill="color-mix(in srgb,var(--a) 46%,var(--b))" />
-    <rect y=${hor + 4} width=${b} height=${H} fill="color-mix(in srgb,var(--a) 62%,var(--b))" />
-    ${[6, 9, 12, 15, 18, 21].map((h) => html`<text x=${X(h * 60)} y=${H - 7} text-anchor="middle" class="uhrt">${h}</text>`)}
-    ${l.map((e) => { const a = X(minuten(e.von)), z = X(minuten(e.bis || ausMinuten(minuten(e.von) + 45))); return html`<rect x=${a + 0.5} width=${Math.max(5, z - a - 1.5)} y=${H - 42} height="16" rx="4" fill=${e.status === 'entfall' ? 'none' : farbeVon(e)} stroke=${e.status === 'entfall' ? '#fff' : 'none'} stroke-dasharray="3 2"><title>${e.von} ${e.t}</title></rect>`; })}
-    ${m >= A && m <= E && html`<path d=${`M${X(m)} ${H - 48}v28`} stroke="#fff" stroke-width="3" stroke-linecap="round" />`}
-  </svg></div>`;
+/* ---------- Der Tag als Leiste: hell von Sonnenaufgang bis Sonnenuntergang, farbig die Termine ---------- */
+function Tagesleiste({ kal, w, d }) {
+  const m = d.getHours() * 60 + d.getMinutes(), auf = w ? minuten(w.daily.sunrise[0].slice(11)) : 470, unter = w ? minuten(w.daily.sunset[0].slice(11)) : 990, A = 330, E = 1410, X = (t) => (100 * (Math.min(E, Math.max(A, t)) - A)) / (E - A), l = kal.tag(heute()).filter((e) => !e.ganz && e.von);
+  return html`<div class="tagl" role="img" aria-label=${`Sonnenaufgang ${ausMinuten(auf)}, Sonnenuntergang ${ausMinuten(unter)}. ${l.length ? pl(l.length, 'Eintrag', 'Einträge') + ' heute.' : 'Heute nichts mit Uhrzeit.'}`}><div><i class="hell" style=${`left:${X(auf)}%;width:${X(unter) - X(auf)}%`}></i>${l.map((e) => { const a = X(minuten(e.von)), z = X(minuten(e.bis || ausMinuten(minuten(e.von) + 45))); return html`<i key=${e.id} class=${e.status === 'entfall' ? 'aus' : ''} title=${`${e.von} ${e.t}`} style=${`--p:${farbeVon(e)};left:${a}%;width:calc(${Math.max(1, z - a)}% - 1.5px)`}></i>`; })}${m >= A && m <= E && html`<u style=${`left:${X(m)}%`}></u>`}</div><p>${[6, 9, 12, 15, 18, 21].map((h) => html`<span style=${`left:${X(h * 60)}%`}>${h}</span>`)}</p></div>`;
 }
 function Jetzt({ kal, d }) {
   const m = d.getHours() * 60 + d.getMinutes(), l = kal.tag(heute()).filter((e) => !e.ganz && e.von && e.status !== 'entfall'), an = l.find((e) => minuten(e.von) <= m && minuten(e.bis || ausMinuten(minuten(e.von) + 45)) > m), n = l.find((e) => minuten(e.von) > m), frei = kal.tag(heute()).find((e) => e.art === 'frei');
@@ -235,11 +222,11 @@ export function SeiteOpt({ zu }) {
 }
 export default function Heute({ u }) {
   if (!['kalender', 'bus', 'wetter', 'news'].includes(u)) u = '';      // alte Adressen zeigen die Übersicht
-  const kal = useKalender(), w = useWetter(), { an } = busFenster(undefined, kal.fer), d = useTakt(an ? 10000 : 30000), m = d.getHours() * 60 + d.getMinutes(), nacht = w.d ? !w.d.current.is_day : m < 440 || m > 1010, { o, aus } = kartenListe();
+  const kal = useKalender(), w = useWetter(), { an } = busFenster(undefined, kal.fer), d = useTakt(an ? 10000 : 30000), { o, aus } = kartenListe();
   const zeig = { wetter: () => html`<${WetterKarte} q=${w} />`, wichtig: () => html`<${Wichtig} kal=${kal} w=${w} d=${d} />` };
   const l = o.filter((k) => !aus.includes(k) && !LEER[k]?.() && !(k === 'bus' && !an && opt('bus').sonst === 'weg'));
   if (an && l.includes('bus')) l.unshift(...l.splice(l.indexOf('bus'), 1));      // im eigenen Zeitfenster steht der Bus ganz oben
-  return html`<div style=${nacht && !u ? 'display:contents;--x:1' : 'display:contents'}><div style=${!u && nacht ? 'color-scheme:dark' : ''} class=${!u && nacht ? 'nachth' : ''}><${Kopf} b="heute" titel=${u ? 'Heute' : fmt(heute(), { weekday: 'long', day: 'numeric', month: 'long' })} u=${u} reiter=${[['', 'Übersicht'], ['kalender', 'Kalender'], ['bus', 'Unterwegs', [['bus', 'Bus'], ['wetter', 'Wetter']]], ['news', 'News']]} bild=${!u && wert('himmel', true) && html`<${Himmel} kal=${kal} w=${w.d} d=${d} />`}>${!u && html`<div class="jetztb"><${Jetzt} kal=${kal} d=${d} /></div>`}<//></div></div>
+  return html`<${Kopf} b="heute" titel=${u ? 'Heute' : fmt(heute(), { weekday: 'long', day: 'numeric', month: 'long' })} u=${u} reiter=${[['', 'Übersicht'], ['kalender', 'Kalender'], ['bus', 'Unterwegs', [['bus', 'Bus'], ['wetter', 'Wetter']]], ['news', 'News']]}>${!u && html`<div class="jetztb"><${Jetzt} kal=${kal} d=${d} /></div>${wert('himmel', true) && html`<${Tagesleiste} kal=${kal} w=${w.d} d=${d} />`}`}<//>
     <div class="innen inhalt">${!u && html`<div class="spalten">${l.map((k) => { const K = KARTEN[k][1]; return html`<div key=${k}>${zeig[k] ? zeig[k]() : html`<${K} kal=${kal} d=${d} />`}</div>`; })}</div>`}${!u && html`<${AnpassenKnopf} tun=${() => dialog('Startseite anpassen', SeiteOpt)} />`}
     ${u === 'kalender' && html`<${Kalender} kal=${kal} d=${d} />`}${u === 'bus' && html`<${Bus} d=${d} kal=${kal} />`}${u === 'wetter' && html`<${Wetter} q=${w} />`}${u === 'news' && html`<${News} />`}</div>`;
 }
