@@ -2,7 +2,7 @@
 /* Technischer Test: welche offenen Schnittstellen sich direkt aus dem Browser abrufen lassen */
 const o=document.getElementById('o');
 async function run(){o.textContent='';const w=1;let L;try{L=JSON.parse(decodeURIComponent(location.hash.slice(1)))}catch{return}
- const n=L.n||300;const r=await Promise.all(L.u.map(async(u,i)=>{const t=performance.now(),q=L.q?.[i];try{const x=await fetch(u,{signal:AbortSignal.timeout(60000),...(q?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)}:{})});let b=await x.text();if(L.p)try{let j=JSON.parse(b);b=JSON.stringify(L.p.split('.').filter(Boolean).reduce((a,k)=>a?.[k],j))}catch{}return `OK ${x.status} ${Math.round(performance.now()-t)}ms ${b.length}B #${i} ${b.slice(0,n)}`}catch(e){return `FEHLER ${e.name} #${i}`}}));
+ const n=L.n||300;const r=await Promise.all(L.u.map(async(u,i)=>{const t=performance.now(),q=L.q?.[i];try{const x=await fetch(u,{signal:AbortSignal.timeout(60000),...(q?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)}:{})});let b=await x.text();if(L.p)try{let j=JSON.parse(b);b=JSON.stringify(L.p.split('.').filter(Boolean).reduce((a,k)=>a?.[k],j))}catch{}return L.j?.[i]?(()=>{try{return `OK #${i} `+JSON.stringify(new Function('d','return '+L.j[i])(JSON.parse(b))).slice(0,n)}catch(e){return `X${x.status} #${i} ${e.message} ${b.slice(0,200)}`}})():`OK ${x.status} ${Math.round(performance.now()-t)}ms ${b.length}B #${i} ${b.slice(0,n)}`}catch(e){return `FEHLER ${e.name} #${i}`}}));
  o.textContent=r.join('\n\n')+'\nFERTIG'}
 addEventListener('hashchange',run);run();
 </script>
