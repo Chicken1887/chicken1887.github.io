@@ -4,11 +4,11 @@ import { uid } from '../kern/store.js';
 import { audio } from '../kern/ton.js';
 import { kiJson, alsJson } from '../kern/ki.js';
 import { usePro, proStart, ProWahl, ProFrage } from '../kern/claudepro.js';
-import { abcjs, zuAbc, midi, ausMidi, vz, klingt, taktLaenge, takteVon, fuege, anzahlTakte, ausschnitt, notenSpielen, TONARTEN } from './noten.js';
+import { abcjs, zuAbc, midi, ausMidi, vz, klingt, taktLaenge, takteVon, geruest, fuege, anzahlTakte, ausschnitt, notenSpielen, TONARTEN } from './noten.js';
 
 /* ---------- Noten als Text ---------- */
 const ST = 'CDEFGAB', ZEI = { 1: '#', '-1': 'b' };
-const zuText = (B) => B.map((e) => (e.n?.length ? e.n.map((t) => ST[t.s] + (ZEI[t.a || 0] || '') + t.o).join('+') : 'r') + ':' + e.d + (e.tri ? 't' : '')).join(' ');
+const zuText = (B) => B.map((e) => (e.n?.length ? e.n.map((t) => ST[t.s] + (ZEI[t.a || 0] || '') + t.o).join('+') : 'r') + ':' + e.d + (e.tri || e.tup ? 't' : '')).join(' ');
 function tonAus(x, ton) { const m = x.match(/^([A-Ga-g])([#♯b♭x]{0,2})(-?\d)$/); if (!m) return null; const a = [...m[2]].reduce((s, c) => s + (c === 'x' ? 2 : /[#♯]/.test(c) ? 1 : -1), 0), t = { s: ST.indexOf(m[1].toUpperCase()), o: +m[3], a }; return Math.abs(a) > 1 ? ausMidi(midi(t), ton) : t; }
 const LAENGEN = [16, 12, 8, 6, 4, 3, 2, 1.5, 1, 0.5];
 /* Ein Takt Text → Noten, genau T Sechzehntel lang und im Tonumfang. null, wenn nichts Brauchbares drin ist */
@@ -108,8 +108,8 @@ export function ausPro(text, { ton, takt, n = 16 }) {
 }
 /* art: begleitung, weiter, umbau, stimme. a bis b sind Takte (b ausgeschlossen), n nur beim Weiterschreiben */
 export async function ergaenze(l, { art, wunsch, a, b, n, instr = 48 }, abbruch) {
-  const T = taktLaenge(l.takt), N = anzahlTakte(l), B = l.stimmen.map((s) => { const x = takteVon(s.noten, T); while (x.length < N) x.push(passend([{ d: T }], T)); return x; }), weiter = art === 'weiter', m = weiter ? n : b - a, zeig = (v, x, y) => (B[v] || []).slice(x, y).map((t, i) => `${x + i + 1}: ${zuText(t)}`).join('\n'), kopf = `Stück „${l.t || 'ohne Titel'}“, ${tonName(l.ton)}, Takt ${l.takt}, ${l.tempo} bpm, ${N} Takte.`, W = `Wunsch: ${wunsch || 'passend zum Stück'}`;
-  const ref = weiter ? `Bisher, rechte Hand:\n${zeig(0, Math.max(0, N - 12), N)}${B[1] ? `\nLinke Hand:\n${zeig(1, Math.max(0, N - 6), N)}` : ''}` : `Melodie, Takte ${a + 1} bis ${b}:\n${zeig(0, a, b)}${B[1] && art !== 'begleitung' ? `\nLinke Hand:\n${zeig(1, a, b)}` : ''}`, akko = `"akkorde": ${m} Akkorde, einer je Takt, englisch: C, Am, F#m, Bb7, Gmaj7.`, kurz = '"kurz":"ein Satz auf Deutsch, was du gemacht hast"';
+  const T = taktLaenge(l.takt), N = anzahlTakte(l), G = geruest(l, 1e-3 + Math.max(0, ...l.stimmen.map((s) => s.noten.reduce((x, e) => x + klingt(e), 0)))), leer = (i) => [{ d: G[i]?.l || T }], B = l.stimmen.map((s) => { const x = takteVon(s.noten, G); while (x.length < N) x.push(leer(x.length)); return x; }), mitZ = l.stimmen.some((s) => typeof s.zeile === 'number'), lk0 = mitZ ? l.stimmen.findIndex((s) => s.zeile === 1) : 1, lk = lk0 < 0 ? l.stimmen.length : lk0, weiter = art === 'weiter', m = weiter ? n : b - a, zeig = (v, x, y) => (B[v] || []).slice(x, y).map((t, i) => `${x + i + 1}: ${zuText(t)}`).join('\n'), kopf = `Stück „${l.t || 'ohne Titel'}“, ${tonName(l.ton)}, Takt ${l.takt}, ${l.tempo} bpm, ${N} Takte.`, W = `Wunsch: ${wunsch || 'passend zum Stück'}`;
+  const ref = weiter ? `Bisher, rechte Hand:\n${zeig(0, Math.max(0, N - 12), N)}${B[lk] ? `\nLinke Hand:\n${zeig(lk, Math.max(0, N - 6), N)}` : ''}` : `Melodie, Takte ${a + 1} bis ${b}:\n${zeig(0, a, b)}${B[lk] && art !== 'begleitung' ? `\nLinke Hand:\n${zeig(lk, a, b)}` : ''}`, akko = `"akkorde": ${m} Akkorde, einer je Takt, englisch: C, Am, F#m, Bb7, Gmaj7.`, kurz = '"kurz":"ein Satz auf Deutsch, was du gemacht hast"';
   let auf, form, pruef;
   if (art === 'stimme') { auf = `Schreibe eine zusätzliche Stimme zu den Takten ${a + 1} bis ${b}, zwischen G3 und C6. Sie ergänzt die Melodie mit Gegenbewegung und längeren Tönen, füllt Pausen und verdeckt sie nicht.\n${schrift(T)}\n"melodie": genau ${m} Takte.`; form = `{"melodie":["…"],${kurz}}`; }
   else if (art === 'begleitung') { auf = `Finde eine Begleitung für die linke Hand. Die Melodie bleibt, wie sie ist.\n${akko} Sie passen zu den Melodietönen und haben klare Schlüsse.\n${mustertext(T)}`; form = `{"akkorde":["C"],"muster":["…"],"swing":false,${kurz}}`; }
@@ -119,9 +119,11 @@ export async function ergaenze(l, { art, wunsch, a, b, n, instr = 48 }, abbruch)
   while ((j.akkorde || []).length < m && j.akkorde?.length) j.akkorde.push(j.akkorde[j.akkorde.length % 4] || j.akkorde[0]);
   const t = art === 'stimme' ? { R: fuelle(brauchbar(j.melodie, T, l.ton).map((x) => x || passend([{ d: T }], T))) } : baue(j, { T, ton: l.ton, n: m, wunsch, ende: weiter || b >= N }); if (t.R && art !== 'begleitung') t.R = fuelle(t.R);
   const S = l.stimmen.map((s) => ({ ...s })), setz = (v, neu) => { const x = B[v]; S[v].noten = fuege(weiter ? [...x, ...neu] : [...x.slice(0, a), ...neu, ...x.slice(b)]); }, ab = weiter ? N : a;
-  if (art === 'stimme') { const x = Array.from({ length: N }, () => passend([{ d: T }], T)); x.splice(a, m, ...t.R); S.push({ name: 'Zusatzstimme', instr, schl: 'treble', noten: fuege(x) }); }
-  else { if (art !== 'begleitung') setz(0, t.R); if (!S[1]) { S.push({ name: 'Linke Hand', instr: 0, schl: 'bass', noten: [] }); B[1] = Array.from({ length: N }, () => passend([{ d: T }], T)); } setz(1, t.L); if (weiter) for (let v = 2; v < S.length; v++) setz(v, Array.from({ length: m }, () => passend([{ d: T }], T))); }
-  return { l: { ...l, stimmen: S, akk: { ...l.akk, ...Object.fromEntries((t.A || []).map((x, i) => [ab + i, x.n])) }, ...(t.swing && (weiter || m >= N) ? { swing: true } : {}) }, von: ab, bis: ab + m, kurz: String(j.kurz || ''), anbieter };
+  if (art === 'stimme') { const x = Array.from({ length: N }, (_, i) => leer(i)); x.splice(a, m, ...t.R); S.push({ name: 'Zusatzstimme', instr, schl: 'treble', noten: fuege(x) }); }
+  else { if (art !== 'begleitung') setz(0, t.R); if (!S[lk]) { S.push({ name: 'Linke Hand', instr: 0, schl: 'bass', noten: [], ...(mitZ ? { zeile: 1 } : {}) }); B[lk] = Array.from({ length: N }, (_, i) => leer(i)); } setz(lk, t.L); if (weiter || mitZ) for (let v = 1; v < S.length; v++) if (v !== lk && (weiter || S[v].zeile === 1 || (art !== 'begleitung' && S[v].zeile === 0))) setz(v, Array.from({ length: m }, () => passend([{ d: T }], T))); }
+  /* Neue Takte haben die übliche Länge, auch wo vorher ein kürzerer stand */
+  const bau = l.bau && !weiter ? l.bau.map((x, i) => (i >= a && i < b ? { ...x, l: T } : x)) : l.bau;
+  return { l: { ...l, ...(bau ? { bau } : {}), stimmen: S, akk: { ...l.akk, ...Object.fromEntries((t.A || []).map((x, i) => [ab + i, x.n])) }, ...(t.swing && (weiter || m >= N) ? { swing: true } : {}) }, von: ab, bis: ab + m, kurz: String(j.kurz || ''), anbieter };
 }
 
 /* ---------- Hörbare Vorschau ---------- */

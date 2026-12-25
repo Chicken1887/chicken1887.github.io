@@ -1,6 +1,6 @@
 # Tagwerk
 
-Persönliche Startseite mit sechs Bereichen: Heute, Schule, Musik, Sport, Social Media und Schach. Läuft auf GitHub Pages, ohne Build-Schritt.
+Persönliche Startseite mit sieben Bereichen: Heute, Schule, Musik, Schach, Sport, Social Media und Ich. Läuft auf GitHub Pages, ohne Build-Schritt.
 
 https://chicken1887.github.io
 
@@ -16,6 +16,7 @@ https://chicken1887.github.io
 | `cloudflare/wrangler.jsonc` | nur für den Fall, dass Cloudflare den Worker automatisch aus GitHub holen soll |
 | `firestore.rules` | Regeln für Firebase, ENTWICKLER_ID wird beim Eintragen durch die eigene Konto-ID ersetzt |
 | `js/lib/` | mitgelieferte Bibliotheken (Preact, abcjs, Leaflet, jsPDF, pdf-lib, PDF.js, Garmin FIT SDK, Basic Pitch von Spotify unter Apache 2.0) |
+| `js/lib/homr/` | Notenleser. Uses homr (https://github.com/liebharc/homr), licensed under AGPL-3.0. Modelle unter CC BY-SA 4.0, alles Weitere in `LIESMICH.md` dort |
 
 ## Regeln
 

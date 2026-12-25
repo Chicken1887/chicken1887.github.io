@@ -19,7 +19,7 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 2. **Nicht ändern**, sonst muss vieles neu eingerichtet werden: Firebase-Projekt `edu-app-45a30`, Adresse des Workers, Adresse der Seite.
 3. **`sw.js` bei jeder Änderung an der Seite:** `V` um eins erhöhen. Neue Dateien zusätzlich in `KERN` eintragen, sonst fehlen sie offline. Die Seite startet immer aus dem Speicher, ohne auf das Netz zu warten. Ohne neue Nummer kommt eine Änderung erst bis zu einer Stunde später an.
 4. **Gespeicherte Daten nie unbrauchbar machen.** Sammlungen und Felder nicht umbenennen oder anders deuten. Neue Felder müssen fehlen dürfen. Die Zahl hinter einer Sammlung in `S` (`js/kern/store.js`) nie ändern.
-5. **Kein Build-Schritt**, kein npm, kein Framework außer dem mitgelieferten Preact. Neue Bibliotheken nur, wenn nötig, dann mit Lizenz in `js/lib/`.
+5. **Kein Build-Schritt**, kein npm, kein Framework außer dem mitgelieferten Preact. Neue Bibliotheken nur, wenn nötig, dann mit Lizenz in `js/lib/`. Der Hinweis auf homr in den Einstellungen unter „Konto und Daten“ muss bleiben (AGPL-3.0).
 6. **Nur kostenlose Dienste.**
 
 ## Aufbau
@@ -37,7 +37,9 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/bereiche/ich.js` | Bereich „Ich“ mit eigenem Passwort. `js/kern/tresor.js` verschlüsselt, `ichlesen.js` liest Dateien, `ichrechnen.js` rechnet Befunde, `ichki.js` schreibt den Bericht, `ichstudien.js` enthält die geprüften Studien |
 | `js/kern/quellen.js` | Daten aus dem Internet mit Zwischenspeicher |
 | `js/kern/icons.js` | alle Symbole. Ein fehlender Name meldet einen Fehler in der Konsole |
-| `js/kern/notenpdf.js`, `notenleser.js`, `notenbild.js` | Noten-PDF in Stücke trennen und Noten erkennen (im Web Worker) |
+| `js/kern/notenjob.js`, `notenpdf.js` | Noten einlesen als Auftrag im Hintergrund, PDF in Stücke trennen |
+| `js/lib/homr/` | der Notenleser: läuft ganz auf dem Gerät im Web Worker (Python mit homr und kleine neuronale Netze). Vor Änderungen `LIESMICH.md` dort lesen |
+| `js/bereiche/noten.js` | Notenmodell, ABC-Text, Abspielen. Oben steht, welche Felder eine Note haben kann (Bögen, Dynamik, Pedal, Taktgerüst `bau`) |
 | `js/bereiche/kinoten.js` | Komponieren mit KI, Begleitstile |
 | `js/kern/anpassen.js` | Karten der Übersichten ausblenden und sortieren |
 | `js/assistent.js`, `js/suche.js`, `js/einstellungen.js` | KI-Assistent mit Fragezeile (`Frag`) unter jedem Bereichskopf, Suche, Einstellungen |
@@ -101,7 +103,7 @@ Was eine Anmeldung oder den Worker braucht (IMSLP, Mutopia, YouTube-Suche, Untis
 
 - YouTube gibt den Ton nicht heraus, nur Einbetten geht.
 - IMSLP lässt Dateien nicht direkt laden. Der Nutzer lädt sie dort herunter und legt sie ein.
-- Stockfish und Tonerkennung rechnen auf dem Gerät. Die Seite muss dabei offen bleiben.
+- Stockfish, Tonerkennung und Notenleser rechnen auf dem Gerät. Die Seite muss dabei offen bleiben. Der Notenleser lädt einmalig rund 155 MB und kennt keine Fingersätze, keinen Liedtext und keine Handschrift.
 - `/chicken1887.github.io-KI/` ist die getrennte Seite für Freunde und gehört nicht zu diesem Repo. Änderungen gelten nur für diese Seite hier, außer der Nutzer sagt ausdrücklich, dass beide bearbeitet werden sollen.
 
 Ändert sich etwas Grundsätzliches, halte diese Datei aktuell und kurz.

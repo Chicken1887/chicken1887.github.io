@@ -14,7 +14,7 @@ import { YtKarte, Player, ytId } from './video.js';
 import Training from './gehoer.js';
 import Theorie from './theorie.js';
 import Komponist, { LiedZeile, digital, kiStueck, leeresStueck } from './komponist.js';
-import { notenScan, abhoeren } from './erfassen.js';
+import { notenScan, abhoeren, AuftragKarte } from './erfassen.js';
 import { kiJson } from '../kern/ki.js';
 import Blaetter, { BlattZeile, notenSuche, einlegen } from './blaetter.js';
 import Vergleich, { stueckLeeren } from './vergleich.js';
@@ -24,7 +24,7 @@ const ST = { idee: 'Vorgemerkt', arbeit: 'In Arbeit', spielbar: 'Spielbar', fert
 function Uebersicht() {
   const S = liste('stuecke').filter((s) => s.status === 'arbeit' || s.status === 'spielbar').sort((a, b) => (a.ziel || '9') < (b.ziel || '9') ? -1 : 1), ub = summeProTag('uebung'), w = dieseWoche(ub), ziel = wert('uebeziel', 120);
   const D = digital().sort((a, b) => b.u - a.u), P = planHeute();
-  return html`<${Raster} b="musik" class="drei"><${Karte} titel="Digitale Noten" i="scan-text" class="farbig" zu=${() => gehe('musik', 'noten')}><p>Lies eine PDF ein, auch mit vielen Stücken. Jedes wird einzeln digital, abspielbar und änderbar.</p><${Knopf} art="haupt-k" i="upload" onClick=${() => notenScan()}>PDF einlesen<//>${D.length > 0 && html`<div class="liste">${D.slice(0, 4).map((x) => html`<${LiedZeile} x=${x} key=${x.id} />`)}</div>`}<//>
+  return html`<${AuftragKarte} /><${Raster} b="musik" class="drei"><${Karte} titel="Digitale Noten" i="scan-text" class="farbig" zu=${() => gehe('musik', 'noten')}><p>Lies eine PDF, ein Foto oder ein Bildschirmfoto ein. Die Noten werden digital, abspielbar und änderbar.</p><${Knopf} art="haupt-k" i="upload" onClick=${() => notenScan()}>Noten einlesen<//>${D.length > 0 && html`<div class="liste">${D.slice(0, 4).map((x) => html`<${LiedZeile} x=${x} key=${x.id} />`)}</div>`}<//>
     <${Karte} titel="Komponieren" i="pencil" zu=${() => gehe('musik', 'noten')}><p class="leise">Sag der KI, was du willst, zum Beispiel „Swing“ oder „Melodie im Vordergrund“, oder schreib selbst auf der Klaviatur.</p><div class="reihe"><${Knopf} art="haupt-k" i="sparkles" onClick=${kiStueck}>Mit KI<//><${Knopf} i="pencil" onClick=${() => leeresStueck(2)}>Selbst schreiben<//><${Knopf} i="mic" onClick=${abhoeren}>Vorspielen<//></div><//>
     <${Karte} titel="Übeplan" i="calendar" zu=${() => gehe('musik', 'ueben')}><div class="reihe eng"><${Ring} w=${w / ziel} g=${92}><b>${w}</b>Min.<//><p class="leise">von ${ziel} Minuten diese Woche${serie(ub) > 1 ? html`<br /><b style="color:var(--tinte)">${serie(ub)} Tage am Stück</b>` : ''}</p></div>${P.length ? html`<div class="liste">${P.map((x) => html`<${PlanZeile} x=${x} key=${x.id} />`)}</div>` : html`<p class="leise">${plan().length ? 'Heute steht nichts im Plan.' : 'Leg fest, an welchem Tag du was am Klavier übst.'}</p>`}<${Knopf} i=${plan().length ? 'play' : 'plus'} onClick=${() => gehe('musik', 'ueben')}>${plan().length ? 'Zum Üben' : 'Plan machen'}<//><//>
     <${Karte} titel="Deine Stücke" i="piano" zu=${() => gehe('musik', 'ueben')}>${S.length ? S.slice(0, 4).map((s) => html`<${Stueck} s=${s} key=${s.id} />`) : html`<${Leer}>Trag ein, was du gerade spielst.<//>`}<${Knopf} i="plus" onClick=${() => stueckDialog()}>Stück<//><//><//>`;
