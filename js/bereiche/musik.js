@@ -17,7 +17,8 @@ import Komponist, { LiedZeile, digital, kiStueck, leeresStueck } from './komponi
 import { notenScan, abhoeren, AuftragKarte } from './erfassen.js';
 import { kiJson } from '../kern/ki.js';
 import Blaetter, { BlattZeile, notenSuche, einlegen } from './blaetter.js';
-import Vergleich, { stueckLeeren } from './vergleich.js';
+import Vergleich from './vergleich.js';
+import { entferne } from '../kern/weg.js';
 const gehe = (...a) => globalThis.tagwerk.gehe(...a);
 const ST = { idee: 'Vorgemerkt', arbeit: 'In Arbeit', spielbar: 'Spielbar', fertig: 'Repertoire' }, UA = { stueck: 'Stück', technik: 'Technik', blatt: 'Vom Blatt', impro: 'Improvisieren', theorie: 'Theorie' };
 
@@ -67,7 +68,7 @@ function StueckDialog({ zu, x: x0 }) {
     <details><summary>Ziel und Tempo</summary><div class="stapel"><div class="formular"><${Feld} name="Ziel bis"><input type="date" value=${f.ziel || ''} onInput=${(e) => set({ ziel: e.target.value })} /><//><${Feld} name="Tempo jetzt"><input inputmode="numeric" value=${f.tempo || ''} onInput=${(e) => set({ tempo: +e.target.value || '' })} /><//><${Feld} name="Zieltempo"><input inputmode="numeric" value=${f.zielTempo || ''} onInput=${(e) => set({ zielTempo: +e.target.value || '' })} /><//></div>${T.length > 1 && html`<h4>Tempo</h4><${Linie} reihen=${[{ p: T }]} x=${(t) => fmt(t, { day: 'numeric', month: 'numeric' })} h=${140} fmtY=${(v) => zahl(v, 0)} />`}${min > 0 && html`<p class="leise">Insgesamt ${stdMin(min)} geübt</p>`}</div></details>
     <details><summary>Notiz und YouTube</summary><div class="stapel"><${Feld} name="Notiz"><textarea value=${f.notiz || ''} onInput=${(e) => set({ notiz: e.target.value })}></textarea><//><${Feld} name="Aufnahme auf YouTube (Link)"><input value=${f.link || ''} onInput=${(e) => set({ link: e.target.value })} /><//>${id && html`<${Player} id=${id} />`}</div></details>
     <div class="reihe">${x && html`<${Knopf} i="target" onClick=${() => { zu(); gehe('musik', 'vergleich', x.id); }}>Können messen<//>`}</div><${KiHilfe} knopf="Übetipps für dieses Stück" pruefe=${() => !f.t.trim() && 'Trag zuerst den Titel ein.'} frage=${() => `Ich übe (${wert('instrument', 'Klavier')}) „${f.t}“${f.wer ? ` von ${f.wer}` : ''}, gerade bei ${f.tempo || '?'} von ${f.zielTempo || '?'} bpm. Offene Stellen: ${(f.stellen || []).filter((q) => !q.ok).map((q) => q.t).join('; ') || 'keine genannt'}. Gib mir konkrete Übemethoden und Interpretationshinweise in höchstens 8 Punkten. Wenn du das Stück nicht sicher kennst, sag das und bleib allgemein.`} />
-    <div class="finfuss"><${Knopf} art="haupt-k" disabled=${!f.t.trim()} onClick=${() => { sichere(); zu(); }}>Speichern<//>${x && html`<${Sicher} tun=${() => { stueckLeeren(x.id); loesche('stuecke', x.id); zu(); }}>Löschen<//>`}</div>`;
+    <div class="finfuss"><${Knopf} art="haupt-k" disabled=${!f.t.trim()} onClick=${() => { sichere(); zu(); }}>Speichern<//>${x && html`<${Sicher} tun=${() => { entferne([['stuecke', x.id]], 'Stück'); zu(); }}>Löschen<//>`}</div>`;
 }
 /* ---------- Üben ---------- */
 function Ueben() {

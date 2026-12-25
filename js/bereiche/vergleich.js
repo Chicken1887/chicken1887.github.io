@@ -3,6 +3,7 @@
    nicht heraus (auch die Nutzungsregeln verbieten es), dort kann man nur daneben anhören. Gespeichert werden nur erkannte Töne, kein Ton */
 import { html, Icon, Knopf, Karte, Feld, Wahl, Segment, Sicher, Haken, Ring, Linie, toast, cx, pl, zahl, waehlen, useState, useEffect, useRef } from '../kern/ui.js';
 import { liste, hole, setze, aendere, loesche, uid } from '../kern/store.js';
+import { entferne } from '../kern/weg.js';
 import { heute, fmt } from '../kern/zeit.js';
 import { konto } from '../kern/konto.js';
 import { wach } from '../kern/stoppuhr.js';
@@ -17,8 +18,6 @@ const MAXSEK = 600, AUDIO = 'audio/*,video/mp4,.m4a,.mp3,.wav,.ogg,.flac', gehe 
 const TEILE = [['har', 'Harmonik', 'Akkorde und Bässe'], ['mel', 'Melodik', 'Töne der Melodie'], ['rhy', 'Rhythmik', 'gleichmäßig, ohne Stocken']];
 const proben = (id) => liste('proben').filter((p) => p.stueck === id).sort((a, b) => a.zeit - b.zeit);
 const toeneVon = (id) => auspacken(hole('dateien', id)?.d);
-const probeWeg = (p) => { if (p.toene) loesche('dateien', p.toene); loesche('proben', p.id); };
-export function stueckLeeren(id) { proben(id).forEach(probeWeg); const v = hole('stuecke', id)?.vorlage; if (v?.toene) loesche('dateien', v.toene); }
 
 /* ---------- Auswerten ---------- */
 async function hoere(blob, sag) { const g = await import('../kern/gehoert.js'); const N = g.sauber(await g.toene(blob, sag, MAXSEK)); if (N.length < 8) throw { msg: 'Es waren kaum Töne zu erkennen. Ist es eine Klavieraufnahme und laut genug?' }; return N; }
@@ -64,7 +63,7 @@ function Vorlage({ s, sperre, arbeite }) {
   const v = s.vorlage, [auf, sa] = useState(false), [w, sw] = useState('frei'), offen = !v || auf;
   const nimm = (f) => arbeite('Vorlage', async (sag) => { const [N, info] = await f(sag); await setzeVorlage(s, N, info); sa(false); toast('Vorlage gespeichert'); });
   const datei = async (art = 'Eigene Datei') => { const [f] = await waehlen(AUDIO + ',.mid,.midi'); if (f) nimm(async (sag) => (/\.midi?$/i.test(f.name) ? [midiLesen(new Uint8Array(await f.arrayBuffer())), { t: f.name, art: 'MIDI-Datei' }] : [await hoere(f, sag), { t: f.name, art }])); };
-  return html`<${Karte} titel="Vorlage" i="music" rechts=${v && html`<${Knopf} art="klein still" onClick=${() => sa(!auf)}>${auf ? 'Abbrechen' : 'Ändern'}<//>`}>
+  return html`<${Karte} titel="Vorlage" i="music" rechts=${v && html`<div class="reihe eng"><${Knopf} art="klein still" onClick=${() => sa(!auf)}>${auf ? 'Abbrechen' : 'Ändern'}<//><${Sicher} art="klein still" frage="Löschen?" aria-label="Vorlage löschen" tun=${() => entferne([['dateien', v.toene]], 'Vorlage', [['stuecke', s.id, { vorlage: null }]])} /></div>`}>
     ${v && html`<div><b>${v.t}</b><p class="leise klein">${v.art}, ${zeit(v.dauer)}${v.recht ? `, ${v.recht}` : ''}${v.seite ? html`, <a href=${v.seite} target="_blank" rel="noopener">Quelle</a>` : ''}</p></div>`}
     ${offen && html`<fieldset class="ohne stapel" disabled=${sperre}>${!v && html`<p>Mit dieser Aufnahme wird dein Spiel verglichen.</p>`}<${Segment} name="Woher" wert=${w} tun=${sw} optionen=${[['frei', 'Freie Aufnahme'], ['imslp', 'IMSLP'], ['yt', 'YouTube'], ['datei', 'Datei']]} />
       ${w === 'frei' ? html`<${Frei} key=${s.id} s=${s} nimm=${nimm} />` : w === 'imslp' ? html`<${Imslp} key=${s.id} s=${s} datei=${datei} />` : w === 'yt' ? html`<${Yt} key=${s.id} s=${s} />` : html`<p>Eine Audiodatei oder am genauesten eine MIDI-Datei, denn darin stehen die Noten fehlerfrei.</p><${Knopf} art="haupt-k" i="upload" onClick=${() => datei()}>Datei wählen<//>`}</fieldset>`}<//>`;
@@ -88,7 +87,7 @@ function Meine({ s, P, sperre, arbeite }) {
     if (schlecht.length) toast(schlecht[0] + (schlecht.length > 1 ? ` und ${schlecht.length - 1} weitere` : ''), { art: 'warn', ms: 8000 }); else toast(`${pl(gut, 'Aufnahme', 'Aufnahmen')} ausgewertet`);
   });
   return html`<${Karte} titel="Deine Aufnahmen" i="mic"><div class="reihe"><${Knopf} art="haupt-k" i="upload" disabled=${sperre} onClick=${async () => rein(await waehlen(AUDIO, true))}>Dateien wählen<//><${Aufnehmen} sperre=${sperre} fertig=${(f) => rein([f])} /></div>
-    ${P.length ? html`<div class="liste">${[...P].reverse().map((p) => html`<div class="zeile" key=${p.id}><${Haken} an=${p.an} name=${`${p.n} zählt mit`} tun=${(an) => aendere('proben', p.id, { an })} /><div><b>${p.n}</b><small>${fmt(p.tag, { day: 'numeric', month: 'short' })}, ${zeit(p.dauer)}${p.umfang === null || p.umfang === undefined ? '' : `, Stück ${p.umfang} %, H ${p.har ?? '–'}, M ${p.mel ?? '–'}, R ${p.rhy ?? '–'}`}</small>${p.fehler && html`<small class="warnt">${p.fehler}</small>`}</div><${Sicher} art="klein still" frage="Weg?" aria-label="Löschen" tun=${() => probeWeg(p)} /></div>`)}</div><p class="leise klein">Aufnahmen mit Haken zählen in den Durchschnitt.</p>` : html`<p class="leise">Du kannst mehrere Dateien auf einmal wählen, auch nur einen Teil des Stücks. Je mehr Aufnahmen, desto verlässlicher der Durchschnitt.</p>`}
+    ${P.length ? html`<div class="liste">${[...P].reverse().map((p) => html`<div class="zeile" key=${p.id}><${Haken} an=${p.an} name=${`${p.n} zählt mit`} tun=${(an) => aendere('proben', p.id, { an })} /><div><b>${p.n}</b><small>${fmt(p.tag, { day: 'numeric', month: 'short' })}, ${zeit(p.dauer)}${p.umfang === null || p.umfang === undefined ? '' : `, Stück ${p.umfang} %, H ${p.har ?? '–'}, M ${p.mel ?? '–'}, R ${p.rhy ?? '–'}`}</small>${p.fehler && html`<small class="warnt">${p.fehler}</small>`}</div><${Sicher} art="klein still" frage="Weg?" aria-label="Löschen" tun=${() => entferne([['proben', p.id]], 'Aufnahme')} /></div>`)}</div><p class="leise klein">Aufnahmen mit Haken zählen in den Durchschnitt.</p>` : html`<p class="leise">Du kannst mehrere Dateien auf einmal wählen, auch nur einen Teil des Stücks. Je mehr Aufnahmen, desto verlässlicher der Durchschnitt.</p>`}
     <p class="leise klein">Der Ton bleibt auf deinem Gerät. Gespeichert werden nur die erkannten Noten. Höchstens 10 Minuten pro Aufnahme.</p><//>`;
 }
 

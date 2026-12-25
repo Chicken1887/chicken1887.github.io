@@ -27,7 +27,7 @@ export async function pruefen() {
   const dienst = async (id, name, f, ziel, wasTun) => { for (let i = 0; i < 2; i++) try { const t = await f(); return neu(id, name, Array.isArray(t) ? t[0] : 'gut', Array.isArray(t) ? t[1] : t || 'läuft', ziel); } catch (e) { if (i) return neu(id, name, 'warn', `${e?.msg || 'nicht erreichbar'}. ${wasTun || 'Das liegt meist am Anbieter und gibt sich von selbst.'}`, ziel); await pause(2500); } };
   const st = await workerStand(true), an = !!konto(), arbeit = [];
   if (!st.version) neu('worker', 'Cloudflare-Worker', 'fehler', 'Der Worker antwortet nicht. Sieh bei Cloudflare nach, ob edu-ki noch läuft.', VERB);
-  else if (st.version < WORKERNEU) neu('worker', 'Cloudflare-Worker', 'warn', 'Für den Worker liegt neuer Code bereit. Bis dahin fehlen Claude in der Seite und die Notensuche bei IMSLP.', VERB);
+  else if (st.version < WORKERNEU) neu('worker', 'Cloudflare-Worker', 'warn', 'Für den Worker liegt neuer Code bereit. Bis dahin fehlen neuere Funktionen, zum Beispiel Groq und die Notensuche bei IMSLP.', VERB);
   else if (!st.erlaubt) neu('worker', 'Cloudflare-Worker', 'warn', 'Deine Konto-ID fehlt noch unter ERLAUBT.', VERB);
   else neu('worker', 'Cloudflare-Worker', 'gut', `Version ${st.version} läuft`, VERB);
   if (!an) neu('konto', 'Konto', 'aus', 'Du benutzt Tagwerk ohne Anmeldung.', ['einstellungen', 'daten']);

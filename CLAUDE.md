@@ -32,6 +32,8 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/kern/store.js` | Speicher auf dem Gerät und Abgleich mit Firebase |
 | `js/kern/ki.js` | KI: Claude über den Worker, wenn eingerichtet, sonst Gratis-Anbieter, der nächste springt ein |
 | `js/kern/claudepro.js` | Claude Pro: große Aufgaben über das eigene Abo, Auswahl, Nachfrage, Aufträge abholen |
+| `js/kern/weg.js` | Löschen: `entferne([[Sammlung, id]], 'Text')` nimmt Anhänge mit und bietet „Rückgängig“, `useAuswahl` und `AuswahlLeiste` für mehrere auf einmal |
+| `js/bereiche/dateien.js` | Einstellungen, Dateien: alles Gespeicherte mit Größe, zum Öffnen und Löschen |
 | `js/kern/gesund.js` | Gesundheit rechnen: eigener Normalbereich, Zusammenhänge, Schlafenszeit, täglicher Bericht mit Studien |
 | `js/bereiche/gesundheit.js` | die Karten dazu, benutzt von `sport.js` und `heute.js` |
 | `js/bereiche/ich.js` | Bereich „Ich“ mit eigenem Passwort. `js/kern/tresor.js` verschlüsselt, `ichlesen.js` liest Dateien, `ichrechnen.js` rechnet Befunde, `ichki.js` schreibt den Bericht, `ichstudien.js` enthält die geprüften Studien |
@@ -67,12 +69,12 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 - **Look:** ruhig wie bei Apple oder DJI. Weiß und Grau, Hauptknöpfe in Tinte (`haupt-k`), Text als Reiter mit Strich, keine farbigen Flächen, keine Symbole vor Kartentiteln, keine Schatten. Farbe nur in Inhalten wie Diagrammen, Fächern und kleinen Symbolen. Schrift ist die Systemschrift.
 - Farben nur über die Variablen in `css/app.css` (`--a` Farbton des Bereichs, `--b` derselbe sehr hell, `--fl` Karte, `--fl2` Knopf und Feld, `--tinte` Text, `--leise` Nebentext).
 - Karten einer Übersicht werden am Titel erkannt. Ein neuer Titel setzt die Einstellung des Nutzers für diese Karte zurück.
-- Texte: Deutsch, du-Form, kurz. Fehlermeldungen sagen, was der Nutzer tun kann. Löschen immer mit `Sicher`.
+- Texte: Deutsch, du-Form, kurz. Fehlermeldungen sagen, was der Nutzer tun kann. Löschen immer mit `Sicher` und über `entferne` (`js/kern/weg.js`). Alles, was der Nutzer anlegt oder hochlädt, muss sich dort löschen lassen, wo man es sieht, und in `dateien.js` auftauchen.
 - Schätzungen als Schätzungen kennzeichnen, zum Beispiel bei Noten-Erkennung und Können messen.
 
 - **Gesundheit:** Garmin steht im Mittelpunkt. Gerechnet wird auf dem Gerät. An die KI gehen Werte nur nach Zustimmung (`wert('kiGesundheit')`), der Bericht entsteht einmal am Tag. Zusammenhänge nur zeigen, wenn sie den Zufallstest bestehen, und nie als Ursache ausgeben. Keine Diagnosen, Kalorien oder Gewichtsziele.
 - **Ich:** Sammlung `ich` enthält nur verschlüsselte Einträge (`iv`, `c`). Nichts daraus unverschlüsselt speichern, auch nicht im Assistenten, in der Suche oder im Protokoll. Nachrichten anderer nur zählen, nie speichern oder an die KI geben. KI-Aufrufe hier und mit Gesundheitswerten immer mit `privat: true` (nur Claude, Groq, Cloudflare). Jede Aussage braucht einen Beleg, keine Diagnosen.
-- **Claude:** läuft nur über den Worker (Secret `CLAUDE_KEY`, ab Version 7, nur für das eigene Konto). Artifacts lassen sich hier nicht einbetten.
+- **Claude:** läuft nur über den Worker (Secret `CLAUDE_KEY`, ab Version 7, nur für das eigene Konto). Die Anleitung dazu ist auf Wunsch aus den Einstellungen entfernt, dafür gibt es Claude Pro. Nicht wieder einbauen. Artifacts lassen sich hier nicht einbetten.
 - **Claude Pro:** Eigener Worker `claude-pro`, getrennt von `edu-ki`. Er startet eine geplante Aufgabe in Claude, die im privaten Repo `claude-pro` arbeitet und die Antwort zurückschickt. Drei Regeln gelten immer: Voreingestellt ist die Edu-KI und nichts wechselt automatisch zu Claude Pro. Sichtbar ist es nur, wenn der Worker das Konto bestätigt hat (`usePro()`). Nie in die Seite der Freunde übernehmen, dort auch nicht erwähnen. Neue Aufgabenarten: Eintrag in `FERTIG` und eine `ProWahl` mit `ProFrage` davor.
 - **Musik:** Schwerpunkt ist Digitalisieren, Komponieren und Planen. Geübt wird am echten Klavier. Keine Übungen, bei denen man nach Noten auf der Bildschirm-Klaviatur spielt.
 

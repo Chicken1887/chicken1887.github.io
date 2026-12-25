@@ -319,3 +319,10 @@ dialog.vollbild{max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;m
 @media(max-width:640px){.sperre input:not([hidden]){font-size:17px}}
 /* Auswahl zwischen Edu-KI und Claude Pro */
 .proopt{display:flex;gap:12px;align-items:flex-start;width:100%;min-height:52px;padding:11px 14px;text-align:left;border-radius:14px;background:var(--fl2);border:1.5px solid transparent}.proopt[aria-checked=true]{border-color:var(--tinte)}.proopt i{flex:none;width:20px;height:20px;margin-top:2px;border-radius:50%;border:1.5px solid var(--leise)}.proopt[aria-checked=true] i{border:6px solid var(--tinte)}.proopt b{font-weight:600}.proopt small{display:block;color:var(--leise);font-size:14px}
+
+/* ---------- Auswählen und löschen ---------- */
+.ueberl{margin-top:6px}.ueberl h3{font-size:19px;font-weight:620}
+.wbar{position:relative}.wbar::after{content:"";flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--leise);display:grid;place-items:center;font-size:15px;font-weight:700;line-height:1;color:var(--grund)}.wbar.ausg::after{content:"✓";background:var(--tinte);border-color:var(--tinte)}
+.karte.wbar{padding-right:58px}.karte.wbar::after{position:absolute;top:16px;right:16px}.karte.wbar.ausg{outline:2px solid var(--tinte);outline-offset:-2px}
+.zauf{flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;min-height:44px}.zauf>span{flex:1;min-width:0}.zauf .ic{flex:none}.zauf:disabled{opacity:1}
+.ausw{border:1px solid color-mix(in srgb,var(--tinte) 18%,transparent)}.ausw .knopf.rot{flex:none}body:has(.ausw) .toasts{bottom:calc(290px + var(--unten))}
