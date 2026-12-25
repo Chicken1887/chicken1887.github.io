@@ -13,7 +13,7 @@ const PROJEKT = 'edu-app-45a30';                     // Firebase-Projekt der Kon
 const PRO_TAG = { ki: 250, hole: 4000, youtube: 400, garmin: 400, hoer: 60, push: 300 };   // Anfragen pro Konto und Tag (ungefähr, zählt je Server)
 
 const JWKS = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
-const kopf = { 'Access-Control-Allow-Origin': SEITE, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
+const kopf = { 'Access-Control-Allow-Origin': SEITE, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST', 'Access-Control-Max-Age': '86400', 'Access-Control-Expose-Headers': 'X-Anbieter,X-Modell', Vary: 'Origin' };
 const antwort = (j, status = 200) => Response.json(j, { status, headers: kopf });
 const krach = (fehler, status = 400, text) => Object.assign(new Error(fehler), { fehler, status, text });
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -51,7 +51,7 @@ const KETTE = [
 ];
 const da = (env, a) => (a.key ? !!env[a.key] : !!env.AI), pause = new Map();
 const inhalt = (r) => { const t = r?.choices?.[0]?.message?.content ?? r?.response; return typeof t === 'string' ? t : t ? JSON.stringify(t) : ''; };
-async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4 }) {
+async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, strom }) {
   if (!Array.isArray(verlauf) || !verlauf.length || verlauf.length > 40) throw krach('anfrage');
   let n = 0, bilder = 0;
   const messages = verlauf.map((v) => {
@@ -68,12 +68,13 @@ async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4 }) {
       alle++; const k = a.n + modell; if ((pause.get(k) || 0) > Date.now()) { voll++; continue; }
       try {
         let r;
-        if (!a.key) r = await env.AI.run(modell, { messages, max_completion_tokens: tok, temperature: t, ...(modell === GEMMA ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
+        if (!a.key) r = await env.AI.run(modell, { messages, max_completion_tokens: tok, temperature: t, ...(strom ? { stream: true } : {}), ...(modell === GEMMA ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
         else {
-          const q = await fetch(a.url, { method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[a.key], ...(a.n === 'OpenRouter' ? { 'HTTP-Referer': SEITE, 'X-Title': 'Tagwerk' } : {}) }, body: JSON.stringify({ model: modell, messages, max_tokens: tok, temperature: t, ...(/gpt-oss/.test(modell) ? { reasoning_effort: 'low' } : {}) }) });
+          const q = await fetch(a.url, { method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[a.key], ...(a.n === 'OpenRouter' ? { 'HTTP-Referer': SEITE, 'X-Title': 'Tagwerk' } : {}) }, body: JSON.stringify({ model: modell, messages, max_tokens: tok, temperature: t, ...(strom ? { stream: true } : {}), ...(/gpt-oss/.test(modell) ? { reasoning_effort: 'low' } : {}) }) });
           if (!q.ok) { const w = +q.headers.get('retry-after') || (q.status === 429 ? 60 : 300); pause.set(k, Date.now() + Math.min(w, 3600) * 1000); throw Object.assign(new Error(`${a.n} ${q.status}`), { voll: q.status === 429 }); }
-          r = await q.json();
+          r = strom ? q.body : await q.json();
         }
+        if (strom && r instanceof ReadableStream) return new Response(r, { headers: { ...kopf, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Anbieter': a.n, 'X-Modell': modell } });
         const text = inhalt(r); if (text.trim()) return { text, anbieter: a.n, modell: r?.model || modell }; throw new Error('leer');
       } catch (e) { const m = String(e?.message || e); if (e.voll || /3036|neuron|daily free/i.test(m)) { voll++; if (!a.key) pause.set(k, Date.now() + 9e5); } console.log(a.n, modell, m.slice(0, 160)); }
     }

@@ -1,6 +1,6 @@
 /* Der gemeinsame KI-Assistent: Gespräch, Recherche mit Quellen und Vorschläge, die man mit einem Tipp einträgt */
 import { html, Icon, Knopf, Text, Segment, toast, dialog, kopieren, waehlen, bildKlein, pdfText, useState, useRef, useEffect, cx, Leer } from './kern/ui.js';
-import { ki, kiJson, diktat, vorlesen } from './kern/ki.js';
+import { ki, kiJson, diktat, hoerZu, vorlesen } from './kern/ki.js';
 import { liste, setze, hole, wert, loesche, uid } from './kern/store.js';
 import { heute, plus, fmt, lang, relativ, TAGE, wtag, uhr } from './kern/zeit.js';
 import { useKalender, fach, fachAus, summeProTag, dieseWoche } from './kern/plan.js';
@@ -111,15 +111,17 @@ export function Assistent({ b: b0 = 'heute', text = '', modus: m0 = 'chat' }) {
     try {
       let a;
       if (modus === 'recherche') a = await recherche(t, { schritt: sl, beiText: live, signal: sig });
-      else { sl('Denkt nach'); const v = n.m.slice(-12).map((x, i, z) => ({ role: x.r === 'user' ? 'user' : 'assistant', content: (x.dt && i > z.length - 5 ? x.dt + '\n\n' : '') + (i === z.length - 1 && dt ? dt + '\n\n' : '') + x.t })); a = await ki(v, { system: REGELN + '\n\nStand:\n' + kontext(b, kal), stufe: 'stark', bilder: bild, beiText: live, signal: sig, frisch: true }); }
+      else { sl('Denkt nach'); const v = n.m.slice(-12).map((x, i, z) => ({ role: x.r === 'user' ? 'user' : 'assistant', content: (x.dt && i > z.length - 5 ? x.dt + '\n\n' : '') + (i === z.length - 1 && dt ? dt + '\n\n' : '') + x.t })); a = await ki(v, { system: REGELN + '\n\nStand:\n' + kontext(b, kal), stufe: 'stark', bilder: bild, beiText: live, signal: sig, frisch: true, kurz: `Antworte einem Schüler auf Deutsch, klar und knapp, Formeln in Unicode. ${t}` }); }
       merk({ ...n, m: [...n.m, { r: 'ki', t: a.text, wer: `${a.anbieter}, ${a.modell}`, q: a.quellen }] });
-    } catch (x) { sc(n); if (x.code !== 'abgebrochen') toast(x.msg || 'Das hat nicht geklappt.', { art: 'warn' }); }
+    } catch (x) { sc(c); se(t); if (x.code !== 'abgebrochen') toast(x.msg || 'Das hat nicht geklappt.', { art: 'warn' }); }
     sl('');
   };
   const dazu = async (fl) => { for (const f of fl) { try { if (f.type.startsWith('image/')) { const url = await bildKlein(f); san((x) => [...x, { n: f.name, url }]); } else if (/pdf$/i.test(f.type + f.name)) { const p = await pdfText(f); san((x) => [...x, { n: f.name, text: p.text }, ...p.bilder.map((url, i) => ({ n: `${f.name} S. ${i + 1}`, url }))]); } else { const t2 = await f.text(); san((x) => [...x, { n: f.name, text: t2 }]); } } catch { toast(`„${f.name}“ konnte nicht gelesen werden.`, { art: 'warn' }); } } };
-  const sprich = async () => {
-    if (rec) return rec.stop();
-    try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }), r = new MediaRecorder(st), d = []; r.ondataavailable = (x) => d.push(x.data); r.onstop = async () => { st.getTracks().forEach((x) => x.stop()); sr(null); sl('Versteht dich'); try { const t = await diktat(new Blob(d, { type: r.mimeType })); se((x) => (x ? x + ' ' : '') + t); } catch (x) { toast(x.msg, { art: 'warn' }); } sl(''); }; r.start(); sr(r); setTimeout(() => r.state === 'recording' && r.stop(), 90000); } catch { toast('Das Mikrofon ist nicht freigegeben.', { art: 'warn' }); }
+  const aufnehmen = async () => { try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }), r = new MediaRecorder(st), d = []; r.ondataavailable = (x) => d.push(x.data); r.onstop = async () => { st.getTracks().forEach((x) => x.stop()); sr(null); sl('Versteht dich'); try { const t = await diktat(new Blob(d, { type: r.mimeType })); se((x) => (x ? x + ' ' : '') + t); } catch (x) { toast(x.msg, { art: 'warn', ms: 6000 }); } sl(''); }; r.start(); sr(() => () => r.stop()); setTimeout(() => r.state === 'recording' && r.stop(), 90000); } catch { toast('Das Mikrofon ist nicht freigegeben.', { art: 'warn' }); } };
+  const sprich = () => {
+    if (rec) return rec(); const vor = e ? e + ' ' : '';
+    const st = hoerZu((t) => se(vor + t), (f) => { sr(null); if (['service-not-allowed', 'language-not-supported', 'network'].includes(f)) aufnehmen(); else if (f === 'not-allowed') toast('Das Mikrofon ist nicht freigegeben.', { art: 'warn' }); });
+    if (st) sr(() => st); else aufnehmen();
   };
   if (alte) return html`<div class="stapel"><${Knopf} i="arrow-left" art="klein" onClick=${() => salt(false)}>Zurück<//><div class="liste">${liste('chat').sort((p, q) => q.u - p.u).map((x) => html`<div class="zeile" key=${x.id}><button type="button" style="flex:1" onClick=${() => { sc(x); salt(false); }}><b>${x.titel}</b><small>${new Date(x.u).toLocaleDateString('de-DE')}, ${x.m.length} Nachrichten</small></button><${Knopf} art="nur klein still" i="trash-2" aria-label="Löschen" onClick=${() => loesche('chat', x.id)} /></div>`)}</div>${!liste('chat').length && html`<${Leer} i="message-circle">Hier erscheinen deine Gespräche.<//>`}</div>`;
   return html`<div class="reihe zw"><${Segment} name="Art" wert=${modus} tun=${sm} optionen=${[['chat', 'Gespräch', 'message-circle'], ['recherche', 'Recherche', 'globe']]} /><div class="reihe"><${Knopf} art="klein still" i="history" aria-label="Frühere Gespräche" onClick=${() => salt(true)}>Früher<//>${c.m.length > 0 && html`<${Knopf} art="klein still" i="plus" onClick=${() => { ctl.current?.abort(); sc({ id: uid(), m: [] }); }}>Neu<//>`}</div></div>

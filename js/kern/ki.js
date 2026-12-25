@@ -1,17 +1,12 @@
-/* KI-Basis. Reihenfolge: zuerst Anbieter ohne Tageslimit (OVHcloud, ohne Konto direkt aus dem Browser),
-   dann der eigene Cloudflare-Worker mit seiner Kette aus Gratis-Anbietern. Fällt einer aus, kommt automatisch der nächste. */
+/* KI-Basis. Kurze Fragen (bis 1000 Zeichen) beantwortet OVHcloud ohne Konto direkt aus dem Browser, 2 pro Minute.
+   Alles andere geht an den eigenen Cloudflare-Worker mit seiner Kette aus Gratis-Anbietern. Fällt einer aus, kommt der nächste. */
 import { konto, token } from './konto.js';
 import { wert } from './store.js';
 import { heute } from './zeit.js';
 
 export const WORKER = 'https://edu-ki.f9w85j9wgk.workers.dev/';
 const OVH = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/';
-const PRO_MIN = 2;                       // OVH erlaubt ohne Konto 2 Anfragen pro Minute und Modell
-const MODELLE = {
-  stark: ['Qwen3.5-397B-A17B', 'DeepSeek-V4.1-Flash-1017', 'gpt-oss-120b', 'Qwen3.8-27B', 'Qwen3.6-27B', 'qwen3.6-35b-a3b', 'nemotron3-omni-30b', 'Meta-Llama-3_3-70B-Instruct', 'gemma-4-26b-a4b', 'Mistral-Small-3.2-24B-Instruct-2506', 'Qwen2.5-VL-72B-Instruct', 'qwen3-vl-30b-a3b'],
-  schnell: ['Qwen3.8-27B', 'gemma-4-26b-a4b', 'Mistral-Small-3.2-24B-Instruct-2506', 'qwen3.6-35b-a3b', 'qwen3-vl-30b-a3b', 'Qwen3.5-9B', 'nemotron3-omni-30b', 'Qwen2.5-VL-72B-Instruct', 'gpt-oss-20b', 'Meta-Llama-3_3-70B-Instruct', 'Qwen3.6-27B', 'gpt-oss-120b'],
-  bild: ['Qwen3.5-397B-A17B', 'Qwen3.8-27B', 'Qwen2.5-VL-72B-Instruct', 'qwen3-vl-30b-a3b', 'gemma-4-26b-a4b', 'Mistral-Small-3.2-24B-Instruct-2506', 'nemotron3-omni-30b'],
-};
+const OVHM = 'Qwen3.8-27B', OVHMAX = 1000, PRO_MIN = 2;      // Grenzen ohne Konto, gemessen am 25.12.2026. Andere Modelle erlauben dort nur 1 Anfrage pro Woche
 export const schoen = (m = '') => m.replace(/^@cf\/[^/]+\//, '').replace(/^[^/]+\//, '').replace(/[-_](instruct|it|\d{4})(?=$|[-_:])/gi, '').replace(/:free$/, '').replace(/[-_]/g, ' ');
 
 /* ---------- Zähler, damit man das Kontingent sieht ---------- */
@@ -25,32 +20,29 @@ export const protokoll = [];
 const notiere = (wer, was) => { protokoll.unshift({ zeit: Date.now(), wer, was }); protokoll.length = Math.min(protokoll.length, 14); };
 
 /* ---------- OVH ---------- */
-const laeufe = new Map(), sperre = new Map(), ohneDenk = new Set(); let verfuegbar = null, geprueft = 0;
-async function ovhModelle() {
-  if (Date.now() - geprueft < 6 * 36e5) return; geprueft = Date.now();
-  try { const j = await (await fetch(OVH + 'models', { signal: AbortSignal.timeout(8000) })).json(); verfuegbar = new Set(j.data.filter((m) => m.context_length > 0).map((m) => m.id)); } catch {}
-}
-const frei = (m) => (sperre.get(m) || 0) < Date.now() && (laeufe.get(m) || []).filter((t) => Date.now() - t < 61000).length < PRO_MIN && (!verfuegbar || verfuegbar.has(m));
-export const ovhFrei = () => { const a = [...new Set(Object.values(MODELLE).flat())].filter((m) => !verfuegbar || verfuegbar.has(m)); return { frei: a.filter(frei).length, alle: a.length }; };
+let laeufe = [], gesperrt = 0;
+export const ovhFrei = () => Math.max(0, gesperrt > Date.now() ? 0 : PRO_MIN - laeufe.filter((t) => Date.now() - t < 61000).length);
+const zeichen = (v) => v.reduce((n, x) => n + (typeof x.content === 'string' ? x.content.length : x.content.reduce((m, c) => m + (c.text?.length || 0), 0)), 0);
 
-async function ovh(modell, verlauf, o) {
-  const denk = /^(qwen3|gpt-oss|gemma-4|nemotron|deepseek)/i.test(modell) && !/-vl-/i.test(modell) && !ohneDenk.has(modell) ? { reasoning_effort: o.stufe === 'stark' || /gpt-oss/.test(modell) ? 'low' : 'none' } : {};
-  laeufe.set(modell, [...(laeufe.get(modell) || []).filter((t) => Date.now() - t < 61000), Date.now()]);
-  const strom = !!o.beiText, ctl = new AbortController(), ende = () => ctl.abort(); o.signal?.addEventListener('abort', ende); let wache = setTimeout(ende, 40000);
+/* Liest die Antwort Stück für Stück (Server-Sent Events) */
+async function strom(r, beiText, wach) {
+  const rd = r.body.getReader(), dec = new TextDecoder(); let t = '', rest = '';
+  for (; ;) {
+    const { done, value } = await rd.read(); if (done) break; wach();
+    rest += dec.decode(value, { stream: true }); const zl = rest.split('\n'); rest = zl.pop();
+    for (const q of zl) { if (!q.startsWith('data:')) continue; const d = q.slice(5).trim(); if (d === '[DONE]') continue; try { const j = JSON.parse(d), c = j.choices?.[0]?.delta?.content ?? j.response; if (typeof c === 'string' && c) { t += c; const x = sauber(t); if (x) beiText(x); } } catch {} }
+  }
+  return t;
+}
+async function ovh(verlauf, o) {
+  laeufe = [...laeufe.filter((t) => Date.now() - t < 61000), Date.now()];
+  const ctl = new AbortController(), ende = () => ctl.abort(); o.signal?.addEventListener('abort', ende); let w = setTimeout(ende, 40000); const wach = () => { clearTimeout(w); w = setTimeout(ende, 40000); };
   try {
-    const r = await fetch(OVH + 'chat/completions', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: modell, messages: verlauf, max_tokens: (o.max || 3000) + (o.stufe === 'stark' ? 1500 : 0), temperature: o.warm ?? 0.4, stream: strom, ...denk }) });
-    if (r.status === 400 && denk.reasoning_effort) { ohneDenk.add(modell); return await ovh(modell, verlauf, o); }
-    if (!r.ok) { const grund = await r.text().catch(() => ''); sperre.set(modell, Date.now() + (r.status === 429 ? 62000 : r.status === 404 ? 864e5 : 3e5)); throw { status: r.status, voll: r.status === 429, grund: grund.slice(0, 160) }; }
-    if (!strom) { clearTimeout(wache); wache = setTimeout(ende, 90000); const j = await r.json(); return j.choices?.[0]?.message?.content || ''; }
-    const rd = r.body.getReader(), dec = new TextDecoder(); let t = '', rest = '';
-    for (; ;) {
-      const { done, value } = await rd.read(); if (done) break;
-      clearTimeout(wache); wache = setTimeout(ende, 40000);
-      rest += dec.decode(value, { stream: true }); const zl = rest.split('\n'); rest = zl.pop();
-      for (const q of zl) { if (!q.startsWith('data:')) continue; const d = q.slice(5).trim(); if (d === '[DONE]') continue; try { const c = JSON.parse(d).choices?.[0]?.delta?.content; if (c) { t += c; const s = sauber(t); if (s) o.beiText(s); } } catch {} }
-    }
-    return t;
-  } finally { clearTimeout(wache); o.signal?.removeEventListener('abort', ende); }
+    const r = await fetch(OVH + 'chat/completions', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: OVHM, messages: verlauf, max_tokens: o.max || 2500, temperature: o.warm ?? 0.4, stream: !!o.beiText, reasoning_effort: 'none' }) });
+    if (!r.ok) { const s = +r.headers.get('ratelimit-reset') || 60; if (r.status !== 400) gesperrt = Date.now() + Math.min(s, 3600) * 1000 + 500; throw { status: r.status, voll: r.status === 429, grund: (await r.text().catch(() => '')).slice(0, 160) }; }
+    if (o.beiText) return await strom(r, o.beiText, wach);
+    wach(); return (await r.json()).choices?.[0]?.message?.content || '';
+  } finally { clearTimeout(w); o.signal?.removeEventListener('abort', ende); }
 }
 
 /* ---------- Eigener Worker ---------- */
@@ -75,29 +67,32 @@ export async function workerRuf(pfad, body, o = {}) {
 /* ---------- Fragen ---------- */
 const sauber = (t) => t.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/^\s+/, '');
 const gleich = new Map();
+/* o: system, stufe 'schnell'|'stark'|'bild', bilder, max, warm, beiText, signal, frisch, pruefe, kurz (Ersatz ohne Anmeldung, bis 1000 Zeichen) */
 export async function ki(frage, o = {}) {
-  const verlauf = [...(o.system ? [{ role: 'system', content: o.system }] : []), ...(Array.isArray(frage) ? frage : [{ role: 'user', content: frage }])];
-  if (o.bilder?.length) { const l = verlauf.at(-1); verlauf[verlauf.length - 1] = { role: 'user', content: [{ type: 'text', text: l.content }, ...o.bilder.slice(0, 4).map((url) => ({ type: 'image_url', image_url: { url } }))] }; }
-  const stufe = o.bilder?.length ? 'bild' : o.stufe || 'schnell', key = !o.frisch && !o.bilder && JSON.stringify([stufe, verlauf]);
+  const baue = (f, sys) => { const v = [...(sys ? [{ role: 'system', content: sys }] : []), ...(Array.isArray(f) ? f : [{ role: 'user', content: f }])]; if (o.bilder?.length) { const l = v.at(-1); v[v.length - 1] = { role: 'user', content: [{ type: 'text', text: l.content }, ...o.bilder.slice(0, 4).map((url) => ({ type: 'image_url', image_url: { url } }))] }; } return v; };
+  const verlauf = baue(frage, o.system), stufe = o.bilder?.length ? 'bild' : o.stufe || 'schnell', key = !o.frisch && !o.bilder && JSON.stringify([stufe, verlauf]);
   if (key && gleich.has(key)) { const g = gleich.get(key); o.beiText?.(g.text); return g; }
-  ovhModelle();
-  const vorzug = wert('kiVorzug', 'auto'), ov = MODELLE[stufe].filter(frei), st = konto() ? await workerStand() : null;
-  const wk = st?.version ? [{ art: 'worker' }] : [], od = ov.map((m) => ({ art: 'ovh', m }));
-  const kette = vorzug === 'worker' ? [...wk, ...od] : vorzug === 'ovh' ? [...od, ...wk] : [...od.slice(0, 7), ...wk, ...od.slice(7)];
+  const st = konto() ? await workerStand() : null, da = !!st?.version; let klein = zeichen(verlauf) <= OVHMAX ? verlauf : null; if (!klein && !da && o.kurz) klein = baue(o.kurz.slice(0, OVHMAX - 10));
+  const wk = da ? ['worker'] : [], ov = klein && ovhFrei() ? ['ovh'] : [], kette = wert('kiVorzug', 'auto') === 'worker' ? [...wk, ...ov] : [...ov, ...wk];
+  if (!kette.length) throw navigator.onLine === false ? { code: 'offline', msg: 'Du bist offline. Die KI braucht Internet.' } : klein ? { code: 'ki', msg: 'Ohne Anmeldung sind 2 kurze Fragen pro Minute möglich. Warte kurz oder melde dich an.' } : { code: 'login', msg: konto() ? 'Dein Cloudflare-Worker ist gerade nicht erreichbar.' : 'Dafür braucht die KI deine Anmeldung. Dann antwortet dein eigener Cloudflare-Worker.' };
   let letzter = null;
   for (const k of kette) {
     if (o.signal?.aborted) throw { code: 'abgebrochen', msg: 'Abgebrochen.' };
     try {
       let a;
-      if (k.art === 'ovh') a = { text: sauber(await ovh(k.m, verlauf, { ...o, stufe })), anbieter: 'OVHcloud', modell: schoen(k.m) };
-      else if (st.version >= 2) { const j = await workerRuf('ki', { verlauf, stufe, max: o.max, warm: o.warm }, { signal: o.signal, ms: 100000 }); a = { text: sauber(j.text), anbieter: j.anbieter, modell: schoen(j.modell) }; } else { const j = await workerRuf('', { text: verlauf.map((v) => (typeof v.content === 'string' ? v.content : v.content[0].text)).join('\n\n'), bilder: o.bilder || [] }, { signal: o.signal, ms: 100000 }); a = { text: sauber(j.text), anbieter: 'Cloudflare', modell: 'gemma 4' }; }
+      if (k === 'ovh') a = { text: sauber(await ovh(klein, o)), anbieter: 'OVHcloud', modell: schoen(OVHM) };
+      else if (st.version >= 2) {
+        const b = { verlauf, stufe, max: o.max, warm: o.warm };
+        if (o.beiText) { const ctl = new AbortController(), ende = () => ctl.abort(); o.signal?.addEventListener('abort', ende); let w = setTimeout(ende, 60000); try { const r = await workerRuf('ki', { ...b, strom: true }, { signal: ctl.signal, roh: true }), t = await strom(r, o.beiText, () => { clearTimeout(w); w = setTimeout(ende, 45000); }); a = { text: sauber(t), anbieter: r.headers.get('X-Anbieter') || 'Worker', modell: schoen(r.headers.get('X-Modell') || '') }; } finally { clearTimeout(w); o.signal?.removeEventListener('abort', ende); } }
+        if (!a?.text.trim()) { const j = await workerRuf('ki', b, { signal: o.signal, ms: 100000 }); a = { text: sauber(j.text), anbieter: j.anbieter, modell: schoen(j.modell) }; }
+      } else { const j = await workerRuf('', { text: verlauf.map((v) => (typeof v.content === 'string' ? v.content : v.content[0].text)).join('\n\n'), bilder: o.bilder || [] }, { signal: o.signal, ms: 100000 }); a = { text: sauber(j.text), anbieter: 'Cloudflare', modell: 'gemma 4' }; }
       if (!a.text.trim()) throw { leer: true };
       if (o.pruefe && !o.pruefe(a.text)) throw { form: true };
       zaehle(a.anbieter, true); notiere(`${a.anbieter}, ${a.modell}`, 'geantwortet'); if (key) { gleich.set(key, a); if (gleich.size > 40) gleich.delete(gleich.keys().next().value); }
       o.beiText?.(a.text); return a;
-    } catch (e) { if (o.signal?.aborted) throw { code: 'abgebrochen', msg: 'Abgebrochen.' }; letzter = e; notiere(k.art === 'ovh' ? `OVHcloud, ${schoen(k.m)}` : 'Worker', e?.voll ? 'gerade belegt' : e?.leer ? 'leere Antwort' : e?.form ? 'falsches Format' : e?.name === 'AbortError' ? 'zu langsam' : [e?.status, e?.grund || e?.msg || e?.message].filter(Boolean).join(' ') || 'nicht erreichbar'); zaehle(k.art === 'ovh' ? 'OVHcloud' : 'Worker', false); }
+    } catch (e) { if (o.signal?.aborted) throw { code: 'abgebrochen', msg: 'Abgebrochen.' }; letzter = e; notiere(k === 'ovh' ? 'OVHcloud' : 'Worker', e?.voll ? 'gerade belegt' : e?.leer ? 'leere Antwort' : e?.form ? 'falsches Format' : e?.name === 'AbortError' ? 'zu langsam' : [e?.status, e?.grund || e?.msg || e?.message].filter(Boolean).join(' ') || 'nicht erreichbar'); zaehle(k === 'ovh' ? 'OVHcloud' : 'Worker', false); }
   }
-  throw { code: 'ki', msg: navigator.onLine === false ? 'Du bist offline. Die KI braucht Internet.' : !kette.length ? 'Alle freien KI-Plätze sind für etwa eine Minute belegt. Versuch es gleich noch einmal.' : letzter?.form ? 'Die KI hat nicht im richtigen Format geantwortet. Versuch es noch einmal.' : konto() ? 'Gerade hat keine KI geantwortet. Versuch es in einer Minute noch einmal.' : 'Gerade hat keine KI geantwortet. Mit einer Anmeldung stehen mehr Anbieter bereit.' };
+  throw { code: 'ki', msg: navigator.onLine === false ? 'Du bist offline. Die KI braucht Internet.' : letzter?.form ? 'Die KI hat nicht im richtigen Format geantwortet. Versuch es noch einmal.' : letzter?.code === 'voll' ? 'Das Gratis-Kontingent für heute ist aufgebraucht. Kurze Fragen gehen weiter, alles andere wieder ab ein oder zwei Uhr nachts.' : letzter?.code && letzter.msg ? letzter.msg : da ? 'Gerade hat keine KI geantwortet. Versuch es in einer Minute noch einmal.' : 'Gerade ist kein Platz frei. Warte eine Minute oder melde dich an, dann antwortet dein eigener Worker.' };
 }
 export function alsJson(t) {
   const roh = t.replace(/```(?:json)?/g, '');
@@ -110,12 +105,16 @@ export function alsJson(t) {
 }
 export async function kiJson(frage, o = {}) { const a = await ki(frage + '\n\nAntworte nur mit gültigem JSON, ohne Text davor oder danach.', { ...o, warm: o.warm ?? 0.2, pruefe: (t) => { const j = alsJson(t); return j && (!o.form || o.form(j)); } }); return { ...a, json: alsJson(a.text) }; }
 
-/* Sprache zu Text (Whisper bei OVH, ohne Konto) */
+/* Sprache zu Text über den eigenen Worker (Whisper bei Cloudflare). Im Gespräch wird zuerst die Spracherkennung des Browsers benutzt */
 export async function diktat(blob) {
-  const f = new FormData(); f.append('file', blob, 'aufnahme.' + (blob.type.includes('mp4') ? 'mp4' : 'webm')); f.append('model', 'whisper-large-v3'); f.append('language', 'de');
-  const r = await fetch(OVH + 'audio/transcriptions', { method: 'POST', body: f, signal: AbortSignal.timeout(60000) }).catch(() => null);
-  if (!r?.ok && konto() && (await workerStand())?.version >= 2) { const b = new Uint8Array(await blob.arrayBuffer()); let t = ''; for (let i = 0; i < b.length; i += 32768) t += String.fromCharCode(...b.subarray(i, i + 32768)); const j = await workerRuf('hoer', { ton: btoa(t) }, { ms: 60000 }).catch(() => null); if (j?.text) { zaehle('Cloudflare', true); return j.text; } }
-  if (!r?.ok) throw { msg: 'Die Spracherkennung war gerade nicht erreichbar.' };
-  zaehle('OVHcloud', true); return ((await r.json()).text || '').trim();
+  if (!konto() || (await workerStand())?.version < 2) throw { msg: 'Spracheingabe braucht hier den neuen Worker. Nutze so lange das Mikrofon auf der Tastatur.' };
+  const b = new Uint8Array(await blob.arrayBuffer()); let t = ''; for (let i = 0; i < b.length; i += 32768) t += String.fromCharCode(...b.subarray(i, i + 32768));
+  const j = await workerRuf('hoer', { ton: btoa(t) }, { ms: 60000 }); zaehle('Cloudflare', true); if (!j.text) throw { msg: 'Ich habe nichts verstanden.' }; return j.text;
+}
+/* Spracherkennung des Browsers. beiText bekommt laufend den Stand, liefert stopp() oder null, wenn es sie nicht gibt */
+export function hoerZu(beiText, beiEnde) {
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition; if (!R) return null; const r = new R(); let ok = false; r.lang = 'de-DE'; r.interimResults = true; r.continuous = true;
+  r.onresult = (e) => { ok = true; beiText([...e.results].map((x) => x[0].transcript).join('').trim()); }; r.onerror = (e) => { if (!ok) beiEnde(e.error); }; r.onend = () => beiEnde('');
+  try { r.start(); } catch { return null; } return () => r.stop();
 }
 export function vorlesen(t, sprache = 'de-DE', tempo = 1) { if (!('speechSynthesis' in window)) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t.replace(/[*#`|]/g, '')); u.lang = sprache; u.rate = tempo; const v = speechSynthesis.getVoices().find((x) => x.lang.replace('_', '-') === sprache); if (v) u.voice = v; speechSynthesis.speak(u); }
