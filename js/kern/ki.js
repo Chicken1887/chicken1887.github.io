@@ -8,9 +8,9 @@ export const WORKER = 'https://edu-ki.f9w85j9wgk.workers.dev/';
 const OVH = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/';
 const PRO_MIN = 2;                       // OVH erlaubt ohne Konto 2 Anfragen pro Minute und Modell
 const MODELLE = {
-  stark: ['Qwen3.5-397B-A17B', 'DeepSeek-V4.1-Flash-1017', 'Qwen3.8-27B', 'gpt-oss-120b', 'Qwen3.6-27B', 'qwen3.6-35b-a3b', 'Meta-Llama-3_3-70B-Instruct', 'gemma-4-26b-a4b', 'Mistral-Small-3.2-24B-Instruct-2506'],
-  schnell: ['gemma-4-26b-a4b', 'Mistral-Small-3.2-24B-Instruct-2506', 'qwen3.6-35b-a3b', 'Qwen3.5-9B', 'gpt-oss-20b', 'Meta-Llama-3_3-70B-Instruct', 'nemotron3-nano-30b', 'Qwen3.6-27B', 'Qwen3.8-27B', 'gpt-oss-120b'],
-  bild: ['Qwen3.5-397B-A17B', 'Qwen3.8-27B', 'gemma-4-26b-a4b', 'Qwen2.5-VL-72B-Instruct', 'qwen3-vl-30b-a3b', 'Mistral-Small-3.2-24B-Instruct-2506'],
+  stark: ['Qwen3.5-397B-A17B', 'DeepSeek-V4.1-Flash-1017', 'gpt-oss-120b', 'Qwen3.8-27B', 'Qwen3.6-27B', 'qwen3.6-35b-a3b', 'nemotron3-omni-30b', 'Meta-Llama-3_3-70B-Instruct', 'gemma-4-26b-a4b', 'Mistral-Small-3.2-24B-Instruct-2506', 'Qwen2.5-VL-72B-Instruct', 'qwen3-vl-30b-a3b'],
+  schnell: ['Qwen3.8-27B', 'gemma-4-26b-a4b', 'Mistral-Small-3.2-24B-Instruct-2506', 'qwen3.6-35b-a3b', 'qwen3-vl-30b-a3b', 'Qwen3.5-9B', 'nemotron3-omni-30b', 'Qwen2.5-VL-72B-Instruct', 'gpt-oss-20b', 'Meta-Llama-3_3-70B-Instruct', 'Qwen3.6-27B', 'gpt-oss-120b'],
+  bild: ['Qwen3.5-397B-A17B', 'Qwen3.8-27B', 'Qwen2.5-VL-72B-Instruct', 'qwen3-vl-30b-a3b', 'gemma-4-26b-a4b', 'Mistral-Small-3.2-24B-Instruct-2506', 'nemotron3-omni-30b'],
 };
 export const schoen = (m = '') => m.replace(/^@cf\/[^/]+\//, '').replace(/^[^/]+\//, '').replace(/[-_](instruct|it|\d{4})(?=$|[-_:])/gi, '').replace(/:free$/, '').replace(/[-_]/g, ' ');
 
@@ -21,7 +21,7 @@ const zaehle = (wer, ok) => { if (z.tag !== heute()) z = { tag: heute(), n: {}, 
 export const zaehler = () => (z.tag === heute() ? z : { tag: heute(), n: {}, fehl: {} });
 
 /* ---------- OVH ---------- */
-const laeufe = new Map(), sperre = new Map(); let verfuegbar = null, geprueft = 0;
+const laeufe = new Map(), sperre = new Map(), ohneDenk = new Set(); let verfuegbar = null, geprueft = 0;
 async function ovhModelle() {
   if (Date.now() - geprueft < 6 * 36e5) return; geprueft = Date.now();
   try { const j = await (await fetch(OVH + 'models', { signal: AbortSignal.timeout(8000) })).json(); verfuegbar = new Set(j.data.filter((m) => m.context_length > 0).map((m) => m.id)); } catch {}
@@ -30,10 +30,12 @@ const frei = (m) => (sperre.get(m) || 0) < Date.now() && (laeufe.get(m) || []).f
 export const ovhFrei = () => { const a = [...new Set(Object.values(MODELLE).flat())].filter((m) => !verfuegbar || verfuegbar.has(m)); return { frei: a.filter(frei).length, alle: a.length }; };
 
 async function ovh(modell, verlauf, o) {
+  const denk = /^(qwen3|gpt-oss|gemma-4|nemotron|deepseek)/i.test(modell) && !/-vl-/i.test(modell) && !ohneDenk.has(modell) ? { reasoning_effort: o.stufe === 'stark' || /gpt-oss/.test(modell) ? 'low' : 'none' } : {};
   laeufe.set(modell, [...(laeufe.get(modell) || []).filter((t) => Date.now() - t < 61000), Date.now()]);
   const strom = !!o.beiText, ctl = new AbortController(), ende = () => ctl.abort(); o.signal?.addEventListener('abort', ende); let wache = setTimeout(ende, 40000);
   try {
-    const r = await fetch(OVH + 'chat/completions', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: modell, messages: verlauf, max_tokens: o.max || 3000, temperature: o.warm ?? 0.4, stream: strom, ...(/qwen3|gemma-4/i.test(modell) ? { chat_template_kwargs: { enable_thinking: false } } : /gpt-oss/.test(modell) ? { reasoning_effort: 'low' } : {}) }) });
+    const r = await fetch(OVH + 'chat/completions', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: modell, messages: verlauf, max_tokens: (o.max || 3000) + (o.stufe === 'stark' ? 1500 : 0), temperature: o.warm ?? 0.4, stream: strom, ...denk }) });
+    if (r.status === 400 && denk.reasoning_effort) { ohneDenk.add(modell); return await ovh(modell, verlauf, o); }
     if (!r.ok) { sperre.set(modell, Date.now() + (r.status === 429 ? 62000 : r.status === 404 ? 864e5 : 3e5)); throw { status: r.status, voll: r.status === 429 }; }
     if (!strom) { clearTimeout(wache); wache = setTimeout(ende, 90000); const j = await r.json(); return j.choices?.[0]?.message?.content || ''; }
     const rd = r.body.getReader(), dec = new TextDecoder(); let t = '', rest = '';
@@ -77,13 +79,13 @@ export async function ki(frage, o = {}) {
   ovhModelle();
   const vorzug = wert('kiVorzug', 'auto'), ov = MODELLE[stufe].filter(frei), st = konto() ? await workerStand() : null;
   const wk = st?.version ? [{ art: 'worker' }] : [], od = ov.map((m) => ({ art: 'ovh', m }));
-  const kette = vorzug === 'worker' ? [...wk, ...od] : vorzug === 'ovh' ? [...od, ...wk] : [...od.slice(0, 3), ...wk, ...od.slice(3)];
+  const kette = vorzug === 'worker' ? [...wk, ...od] : vorzug === 'ovh' ? [...od, ...wk] : [...od.slice(0, 7), ...wk, ...od.slice(7)];
   let letzter = null;
   for (const k of kette) {
     if (o.signal?.aborted) throw { code: 'abgebrochen', msg: 'Abgebrochen.' };
     try {
       let a;
-      if (k.art === 'ovh') a = { text: sauber(await ovh(k.m, verlauf, o)), anbieter: 'OVHcloud', modell: schoen(k.m) };
+      if (k.art === 'ovh') a = { text: sauber(await ovh(k.m, verlauf, { ...o, stufe })), anbieter: 'OVHcloud', modell: schoen(k.m) };
       else if (st.version >= 2) { const j = await workerRuf('ki', { verlauf, stufe, max: o.max, warm: o.warm }, { signal: o.signal, ms: 100000 }); a = { text: sauber(j.text), anbieter: j.anbieter, modell: schoen(j.modell) }; } else { const j = await workerRuf('', { text: verlauf.map((v) => (typeof v.content === 'string' ? v.content : v.content[0].text)).join('\n\n'), bilder: o.bilder || [] }, { signal: o.signal, ms: 100000 }); a = { text: sauber(j.text), anbieter: 'Cloudflare', modell: 'gemma 4' }; }
       if (!a.text.trim()) throw { leer: true };
       if (o.pruefe && !o.pruefe(a.text)) throw { form: true };
