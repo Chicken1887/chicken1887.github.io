@@ -1,6 +1,8 @@
 # Tagwerk: Anleitung für Claude
 
-Persönliche Startseite mit sechs Bereichen: Heute, Schule, Musik, Schach, Sport, Social Media (in dieser Reihenfolge). Ziel: digital arbeiten.
+Persönliche Startseite mit sechs Bereichen: Heute, Schule, Musik, Schach, Sport, Social Media (in dieser Reihenfolge). Ziel: den Alltag erleichtern und digital arbeiten.
+
+**Richtung:** Tagwerk macht, was andere Apps nicht können: Bereiche verbinden (Schlaf und Schach, Bus und erste Stunde), gründlich und ohne Limit auf dem Gerät rechnen und überall eine KI fragen lassen. Maßstab sind Schach und Musik. Lieber wenige sehr gute Funktionen als viele mittelmäßige. Nicht gewünscht: Lern-, Übe- und Trainingspläne, Hausaufgaben eintragen, Lern-Timer, Nachbauten freier Apps und Seiten, die ständig gepflegt werden müssen.
 Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `main` von selbst, meist in ein bis zwei Minuten.
 
 ## Zusammenarbeit
@@ -28,13 +30,15 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/bereiche/` | ein Modul pro Bereich, größere Werkzeuge in eigenen Dateien |
 | `js/kern/ui.js` | Bausteine: `Knopf`, `Karte`, `Feld`, `Wahl`, `Segment`, `Sicher`, `Ring`, `Linie`, `dialog`, `toast`, `waehlen` |
 | `js/kern/store.js` | Speicher auf dem Gerät und Abgleich mit Firebase |
-| `js/kern/ki.js` | KI mit Gratis-Anbietern, der nächste springt ein |
+| `js/kern/ki.js` | KI: Claude über den Worker, wenn eingerichtet, sonst Gratis-Anbieter, der nächste springt ein |
+| `js/kern/gesund.js` | Gesundheit rechnen: eigener Normalbereich, Zusammenhänge, Schlafenszeit, täglicher Bericht mit Studien |
+| `js/bereiche/gesundheit.js` | die Karten dazu, benutzt von `sport.js` und `heute.js` |
 | `js/kern/quellen.js` | Daten aus dem Internet mit Zwischenspeicher |
 | `js/kern/icons.js` | alle Symbole. Ein fehlender Name meldet einen Fehler in der Konsole |
 | `js/kern/notenpdf.js`, `notenleser.js`, `notenbild.js` | Noten-PDF in Stücke trennen und Noten erkennen (im Web Worker) |
 | `js/bereiche/kinoten.js` | Komponieren mit KI, Begleitstile |
 | `js/kern/anpassen.js` | Karten der Übersichten ausblenden und sortieren |
-| `js/assistent.js`, `js/suche.js`, `js/einstellungen.js` | KI-Assistent, Suche, Einstellungen |
+| `js/assistent.js`, `js/suche.js`, `js/einstellungen.js` | KI-Assistent mit Fragezeile (`Frag`) unter jedem Bereichskopf, Suche, Einstellungen |
 | `cloudflare/worker.js` | nur eine Kopie des Codes im Worker `edu-ki` |
 | `firestore.rules` | nur eine Kopie der Regeln in Firebase |
 
@@ -53,13 +57,15 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 ## Oberfläche
 
 - Zuerst fürs iPhone (390 px breit), dann iPad. Hell und dunkel müssen beide lesbar sein.
-- **Wenig auf einmal zeigen.** Höchstens vier Reiter pro Bereich. Neue Seiten kommen als Unterseite in einen bestehenden Reiter (`reiter` von `Kopf`: `[Seite, Name, [[Seite, Name], …]]`) oder in `<details>`. Karten, die nur auf eine Seite verweisen oder leer sind, weglassen. Funktionen beim Aufräumen nicht streichen.
+- **Wenig auf einmal zeigen.** Höchstens vier Reiter pro Bereich. Neue Seiten kommen als Unterseite in einen bestehenden Reiter (`reiter` von `Kopf`: `[Seite, Name, [[Seite, Name], …]]`) oder in `<details>`. Karten, die nur auf eine Seite verweisen oder leer sind, weglassen. Beim Aufräumen darf wegfallen, was nicht zur Richtung passt, gespeicherte Daten bleiben dabei erhalten.
 - Adressen wie `#/musik/noten` gleich lassen, auch wenn sich Reiter ändern.
 - Farben nur über die Variablen in `css/app.css` (`--a` kräftig, `--b` helle Fläche, `--fl` Karte, `--tinte` Text, `--leise` Nebentext).
 - Karten einer Übersicht werden am Titel erkannt. Ein neuer Titel setzt die Einstellung des Nutzers für diese Karte zurück.
 - Texte: Deutsch, du-Form, kurz. Fehlermeldungen sagen, was der Nutzer tun kann. Löschen immer mit `Sicher`.
 - Schätzungen als Schätzungen kennzeichnen, zum Beispiel bei Noten-Erkennung und Können messen.
 
+- **Gesundheit:** Garmin steht im Mittelpunkt. Gerechnet wird auf dem Gerät. An die KI gehen Werte nur nach Zustimmung (`wert('kiGesundheit')`), der Bericht entsteht einmal am Tag. Zusammenhänge nur zeigen, wenn sie den Zufallstest bestehen, und nie als Ursache ausgeben. Keine Diagnosen, Kalorien oder Gewichtsziele.
+- **Claude:** läuft nur über den Worker (Secret `CLAUDE_KEY`, ab Version 7, nur für das eigene Konto). Artifacts lassen sich hier nicht einbetten.
 - **Musik:** Schwerpunkt ist Digitalisieren, Komponieren und Planen. Geübt wird am echten Klavier. Keine Übungen, bei denen man nach Noten auf der Bildschirm-Klaviatur spielt.
 
 ## Code

@@ -1,10 +1,11 @@
-/* Tagwerk-Worker, Version 6. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
+/* Tagwerk-Worker, Version 7. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
    die einen geheimen Schlüssel brauchen oder keinen direkten Zugriff aus dem Browser erlauben.
    Schlüssel stehen NIE in diesem Code, sondern unter Settings > Variables and Secrets.
 
    Bindings:  AI        Workers AI (gibt es schon)
               SPEICHER  KV-Namespace, für Mitteilungen, die Prüfung bei geschlossener Seite und das KI-Kontingent der Freunde
    Secrets:   ERLAUBT   Konto-IDs, die den Worker benutzen dürfen, mit Komma getrennt (steht in Tagwerk unter Einstellungen)
+              CLAUDE_KEY  Schlüssel aus der Claude Console. Nur für Konten in ERLAUBT, nie für Freunde. Antwortet dann zuerst
               GROQ_KEY, OPENROUTER_KEY, NVIDIA_KEY, GEMINI_KEY   weitere KI-Anbieter, alle freiwillig
               YOUTUBE_KEY, GARMIN_KEY, INSTAGRAM_TOKEN           Verbindungen, alle freiwillig
               UNTIS     der graue Text aus WebUntis, Freigaben, Zugriff über Untis Mobile (Schule, Url, Benutzer, Schlüssel)
@@ -12,7 +13,7 @@
    Cron:      * * * * *  für Mitteilungen und die Prüfung um 2, 6, 10 und 18 Uhr */
 const SEITE = 'https://chicken1887.github.io';       // nur diese Seite darf den Worker benutzen
 const PROJEKT = 'edu-app-45a30';                     // Firebase-Projekt der Konten
-const PRO_TAG = { ki: 250, hole: 4000, youtube: 400, garmin: 400, hoer: 60, push: 300 };
+const PRO_TAG = { ki: 250, claude: 300, suche: 60, hole: 4000, youtube: 400, garmin: 400, hoer: 60, push: 300 };
 const GAST = { ki: 40, hole: 1500, hoer: 10 };          // dasselbe für Freunde
 /* Freunde zusammen: 40 % der 10.000 Neurons von Cloudflare am Tag, höchstens 400 Antworten (40 % der 1.000 KV-Schreibvorgänge) und 20 Konten */
 const ANTEIL = 40, NEURONS = 100 * ANTEIL, ANTWORTEN = 10 * ANTEIL, PLAETZE = 20;   // Anfragen pro Konto und Tag (ungefähr, zählt je Server)
@@ -68,6 +69,7 @@ async function gastDarf(env) {
 /* ---------- KI: ein Anbieter nach dem anderen, bis einer antwortet ---------- */
 const GEMMA = '@cf/google/gemma-4-26b-a4b-it';
 const KETTE = [
+  { n: 'Claude', key: 'CLAUDE_KEY', eigen: true, m: { stark: ['claude-sonnet-5-6'], schnell: ['claude-haiku-5-5'], bild: ['claude-sonnet-5-6'] } },
   { n: 'Groq', key: 'GROQ_KEY', url: 'https://api.groq.com/openai/v1/chat/completions', m: { stark: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b'], schnell: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'] } },
   { n: 'Cloudflare', m: { stark: [GEMMA, '@cf/openai/gpt-oss-120b'], schnell: [GEMMA], bild: [GEMMA] } },
   { n: 'OpenRouter', key: 'OPENROUTER_KEY', url: 'https://openrouter.ai/api/v1/chat/completions', m: { stark: ['openrouter/free'], schnell: ['openrouter/free'], bild: ['openrouter/free'] } },
@@ -77,7 +79,29 @@ const KETTE = [
 const da = (env, a) => (a.key ? !!env[a.key] : !!env.AI), pause = new Map();
 const pause_ = (ms) => new Promise((r) => setTimeout(r, ms));
 const inhalt = (r) => { const t = r?.choices?.[0]?.message?.content ?? r?.response; return typeof t === 'string' ? t : t ? JSON.stringify(t) : ''; };
-async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, strom }, gast, ctx) {
+/* ---------- Claude über die Messages API. Der Strom wird in dieselbe Form gebracht wie bei den anderen Anbietern ----------
+   Dazu kommen eigene Zeilen: {"suche":"…"} sobald Claude im Netz sucht und am Ende {"quellen":[{t,url}]} */
+const CLAUDE = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6' };
+async function claude(env, model, messages, { tok, strom, stufe, suche }) {
+  const system = messages.filter((m) => m.role === 'system').map((m) => (typeof m.content === 'string' ? m.content : m.content.map((c) => c.text || '').join('\n'))).join('\n\n');
+  const teil = (c) => { if (c.type === 'text') return c; const [, media_type, data] = c.image_url.url.match(/^data:(image\/(?:png|jpeg|gif|webp));base64,(.+)$/s) || []; if (!data) throw krach('anfrage', 400, 'Dieses Bildformat kann Claude nicht lesen.'); return { type: 'image', source: { type: 'base64', media_type, data } }; };
+  const v = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role, content: typeof m.content === 'string' ? m.content || ' ' : m.content.map(teil) })); while (v[0]?.role === 'assistant') v.shift();
+  const q = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(170000), headers: { 'Content-Type': 'application/json', 'x-api-key': env.CLAUDE_KEY.trim(), 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model, max_tokens: tok + 6000, ...(system ? { system } : {}), messages: v, output_config: { effort: suche || stufe === 'stark' ? 'medium' : 'low' }, ...(strom ? { stream: true } : {}), ...(suche ? { tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4, user_location: { type: 'approximate', country: 'DE', timezone: 'Europe/Berlin' } }] } : {}) }) });
+  if (!q.ok) { const t = (await q.text()).slice(0, 300), leer = /credit balance/i.test(t); throw Object.assign(new Error(`Claude ${q.status} ${t}`), { voll: q.status === 429 || leer, warte: leer || q.status === 401 ? 3600 : +q.headers.get('retry-after') || (q.status === 429 ? 60 : q.status >= 500 ? 20 : 0) }); }
+  const Q = new Map(), quelle = (x) => x?.url && /^https?:/.test(x.url) && !Q.has(x.url) && Q.set(x.url, { t: x.title || x.url, url: x.url }), liste = () => [...Q.values()].slice(0, 8);
+  if (!strom) { const j = await q.json(), text = (j.content || []).filter((c) => c.type === 'text').map((c) => { (c.citations || []).forEach(quelle); return c.text; }).join(''); return { text, model: j.model, quellen: liste() }; }
+  let rest = '';
+  return q.body.pipeThrough(new TextDecoderStream()).pipeThrough(new TransformStream({
+    transform(c, x) {
+      const z = (o) => x.enqueue(`data: ${JSON.stringify(o)}\n\n`); rest += c; const l = rest.split('\n'); rest = l.pop();
+      for (const y of l) { if (!y.startsWith('data:')) continue; let e; try { e = JSON.parse(y.slice(5)); } catch { continue; }
+        if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') z({ choices: [{ delta: { content: e.delta.text } }] }); else if (e.type === 'content_block_delta' && e.delta?.type === 'citations_delta') quelle(e.delta.citation);
+        else if (e.type === 'content_block_start' && e.content_block?.type === 'server_tool_use') z({ suche: 1 }); else if (e.type === 'error') z({ fehler: String(e.error?.type || 'fehler') }); }
+    },
+    flush(x) { if (Q.size) x.enqueue(`data: ${JSON.stringify({ quellen: liste() })}\n\n`); x.enqueue('data: [DONE]\n\n'); },
+  })).pipeThrough(new TextEncoderStream());
+}
+async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, strom, suche, modell: wunsch }, gast, ctx, frei, Z) {
   if (gast) await gastDarf(env);
   if (!Array.isArray(verlauf) || !verlauf.length || verlauf.length > 40) throw krach('anfrage');
   let n = 0, bilder = 0;
@@ -90,12 +114,12 @@ async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, str
   if (n > (gast ? 45000 : 110000) || bilder > 4) throw krach('gross', 413);
   const art = bilder ? 'bild' : ['stark', 'schnell'].includes(stufe) ? stufe : 'schnell', tok = Math.min(8000, Math.max(50, +max || 3000)), t = Math.min(1.5, Math.max(0, +warm || 0)); let voll = 0, alle = 0;
   for (const a of KETTE) {
-    if (!da(env, a) || (gast && a.key)) continue;
-    for (const modell of gast ? [GEMMA] : a.m[art] || []) {
+    if (!da(env, a) || (gast && a.key) || (a.eigen && !frei)) continue;
+    for (const modell of gast ? [GEMMA] : a.eigen && art !== 'schnell' && CLAUDE[wunsch] ? [CLAUDE[wunsch]] : a.m[art] || []) {
       alle++; const k = a.n + modell; if ((pause.get(k) || 0) > Date.now()) { voll++; continue; }
       try {
         let r;
-        if (!a.key) r = await env.AI.run(modell, { messages, max_completion_tokens: tok, temperature: t, ...(strom ? { stream: true } : {}), ...(modell === GEMMA ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
+        if (a.eigen) { try { Z('claude'); if (suche) Z('suche'); } catch (e) { throw Object.assign(e, { voll: true }); } try { r = await claude(env, modell, messages, { tok, strom, stufe: art, suche: suche === true }); } catch (e) { if (e.warte) pause.set(k, Date.now() + Math.min(e.warte, 3600) * 1000); throw e; } } else if (!a.key) r = await env.AI.run(modell, { messages, max_completion_tokens: tok, temperature: t, ...(strom ? { stream: true } : {}), ...(modell === GEMMA ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
         else {
           const q = await fetch(a.url, { method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[a.key], ...(a.n === 'OpenRouter' ? { 'HTTP-Referer': SEITE, 'X-Title': 'Tagwerk' } : {}) }, body: JSON.stringify({ model: modell, messages, max_tokens: tok, temperature: t, ...(strom ? { stream: true } : {}), ...(/gpt-oss/.test(modell) ? { reasoning_effort: 'low' } : {}) }) });
           if (!q.ok) { const w = +q.headers.get('retry-after') || (q.status === 429 ? 60 : 300); pause.set(k, Date.now() + Math.min(w, 3600) * 1000); throw Object.assign(new Error(`${a.n} ${q.status}`), { voll: q.status === 429 }); }
@@ -107,7 +131,7 @@ async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, str
           ctx?.waitUntil(Promise.race([zu, pause_(25000)]).then(() => bucht(env, neurons(rein, Math.max(raus, 60))))); r = r.pipeThrough(t2);
         }
         if (strom && r instanceof ReadableStream) return new Response(r, { headers: { ...kopf, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Anbieter': a.n, 'X-Modell': modell } });
-        const text = inhalt(r); if (gast) await bucht(env, neurons(r?.usage?.prompt_tokens || rein, r?.usage?.completion_tokens || text.length / 3.2)); if (text.trim()) return { text, anbieter: a.n, modell: r?.model || modell }; throw new Error('leer');
+        const text = a.eigen ? r.text : inhalt(r); if (gast) await bucht(env, neurons(r?.usage?.prompt_tokens || rein, r?.usage?.completion_tokens || text.length / 3.2)); if (text.trim()) return { text, anbieter: a.n, modell: r?.model || modell, ...(r?.quellen?.length ? { quellen: r.quellen } : {}) }; throw new Error('leer');
       } catch (e) { const m = String(e?.message || e); if (e.voll || /3036|neuron|daily free/i.test(m)) { voll++; if (!a.key) pause.set(k, Date.now() + 9e5); } console.log(a.n, modell, m.slice(0, 160)); }
     }
   }
@@ -260,6 +284,7 @@ export async function pruefe(env) {
     teil('mvv', 'Echtzeit vom MVV', true, async () => { await abfahrten('de:09162:2', '', ''); }),
     teil('youtube', 'YouTube', env.YOUTUBE_KEY, async () => { await youtube(env, { pfad: 'videos', p: { part: 'id', id: 'jNQXAC9IVRw' } }); return 'Schlüssel gültig'; }),
     teil('instagram', 'Instagram', env.INSTAGRAM_TOKEN, async () => { await instagram(env); return 'Zugang gültig'; }),
+    ...(env.CLAUDE_KEY ? [teil('claude', 'Claude', 1, schluessel('Claude', 'https://api.anthropic.com/v1/models?limit=1', { 'x-api-key': env.CLAUDE_KEY.trim(), 'anthropic-version': '2023-06-01' }))] : []),
     ...(env.GROQ_KEY ? [teil('groq', 'Groq', 1, schluessel('Groq', 'https://api.groq.com/openai/v1/models', { Authorization: 'Bearer ' + env.GROQ_KEY }))] : []),
     ...(env.OPENROUTER_KEY ? [teil('openrouter', 'OpenRouter', 1, schluessel('OpenRouter', 'https://openrouter.ai/api/v1/key', { Authorization: 'Bearer ' + env.OPENROUTER_KEY }))] : []),
     ...(env.GEMINI_KEY ? [teil('gemini', 'Gemini', 1, schluessel('Gemini', 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { 'x-goog-api-key': env.GEMINI_KEY }))] : []),
@@ -272,7 +297,7 @@ async function pruefung(env, { ab }) { const a = await env.SPEICHER?.get('pruefu
 export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: kopf });
-    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 6, freunde: !!codes(env).length, freundeKi: !!codes(env).length && !!env.SPEICHER && !!env.AI, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
+    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 7, claude: !!env.CLAUDE_KEY && !!ids(env.ERLAUBT).length, freunde: !!codes(env).length, freundeKi: !!codes(env).length && !!env.SPEICHER && !!env.AI, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a) && (!a.eigen || ids(env.ERLAUBT).length)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
     if (req.headers.get('Origin') !== SEITE) return antwort({ fehler: 'seite' }, 403);
     try {
       const uid = await konto((req.headers.get('Authorization') || '').replace(/^Bearer /, '')); if (!uid) throw krach('login', 401);
@@ -282,7 +307,7 @@ export default {
       const privat = () => { if (!frei) throw krach('konto', 403, 'Trag zuerst deine Konto-ID im Worker unter ERLAUBT ein.'); };
       const Z = (a) => zaehle(uid, a, gast);
       if (gast && !['ki', 'hoer', 'hole', 'untis', 'gast'].includes(pfad)) throw krach('konto', 403, 'Das gibt es auf dieser Seite nicht.');
-      if (pfad === 'gast') { Z('hole'); const s = await gastStand(env); r = { ok: true, untis: !!untisDaten(env.UNTIS), ki: !!env.SPEICHER && !!env.AI, anteil: Math.min(100, Math.round(Math.max(s.n / NEURONS, s.a / ANTWORTEN) * 100)), plaetze: PLAETZE, belegt: gaeste?.size || 0 }; } else if (pfad === '') { Z('ki'); const bl = Array.isArray(b?.bilder) ? b.bilder : []; if (typeof b?.text !== 'string' || !b.text) throw krach('anfrage'); r = await ki(env, { verlauf: [{ role: 'user', content: bl.length ? [{ type: 'text', text: b.text }, ...bl.map((url) => ({ type: 'image_url', image_url: { url } }))] : b.text }], stufe: 'stark', max: 8000, warm: 0.3 }); } else if (pfad === 'ki') { Z('ki'); r = await ki(env, b, gast, ctx); } else if (pfad === 'hoer') { Z('hoer'); r = await hoer(env, b, gast); } else if (pfad === 'hole') { Z('hole'); r = await hole(env, b, gast ? 'gast' : frei); } else if (pfad === 'youtube') { Z('youtube'); r = await youtube(env, b); } else if (pfad === 'garmin') { privat(); Z('garmin'); r = await garmin(env, b); } else if (pfad === 'pruefung') { privat(); Z('push'); r = await pruefung(env, b); } else if (pfad === 'untis') { if (!gast) privat(); Z('hole'); r = await untis(env, b); } else if (pfad === 'instagram') { privat(); Z('garmin'); r = await instagram(env); } else if (/^push\/(an|aus|plan|test)$/.test(pfad)) { privat(); Z('push'); r = await push(env, uid, pfad.slice(5), b); } else throw krach('anfrage', 404);
+      if (pfad === 'gast') { Z('hole'); const s = await gastStand(env); r = { ok: true, untis: !!untisDaten(env.UNTIS), ki: !!env.SPEICHER && !!env.AI, anteil: Math.min(100, Math.round(Math.max(s.n / NEURONS, s.a / ANTWORTEN) * 100)), plaetze: PLAETZE, belegt: gaeste?.size || 0 }; } else if (pfad === '') { Z('ki'); const bl = Array.isArray(b?.bilder) ? b.bilder : []; if (typeof b?.text !== 'string' || !b.text) throw krach('anfrage'); r = await ki(env, { verlauf: [{ role: 'user', content: bl.length ? [{ type: 'text', text: b.text }, ...bl.map((url) => ({ type: 'image_url', image_url: { url } }))] : b.text }], stufe: 'stark', max: 8000, warm: 0.3 }); } else if (pfad === 'ki') { Z('ki'); r = await ki(env, b, gast, ctx, frei, Z); } else if (pfad === 'hoer') { Z('hoer'); r = await hoer(env, b, gast); } else if (pfad === 'hole') { Z('hole'); r = await hole(env, b, gast ? 'gast' : frei); } else if (pfad === 'youtube') { Z('youtube'); r = await youtube(env, b); } else if (pfad === 'garmin') { privat(); Z('garmin'); r = await garmin(env, b); } else if (pfad === 'pruefung') { privat(); Z('push'); r = await pruefung(env, b); } else if (pfad === 'untis') { if (!gast) privat(); Z('hole'); r = await untis(env, b); } else if (pfad === 'instagram') { privat(); Z('garmin'); r = await instagram(env); } else if (/^push\/(an|aus|plan|test)$/.test(pfad)) { privat(); Z('push'); r = await push(env, uid, pfad.slice(5), b); } else throw krach('anfrage', 404);
       return r instanceof Response ? r : antwort(r);
     } catch (e) { if (!e?.fehler) console.log(String(e?.message || e).slice(0, 200)); return antwort({ fehler: e?.fehler || 'intern', ...(e?.text ? { text: e.text } : {}) }, e?.status || 500); }
   },

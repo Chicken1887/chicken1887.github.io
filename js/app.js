@@ -5,7 +5,7 @@ import { useErrorBoundary } from './lib/preact.js';
 import { starten, useStore, wert, setWert, import_, setze, liste } from './kern/store.js';
 import { konto, beiKonto, anmelden, registrieren, passwortVergessen } from './kern/konto.js';
 import { workerStand } from './kern/ki.js';
-import { Assistent } from './assistent.js';
+import { Assistent, Frag } from './assistent.js';
 import { Suche, Neu } from './suche.js';
 import { wache } from './kern/erinnern.js';
 import { useUhr, halt, weiter } from './kern/stoppuhr.js';
@@ -47,7 +47,7 @@ export function Anmeldung({ zu, ohne }) {
     ${f && html`<p class="rot fett" role="alert">${f}</p>`}${ok && html`<p class="gut" role="status">${ok}</p>`}
     <div class="reihe"><button class="knopf haupt-k" disabled=${l}>${l ? 'Einen Moment …' : neu ? 'Konto erstellen' : 'Anmelden'}</button>${!neu && html`<${Knopf} art="still" onClick=${verg}>Passwort vergessen?<//>`}</div>${ohne}</form>`;
 }
-const Start = ({ ohne }) => html`<main class="start heute"><div><div class="stapel" style="gap:22px"><h1>Tagwerk</h1><p class="mittel" style="font-weight:560;max-width:22em">Dein Tag an einem Ort: Bus, Stundenplan, Lernen, Klavier, Training, Videos und Schach.</p><div class="felder5">${BEREICHE.map(([k, , i]) => html`<i class=${k}><${Icon} n=${i} g=${34} /></i>`)}</div></div>
+const Start = ({ ohne }) => html`<main class="start heute"><div><div class="stapel" style="gap:22px"><h1>Tagwerk</h1><p class="mittel" style="font-weight:560;max-width:22em">Dein Tag an einem Ort: Bus, Stundenplan, Unterlagen, Klavier, Schach und Gesundheit. Mit einer KI, die alles davon kennt.</p><div class="felder5">${BEREICHE.map(([k, , i]) => html`<i class=${k}><${Icon} n=${i} g=${34} /></i>`)}</div></div>
   <div class="karte" style="padding:24px"><h2 class="mittel">Willkommen</h2><${Anmeldung} ohne=${html`<hr style="border:0;border-top:1px solid var(--rand);width:100%" /><${Knopf} onClick=${ohne}>Ohne Konto nur auf diesem Gerät<//><p class="leise klein">Mit Konto sind deine Daten auf iPhone und iPad gleich. Sie liegen dann bei Google Firebase, andere Nutzer sehen sie nicht. Der Betreiber dieser Seite könnte sie technisch einsehen.</p>`} /></div></div></main>`;
 
 /* ---------- Glocke ---------- */
@@ -74,12 +74,12 @@ const Reiter = ({ b, l, u, name }) => {
 const bName = (b, t) => wert('bereiche', { name: {} }).name?.[b] || t;
 /* Kopf eines Bereichs mit Reitern. Ein Reiter ist [Seite, Name] oder [Seite, Name, [[Seite, Name], …]] mit Unterseiten,
    die als zweite Zeile erscheinen. allein: keine zweite Zeile, z. B. wenn ein einzelnes Stück offen ist */
-export const Kopf = ({ b, titel, reiter, u, bild, allein, children }) => { if (reiter) REITER[b] = reiter.flatMap(([k, t, s]) => s || [[k, t]]); const weg_ = wert('reiterAus', {})[b] || [], G = (reiter || []).map(([k, t, s]) => [t, (s || [[k, t]]).filter(([q]) => !q || q === u || !weg_.includes(q))]).filter((x) => x[1].length), da = G.find((x) => x[1].some(([q]) => q === u)); return html`<header class="kopf"><div class="innen"><div class="oben"><h1>${BEREICHE.some((x) => x[0] === b && x[1] === titel) ? bName(b, titel) : titel}</h1><${Werkzeuge} b=${b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<${Reiter} b=${b} l=${G.map(([t, s]) => [s[0][0], t])} u=${da?.[1][0][0]} name=${titel} />`}</div></header>${!allein && da?.[1].length > 1 && html`<div class="innen unterl"><${Segment} class="unter" name="Seite" wert=${u} tun=${(k) => gehe(b, k)} optionen=${da[1]} /></div>`}`; };
+export const Kopf = ({ b, titel, reiter, u, bild, allein, children }) => { if (reiter) REITER[b] = reiter.flatMap(([k, t, s]) => s || [[k, t]]); const weg_ = wert('reiterAus', {})[b] || [], G = (reiter || []).map(([k, t, s]) => [t, (s || [[k, t]]).filter(([q]) => !q || q === u || !weg_.includes(q))]).filter((x) => x[1].length), da = G.find((x) => x[1].some(([q]) => q === u)); return html`<header class="kopf"><div class="innen"><div class="oben"><h1>${BEREICHE.some((x) => x[0] === b && x[1] === titel) ? bName(b, titel) : titel}</h1><${Werkzeuge} b=${b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<${Reiter} b=${b} l=${G.map(([t, s]) => [s[0][0], t])} u=${da?.[1][0][0]} name=${titel} />`}</div></header>${!u && b !== 'einstellungen' && html`<${Frag} b=${b} />`}${!allein && da?.[1].length > 1 && html`<div class="innen unterl"><${Segment} class="unter" name="Seite" wert=${u} tun=${(k) => gehe(b, k)} optionen=${da[1]} /></div>`}`; };
 
 const Sicherung = ({ children }) => { const [f, zurueck] = useErrorBoundary((e) => console.error(e)); return f ? html`<div class="innen" style="padding-top:80px"><div class="karte"><h2>Hier ist etwas schiefgegangen</h2><p class="leise">Deine Daten sind davon nicht betroffen. ${String(f.message || f)}</p><div class="reihe"><${Knopf} art="haupt-k" onClick=${zurueck}>Noch einmal versuchen<//><${Knopf} onClick=${() => location.reload()}>Seite neu laden<//></div></div></div>` : children; };
 /* Laufende Uhr und Radio bleiben in jedem Bereich sichtbar */
 function Laeuft({ w }) {
-  const u = useUhr(), r = useSpieler(), z = { lernen: ['schule', 'lernen'], ueben: ['musik', 'ueben'] }[u?.art], da = u && z && !(w.b === z[0] && w.u === z[1]);
+  const u = useUhr(), r = useSpieler(), z = { ueben: ['musik', 'ueben'] }[u?.art], da = u && z && !(w.b === z[0] && w.u === z[1]);
   if (!da && !r) return null;
   return html`<div class="laeuft">${r && !(w.b === 'musik' && w.u === 'hoeren') && html`<div><button type="button" onClick=${() => gehe('musik', 'hoeren')}><${Icon} n="radio" g=${18} />${r.n.slice(0, 22)}</button><button type="button" aria-label="Radio anhalten oder weiter" onClick=${() => spiele(r)}><${Icon} n=${r.zustand === 'an' ? 'pause' : 'play'} g=${18} /></button><button type="button" aria-label="Radio beenden" onClick=${still}><${Icon} n="x" g=${18} /></button></div>`}${da && html`<div><button type="button" onClick=${() => gehe(...z)}><${Icon} n="timer" g=${18} />${dauer(u.arbeit ? u.rest : u.sek)}</button><button type="button" aria-label=${u.laeuft ? 'Uhr anhalten' : 'Uhr weiter'} onClick=${u.laeuft ? halt : weiter}><${Icon} n=${u.laeuft ? 'pause' : 'play'} g=${18} /></button></div>`}</div>`;
 }

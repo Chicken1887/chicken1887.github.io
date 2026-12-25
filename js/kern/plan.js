@@ -56,7 +56,7 @@ export function terminAm(t, tag) {
   if (t.wdh === 'tag') return true; if (t.wdh === 'woche') return n % 7 === 0; if (t.wdh === '2wochen') return n % 14 === 0; if (t.wdh === 'werktag') return wtag(tag) < 5;
   if (t.wdh === 'monat') return tag.slice(8) === t.tag.slice(8); if (t.wdh === 'jahr') return tag.slice(5) === t.tag.slice(5); return false;
 }
-export const ARTEN = { stunde: ['Schule', 'schule'], termin: ['Termine', 'heute'], abo: ['Kalender-Abos', 'neutral'], spiel: ['Spiele', 'sport'], training: ['Training', 'sport'], pruefung: ['Prüfungen', 'schule'], aufgabe: ['Aufgaben', 'schule'], lernen: ['Lernplan', 'schule'], video: ['Social Media', 'social'], musik: ['Musikziele', 'musik'], frei: ['Ferien', 'neutral'], geburtstag: ['Geburtstage', 'heute'] };
+export const ARTEN = { stunde: ['Schule', 'schule'], termin: ['Termine', 'heute'], abo: ['Kalender-Abos', 'neutral'], spiel: ['Spiele', 'sport'], training: ['Training', 'sport'], pruefung: ['Prüfungen', 'schule'], aufgabe: ['Aufgaben', 'schule'], video: ['Social Media', 'social'], musik: ['Musikziele', 'musik'], frei: ['Ferien', 'neutral'], geburtstag: ['Geburtstage', 'heute'] };
 
 /* Quellen einmal holen, danach beliebig viele Tage abfragen */
 export function useKalender() {
@@ -72,14 +72,13 @@ export function useKalender() {
         if (/^Prüfung/.test(s.info || '') && s.status !== 'entfall' && !l.some((e) => e.art === 'pruefung' && e.t === `Prüfung ${s.t}`) && !liste('pruefungen').some((p) => p.tag === tag && (p.fach || '') === (s.fach || ''))) l.push({ art: 'pruefung', id: 'up' + s.id, tag, t: `Prüfung ${s.t}`, zusatz: 'aus WebUntis', farbe: fachFarbe(s.fach), ganz: true });
       });
       liste('stuecke').filter((s) => s.ziel === tag && s.status !== 'fertig').forEach((s) => l.push({ art: 'musik', id: 'mz' + s.id, tag, ganz: true, t: `Ziel: ${s.t}`, zusatz: s.zielTempo ? `Tempo ${s.tempo || '?'} von ${s.zielTempo}` : 'Musik' }));
-      if (tag === heute()) { const n = liste('karten').filter((k) => (k.faellig || '') <= tag).length; if (n) l.push({ art: 'lernen', karten: 1, id: 'kf' + tag, tag, ganz: true, t: `${n} ${n === 1 ? 'Karteikarte' : 'Karteikarten'} wiederholen`, zusatz: 'Schule' }); }
       liste('termine').filter((t) => terminAm(t, tag)).forEach((t) => l.push({ ...t, art: t.art === 'geburtstag' ? 'geburtstag' : 'termin', ganz: !t.von, tag, ref: t.id, ...(t.art === 'geburtstag' && t.jahr ? { zusatz: `wird ${+tag.slice(0, 4) - t.jahr}` } : {}) }));
       (abos.d || []).filter((e) => tag >= e.tag && tag <= (e.bisTag || e.tag) && !e.weg).forEach((e) => l.push({ ...e, art: 'abo', ganz: !e.von, tag }));
       liste('wettkampf').filter((x) => x.tag === tag).forEach((x) => l.push({ art: 'spiel', id: x.id, eigen: x.id, tag, von: x.zeit, bis: x.zeit ? uhr(new Date(datum(tag, x.zeit).getTime() + 90 * 6e4)) : '', ganz: !x.zeit, t: wettTitel(x), ort: x.ort, zusatz: x.erg || x.art }));
       (spiel.d?.spiele || []).filter((s) => s.tag === tag).forEach((s) => l.push({ art: 'spiel', id: s.id, tag, von: s.zeit, bis: s.zeit ? uhr(new Date(datum(tag, s.zeit).getTime() + 105 * 6e4)) : '', t: `${s.heim} – ${s.gast}`, zusatz: s.erg ? s.erg.join(':') : s.art, s }));
       liste('plan').filter((p) => (p.tag ? p.tag === tag : p.wt === wtag(tag)) && (!p.ab || tag >= p.ab)).forEach((p) => l.push({ ...p, art: 'training', ref: p.id, id: p.id + tag, tag, bis: p.bis || (p.von && p.min ? uhr(new Date(datum(tag, p.von).getTime() + p.min * 6e4)) : ''), ganz: !p.von }));
-      liste('pruefungen').forEach((p) => { if (p.tag === tag) l.push({ art: 'pruefung', id: p.id, ref: p.id, tag, t: `${p.art || 'Prüfung'} ${fach(p.fach)?.name || ''}`.trim(), zusatz: p.t, farbe: fachFarbe(p.fach), ganz: !p.von, von: p.von }); (p.plan || []).filter((x) => x.tag === tag).forEach((x) => l.push({ art: 'lernen', id: p.id + x.tag + x.t, ref: p.id, tag, t: x.t, zusatz: `${x.min} Min. ${fach(p.fach)?.name || ''}`, fertig: x.ok, ganz: true, farbe: fachFarbe(p.fach) })); });
-      liste('aufgaben').filter((a) => a.faellig === tag).forEach((a) => l.push({ art: 'aufgabe', id: a.id, ref: a.id, tag, von: a.zeit, ganz: !a.zeit, t: a.t, fertig: !!a.fertig, zusatz: a.art === 'ha' ? `Hausaufgabe ${fach(a.fach)?.name || ''}` : '', farbe: a.fach ? fachFarbe(a.fach) : undefined }));
+      liste('pruefungen').forEach((p) => { if (p.tag === tag) l.push({ art: 'pruefung', id: p.id, ref: p.id, tag, t: `${p.art || 'Prüfung'} ${fach(p.fach)?.name || ''}`.trim(), zusatz: p.t, farbe: fachFarbe(p.fach), ganz: !p.von, von: p.von }); });
+      liste('aufgaben').filter((a) => a.faellig === tag && !a.fertig).forEach((a) => l.push({ art: 'aufgabe', id: a.id, ref: a.id, tag, von: a.zeit, ganz: !a.zeit, t: a.t, fertig: !!a.fertig, zusatz: a.art === 'ha' ? `Hausaufgabe ${fach(a.fach)?.name || ''}` : '', farbe: a.fach ? fachFarbe(a.fach) : undefined }));
       liste('videos').filter((v) => v.tag === tag).forEach((v) => l.push({ art: 'video', id: v.id, ref: v.id, tag, von: v.zeit, ganz: !v.zeit, t: v.t, fertig: v.status === 'online' }));
       return l.sort((a, b) => (a.ganz ? 0 : 1) - (b.ganz ? 0 : 1) || minuten(a.von) - minuten(b.von));
     },
@@ -103,11 +102,6 @@ export function busFenster(d = jetzt(), fer = null) {
 }
 export const passt = (x, f) => (!f.linie || String(x.linie) === String(f.linie)) && (!f.richtung || x.ziel.toLowerCase().includes(f.richtung.toLowerCase()));
 
-/* ---------- Packliste für einen Tag ---------- */
-export function packen(tag, kal) {
-  const fs = new Set(kal.tag(tag).filter((e) => e.art === 'stunde' && e.status !== 'entfall').map((e) => e.fach)), w = wtag(tag), tr = kal.tag(tag).some((e) => e.art === 'training' || e.art === 'spiel');
-  return (wert('packliste', []) || []).filter((p) => (p.einmal ? p.einmal === tag : p.immer ? fs.size > 0 : (p.faecher || []).some((f) => fs.has(f)) || (p.wt || []).includes(w) || (p.sport && tr)));
-}
 /* ---------- Wochenauswertung der Lernzeit usw. ---------- */
 export const summeProTag = (k, f = (x) => x.min) => { const o = {}; for (const x of liste(k)) if (x.tag) o[x.tag] = (o[x.tag] || 0) + (f(x) || 0); return o; };
 export const serie = (o) => { let n = 0; for (let i = o[heute()] ? 0 : -1; o[plus(heute(), i)]; i--) n++; return n; };
