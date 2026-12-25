@@ -1,5 +1,6 @@
 /* Einstieg: Rahmen, Navigation, Anmeldung */
 import { html, render, Icon, Knopf, Feld, Segment, Ebenen, dialog, toast, cx, useState, useEffect, useRef, useLayoutEffect } from './kern/ui.js';
+import { REITER } from './kern/anpassen.js';
 import { useErrorBoundary } from './lib/preact.js';
 import { starten, useStore, wert, setWert, import_, setze, liste } from './kern/store.js';
 import { konto, beiKonto, anmelden, registrieren, passwortVergessen } from './kern/konto.js';
@@ -12,7 +13,7 @@ import { useSpieler, spiele, still } from './kern/spieler.js';
 import { dauer } from './kern/zeit.js';
 import { useBericht, probleme, neue, alsGesehen, pruefen, pruefWache, naechste, ZEITEN } from './kern/pruefung.js';
 
-const BEREICHE = [['heute', 'Heute', 'house'], ['schule', 'Schule', 'graduation-cap'], ['musik', 'Musik', 'music'], ['sport', 'Sport', 'dumbbell'], ['social', 'Social', 'clapperboard']];
+export const BEREICHE = [['heute', 'Heute', 'house'], ['schule', 'Schule', 'graduation-cap'], ['musik', 'Musik', 'music'], ['sport', 'Sport', 'dumbbell'], ['social', 'Social', 'clapperboard']];
 const laden = { heute: () => import('./bereiche/heute.js'), schule: () => import('./bereiche/schule.js'), musik: () => import('./bereiche/musik.js'), sport: () => import('./bereiche/sport.js'), social: () => import('./bereiche/social.js'), einstellungen: () => import('./einstellungen.js') };
 
 /* ---------- Weg: #/schule/karten ---------- */
@@ -70,8 +71,9 @@ const Reiter = ({ b, l, u, name }) => {
   const r = useRef(); useLayoutEffect(() => { const e = r.current.querySelector('[aria-current]'); if (e) r.current.scrollLeft = e.offsetLeft - (r.current.clientWidth - e.offsetWidth) / 2; }, [b, u]);
   return html`<nav class="reiter" ref=${r} aria-label=${name}>${l.map(([k, t]) => html`<button type="button" key=${k} aria-current=${u === k ? 'page' : null} onClick=${() => gehe(b, k)}>${t}</button>`)}</nav>`;
 };
+const bName = (b, t) => wert('bereiche', { name: {} }).name?.[b] || t;
 /* Kopf eines Bereichs mit Reitern */
-export const Kopf = ({ b, titel, reiter, u, bild, children }) => html`<header class="kopf"><div class="innen"><div class="oben"><h1>${titel}</h1><${Werkzeuge} b=${b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<${Reiter} b=${b} l=${reiter} u=${u} name=${titel} />`}</div></header>`;
+export const Kopf = ({ b, titel, reiter, u, bild, children }) => { if (reiter) REITER[b] = reiter; const weg_ = wert('reiterAus', {})[b] || [], l = reiter?.filter(([k]) => !k || k === u || !weg_.includes(k)); return html`<header class="kopf"><div class="innen"><div class="oben"><h1>${BEREICHE.some((x) => x[0] === b && x[1] === titel) ? bName(b, titel) : titel}</h1><${Werkzeuge} b=${b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<${Reiter} b=${b} l=${l} u=${u} name=${titel} />`}</div></header>`; };
 
 const Sicherung = ({ children }) => { const [f, zurueck] = useErrorBoundary((e) => console.error(e)); return f ? html`<div class="innen" style="padding-top:80px"><div class="karte"><h2>Hier ist etwas schiefgegangen</h2><p class="leise">Deine Daten sind davon nicht betroffen. ${String(f.message || f)}</p><div class="reihe"><${Knopf} art="haupt-k" onClick=${zurueck}>Noch einmal versuchen<//><${Knopf} onClick=${() => location.reload()}>Seite neu laden<//></div></div></div>` : children; };
 /* Laufende Uhr und Radio bleiben in jedem Bereich sichtbar */
@@ -88,9 +90,9 @@ function App() {
   useEffect(() => { th === 'auto' ? delete document.documentElement.dataset.theme : (document.documentElement.dataset.theme = th); }, [th]);
   const M = module[w.b]; useEffect(() => { if (!M) laden[w.b]().then((m) => { module[w.b] = m.default; mal(); }).catch(() => { module[w.b] = () => { throw new Error('Dieser Teil konnte nicht geladen werden. Prüfe dein Internet.'); }; mal(); }); }, [w.b]);
   if (!konto() && !ohne) return html`<${Start} ohne=${() => { try { localStorage.setItem('tagwerk.ohne', '1'); } catch {} so(true); setTimeout(einrichten, 400); }} /><${Ebenen} />`;
-  return html`<div class=${w.b === 'einstellungen' ? 'neutral' : w.b}><nav class="leiste" aria-label="Bereiche"><div class="marke" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 44 44"><rect width="44" height="44" rx="13" fill="var(--tinte)" /><path d="M11 29a11 11 0 0 1 22 0" fill="none" stroke="var(--grund)" stroke-width="3.6" stroke-linecap="round" /><circle cx="29.500" cy="20" r="4.600" fill="#f0c95c" /></svg></div>${BEREICHE.map(([k, t, i]) => html`<button type="button" key=${k} class=${k} aria-current=${w.b === k ? 'page' : null} onClick=${() => gehe(k)}><${Icon} n=${i} />${t}</button>`)}</nav>
+  return html`<div class=${w.b === 'einstellungen' ? 'neutral' : w.b}><nav class="leiste" aria-label="Bereiche"><div class="marke" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 44 44"><rect width="44" height="44" rx="13" fill="var(--tinte)" /><path d="M11 29a11 11 0 0 1 22 0" fill="none" stroke="var(--grund)" stroke-width="3.6" stroke-linecap="round" /><circle cx="29.500" cy="20" r="4.600" fill="#f0c95c" /></svg></div>${BEREICHE.filter(([k]) => !wert('bereiche', { aus: [] }).aus.includes(k) || w.b === k).map(([k, t, i]) => html`<button type="button" key=${k} class=${k} aria-current=${w.b === k ? 'page' : null} onClick=${() => gehe(k)}><${Icon} n=${i} />${bName(k, t)}</button>`)}</nav>
     <main class="haupt"><${Sicherung} key=${w.b}>${M ? html`<${M} u=${w.u} r=${w.r} />` : html`<div class="kopf" style="min-height:220px"></div>`}<//></main><${Laeuft} w=${w} /><${Ebenen} /></div>`;
 }
 einrichtung();
-starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); pruefWache(); if (konto() || localStorage.getItem('tagwerk.ohne')) setTimeout(einrichten, 700); });
+starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); pruefWache(); setTimeout(() => konto() && import('./bereiche/vorschlag.js').then((m) => m.nachsenden()).catch(() => {}), 20000); if (konto() || localStorage.getItem('tagwerk.ohne')) setTimeout(einrichten, 700); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

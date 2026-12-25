@@ -16,10 +16,10 @@ export function kontext(b, kal) {
   const pr = liste('pruefungen').filter((p) => p.tag >= heute()).sort((a, c) => (a.tag < c.tag ? -1 : 1)).slice(0, 10);
   if (pr.length && ['heute', 'schule'].includes(b)) z.push('Prüfungen: ' + pr.map((p) => `${p.tag} ${p.art || ''} ${fach(p.fach)?.name || ''} ${p.t || ''}${p.stoff?.length ? ' Stoff: ' + p.stoff.map((s) => s.t + (s.ok ? ' (kann ich)' : '')).join(', ') : ''}`).join('; '));
   if (b === 'schule') z.push('Fächer: ' + liste('faecher').map((f) => f.name).join(', '), 'Kartenstapel: ' + liste('stapel').map((s) => s.t).join(', '));
-  if (b === 'musik') { const st = liste('stuecke').filter((s) => s.status !== 'fertig'); if (st.length) z.push('Klavierstücke: ' + st.map((s) => `${s.t}${s.wer ? ' von ' + s.wer : ''}, ${s.tempo || '?'} von ${s.zielTempo || '?'} bpm${s.stellen?.length ? ', offene Stellen: ' + s.stellen.filter((x) => !x.ok).map((x) => x.t).join(', ') : ''}${s.ziel ? ', Ziel bis ' + s.ziel : ''}`).join('; ')); z.push(`Geübt diese Woche: ${dieseWoche(summeProTag('uebung'))} Minuten.`); }
+  if (b === 'musik') { const st = liste('stuecke').filter((s) => s.status !== 'fertig'); z.push(`Instrument: ${wert('instrument', 'Klavier')}, ${wert('niveau', 'mittleres Niveau')}.`); if (st.length) z.push('Stücke: ' + st.map((s) => `${s.t}${s.wer ? ' von ' + s.wer : ''}, ${s.tempo || '?'} von ${s.zielTempo || '?'} bpm${s.stellen?.length ? ', offene Stellen: ' + s.stellen.filter((x) => !x.ok).map((x) => x.t).join(', ') : ''}${s.ziel ? ', Ziel bis ' + s.ziel : ''}`).join('; ')); z.push(`Geübt diese Woche: ${dieseWoche(summeProTag('uebung'))} Minuten.`); }
   if (b === 'sport') {
     if (wert('kiGesundheit', false)) { const tr = liste('training').sort((a, c) => (a.tag < c.tag ? 1 : -1)).slice(0, 14); z.push('Letzte Trainings: ' + tr.map((t) => `${t.tag} ${t.art} ${t.min} Min.${t.rpe ? ` Anstrengung ${t.rpe}/10` : ''}${t.km ? ` ${t.km} km` : ''}`).join('; ')); const g = liste('tag').sort((a, c) => (a.id < c.id ? 1 : -1)).slice(0, 7); if (g.length) z.push('Letzte Tage: ' + g.map((d) => `${d.id}: ${[d.schlaf && `Schlaf ${d.schlaf} h`, d.ruhepuls && `Ruhepuls ${d.ruhepuls}`, d.hrv && `HRV ${d.hrv}`, d.energie && `Energie ${d.energie}/5`, d.muskel && `Muskelkater ${d.muskel}/5`].filter(Boolean).join(', ')}`).join('; ')); } else z.push('Gesundheits- und Trainingsdaten sind für die KI nicht freigegeben.');
-    if (kal?.spiel.d) z.push('Nächste Spiele: ' + kal.spiel.d.spiele.filter((s) => s.tag >= heute()).slice(0, 4).map((s) => `${s.tag} ${s.zeit} ${s.heim} gegen ${s.gast} (${s.art})`).join('; '));
+    z.push('Hauptsportart: ' + wert('sportart', 'Fußball')); if (kal?.spiel.d) z.push('Nächste Spiele: ' + kal.spiel.d.spiele.filter((s) => s.tag >= heute()).slice(0, 4).map((s) => `${s.tag} ${s.zeit} ${s.heim} gegen ${s.gast} (${s.art})`).join('; '));
   }
   if (b === 'social') { const v = liste('videos').filter((x) => x.status !== 'online').slice(0, 20); z.push('Geplante Videos: ' + (v.map((x) => `${x.t} [${x.status}]${x.tag ? ' am ' + x.tag : ''}`).join('; ') || 'keine'), 'Kanalthema: ' + (wert('socialThema', '') || 'nicht angegeben')); }
   return z.join('\n');
@@ -97,7 +97,7 @@ const START = {
   heute: ['Was ist heute wichtig?', 'Plane mir den Nachmittag', 'Was steht diese Woche an?', 'Woran muss ich für morgen denken?'],
   schule: ['Erstelle einen Lernplan für die nächste Prüfung', 'Erklär mir das De-Broglie-Prinzip', 'Mach mir 10 Karteikarten zum Ruhepotenzial', 'Was sollte ich heute lernen?'],
   musik: ['Mach mir einen Übeplan für 30 Minuten', 'Erklär mir die Quintfallsequenz', 'Wie werde ich bei schweren Stellen schneller?', 'Schlag mir ein Stück auf mittlerem Niveau vor'],
-  sport: ['Plane meine Trainingswoche mit Spieltag', 'Aufwärmprogramm für Fußball, 12 Minuten', 'Wie beuge ich Verletzungen am Sprunggelenk vor?', 'Was tun am Tag nach dem Spiel?'],
+  sport: ['Plane meine Trainingswoche mit Spieltag', 'Aufwärmprogramm für meine Sportart, 12 Minuten', 'Wie beuge ich Verletzungen am Sprunggelenk vor?', 'Was tun am Tag nach dem Spiel?'],
   social: ['5 Videoideen für diese Woche', 'Schreib einen starken Einstieg für mein nächstes Video', 'Welche Hashtags passen?', 'Mach aus einer Idee ein Skript für 30 Sekunden'],
 };
 export function Assistent({ b: b0 = 'heute', text = '', modus: m0 = 'chat' }) {

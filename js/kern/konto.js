@@ -73,3 +73,13 @@ export async function schreiben(id, json, stand) {
   const j = await fs(':commit', { writes: [{ update: { name: `${DOCS}/users/${sitzung.uid}/items/${id}`, fields: { json: { stringValue: json }, deleted: { booleanValue: false } } }, updateTransforms: [{ fieldPath: 'srv', setToServerValue: 'REQUEST_TIME' }], currentDocument: stand ? { updateTime: stand } : { exists: false } }] });
   return j.writeResults?.[0]?.updateTime || j.commitTime;
 }
+
+/* ---------- Vorschläge an die Entwickler. Die Kennung enthält Konto, Tag und Nummer, damit die Regeln höchstens 5 am Tag zulassen ---------- */
+export async function vorschlagSenden(v) {
+  const uid = sitzung?.uid; if (!uid) throw fehler('login', 401); const tag = Math.floor(Date.now() / 864e5), F = Object.fromEntries(['text', 'art', 'bereich', 'antwort', 'geraet'].map((k) => [k, { stringValue: String(v[k] || '') }]));
+  let n = 1; try { const z = JSON.parse(localStorage.getItem('tagwerk.vorschlag')); if (z?.tag === tag && z.uid === uid) n = z.n + 1; } catch {}
+  for (let i = n; i <= 5; i++) { const id = `${uid}_${tag}_${i}`; try { await fs(':commit', { writes: [{ update: { name: `${DOCS}/vorschlaege/${id}`, fields: F }, updateTransforms: [{ fieldPath: 'srv', setToServerValue: 'REQUEST_TIME' }], currentDocument: { exists: false } }] }); try { localStorage.setItem('tagwerk.vorschlag', JSON.stringify({ uid, tag, n: i })); } catch {} return id; } catch (e) { if (![403, 409].includes(e.status)) throw e; } }
+  throw { code: n > 1 ? 'voll' : 'zu', msg: 'Der Posteingang nimmt gerade nichts an.' };
+}
+export const vorschlagHolen = async () => (await fs(':runQuery', { structuredQuery: { from: [{ collectionId: 'vorschlaege' }], orderBy: [{ field: { fieldPath: 'srv' }, direction: 'DESCENDING' }], limit: 100 } })).filter((x) => x.document).map(({ document: d }) => ({ id: d.name.split('/').pop(), zeit: d.fields.srv?.timestampValue, ...Object.fromEntries(Object.entries(d.fields).filter(([, w]) => w.stringValue !== undefined).map(([k, w]) => [k, w.stringValue])) }));
+export const vorschlagWeg = (id) => fs(':commit', { writes: [{ delete: `${DOCS}/vorschlaege/${id}` }] });

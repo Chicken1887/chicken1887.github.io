@@ -3,7 +3,7 @@
 import { useState, useEffect } from '../lib/preact.js';
 import { wert, abgleich, geraetOk } from './store.js';
 import { heute, plus, datum, abstand } from './zeit.js';
-import { konto } from './konto.js';
+import { konto, vorschlagHolen } from './konto.js';
 import { workerStand, workerRuf } from './ki.js';
 import { wetter, abfahrten, bfv, kalenderAbo, nachrichten } from './quellen.js';
 
@@ -40,10 +40,12 @@ export async function pruefen() {
   const ort = wert('ort', null), F = wert('bus', {}).fenster || [], T = wert('bfv', ''), un = wert('untis', ''), K = wert('kalender', []).filter((k) => k.an !== false);
   if (ort) arbeit.push(dienst('wetter', 'Wetter', async () => { await wetter(ort); return `Daten für ${ort.name}`; }, ['heute', 'wetter']));
   if (F.some((f) => f.stop)) arbeit.push(dienst('bus', 'Busabfahrten', async () => { await abfahrten(F.find((f) => f.stop).stop); }, ['heute', 'bus']));
-  if (T) arbeit.push(dienst('bfv', 'Fußball beim BFV', async () => { const r = await bfv(T), l = r.spiele.at(-1); return l && l.tag < plus(heute(), -30) ? ['warn', 'Der Spielplan ist zu Ende. Trag die Adresse der neuen Saison ein.'] : `${r.spiele.length} Spiele`; }, ['sport', 'fussball'], 'Zur neuen Saison ändert sich die Adresse der Mannschaft.'));
+  if (T && wert('sportart', 'Fußball') === 'Fußball') arbeit.push(dienst('bfv', 'Fußball beim BFV', async () => { const r = await bfv(T), l = r.spiele.at(-1); return l && l.tag < plus(heute(), -30) ? ['warn', 'Der Spielplan ist zu Ende. Trag die Adresse der neuen Saison ein.'] : `${r.spiele.length} Spiele`; }, ['sport', 'fussball'], 'Zur neuen Saison ändert sich die Adresse der Mannschaft.'));
   if (un && un !== 'app' && st.version >= 2 && an) arbeit.push(dienst('ical', 'WebUntis-Kalender', async () => { await kalenderAbo(un); }, VERB, 'Prüfe die Adresse.'));
   if (st.version >= 2 && an) K.forEach((k) => arbeit.push(dienst('k' + k.id, `Kalender ${k.name}`, async () => { await kalenderAbo(k.url); }, VERB, 'Prüfe, ob der Link noch gilt.')));
   arbeit.push(dienst('news', 'Nachrichten', async () => { await nachrichten(); }, ['heute', 'news']));
+  /* Nur bei Entwicklern: neue Vorschläge seit dem letzten Blick in den Posteingang */
+  let seit = ''; try { seit = localStorage.getItem('tagwerk.entwickler') || ''; } catch {} if (seit && an) arbeit.push(vorschlagHolen().then((l) => { const n = l.filter((x) => seit === '1' || x.zeit > seit).length; if (n) neu('vorschlaege', 'Posteingang', 'warn', n === 1 ? 'Ein neuer Vorschlag von Nutzern' : `${n} neue Vorschläge von Nutzern`, ['einstellungen', 'vorschlaege']); }).catch(() => {}));
   let push = false; try { push = localStorage.getItem('tagwerk.push') === '1'; } catch {} if (push) globalThis.Notification?.permission === 'granted' ? neu('push', 'Mitteilungen', 'gut', 'sind an', VERB) : neu('push', 'Mitteilungen', 'fehler', 'Mitteilungen sind auf diesem Gerät nicht mehr erlaubt.', VERB);
   await Promise.allSettled(arbeit); const R = { fehler: 0, warn: 1, gut: 2, aus: 3 };
   Object.assign(bericht, { zeit: Date.now(), punkte: P.sort((a, b) => R[a.art] - R[b.art]), laeuft: false }); merke('tagwerk.pruefung', { zeit: bericht.zeit, punkte: bericht.punkte }); melden();

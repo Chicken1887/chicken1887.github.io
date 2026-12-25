@@ -14,7 +14,7 @@ https://chicken1887.github.io
 | `js/assistent.js`, `js/suche.js`, `js/einstellungen.js` | KI-Assistent, Suche, Einstellungen |
 | `cloudflare/worker.js` | Kopie des Codes, der bei Cloudflare im Worker `edu-ki` läuft |
 | `cloudflare/wrangler.jsonc` | nur für den Fall, dass Cloudflare den Worker automatisch aus GitHub holen soll |
-| `firestore.rules` | Kopie der Regeln, die in Firebase eingetragen sind |
+| `firestore.rules` | Regeln für Firebase, ENTWICKLER_ID wird beim Eintragen durch die eigene Konto-ID ersetzt |
 | `js/lib/` | mitgelieferte Bibliotheken (Preact, abcjs, Leaflet, jsPDF, PDF.js, Garmin FIT SDK) |
 
 ## Regeln

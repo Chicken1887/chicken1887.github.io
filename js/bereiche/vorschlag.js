@@ -1,0 +1,35 @@
+/* Vorschläge an die Entwickler. Liegen in Firebase und sind nur für die Konten lesbar, die in den Regeln stehen */
+import { html, Knopf, Karte, Leer, Feld, Wahl, Schalter, Sicher, dialog, toast, kopieren, pl, useState, useEffect } from '../kern/ui.js';
+import { liste, setze, loesche } from '../kern/store.js';
+import { konto, vorschlagSenden, vorschlagHolen, vorschlagWeg } from '../kern/konto.js';
+import { Anmeldung } from '../app.js';
+
+const ARTEN = ['Idee', 'Verbesserung', 'Fehler', 'Lob oder Kritik'], ORTE = ['Allgemein', 'Heute', 'Schule', 'Musik', 'Sport', 'Social', 'Einstellungen'];
+const geraet = () => { const u = navigator.userAgent; return `${/iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (/Mac/.test(u) && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : 'anderes Gerät'}, ${innerWidth} × ${innerHeight}`; };
+/* Verschickt, was noch wartet. Wird auch beim Start versucht */
+export async function nachsenden() {
+  let n = 0; for (const v of liste('vorschlag').filter((x) => !x.doc)) { const doc = await vorschlagSenden(v); setze('vorschlag', { ...v, doc }); n++; } return n;
+}
+export const vorschlagDialog = (bereich = 'Allgemein') => dialog('Vorschlag machen', VorschlagDialog, { p: { bereich } });
+function VorschlagDialog({ zu, bereich }) {
+  const [f, s] = useState({ text: '', art: 'Idee', bereich, antwort: false }), [l, sl] = useState(false), set = (o) => s({ ...f, ...o });
+  if (!konto()) return html`<p>Melde dich an, um einen Vorschlag zu schicken. So bleibt der Posteingang frei von Spam.</p><${Knopf} art="haupt-k" onClick=${() => { zu(); dialog('Anmelden', Anmeldung); }}>Anmelden<//>`;
+  const los = async () => {
+    sl(true); setze('vorschlag', { text: f.text.trim().slice(0, 2000), art: f.art, bereich: f.bereich, antwort: f.antwort ? konto().email : '', geraet: geraet(), tag: new Date().toISOString() });
+    try { await nachsenden(); toast('Danke, dein Vorschlag ist angekommen'); } catch (e) { toast(e.code === 'voll' ? 'Heute sind schon 5 Vorschläge von dir da. Dieser wird später verschickt.' : 'Gespeichert. Er wird verschickt, sobald der Posteingang erreichbar ist.', { ms: 6000 }); } zu();
+  };
+  return html`<div class="formular"><${Feld} name="Worum geht es?"><${Wahl} value=${f.art} onChange=${(e) => set({ art: e.target.value })} optionen=${ARTEN} /><//><${Feld} name="Bereich"><${Wahl} value=${f.bereich} onChange=${(e) => set({ bereich: e.target.value })} optionen=${ORTE} /><//></div><${Feld} name="Dein Vorschlag"><textarea style="min-height:150px" maxlength="2000" placeholder=${f.art === 'Fehler' ? 'Was hast du getan, was ist passiert, was hättest du erwartet?' : 'Was fehlt dir oder was sollte anders sein?'} value=${f.text} onInput=${(e) => set({ text: e.target.value })}></textarea><//><${Schalter} an=${f.antwort} tun=${(antwort) => set({ antwort })}>Meine E-Mail-Adresse für Rückfragen mitschicken<//><p class="leise klein">Die Entwickler sehen deinen Text, den Bereich, dein Gerät und eine Kontonummer, sonst nichts aus deinem Konto.</p><div class="finfuss"><${Knopf} art="haupt-k" i="send" disabled=${l || f.text.trim().length < 5} onClick=${los}>${l ? 'Sendet …' : 'Abschicken'}<//></div>`;
+}
+const wann = (t) => new Date(t).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+function Einrichten() {
+  const id = konto()?.uid;
+  return html`<details class="karte"><summary class="fett">Posteingang einrichten (nur für Betreiber der Seite)</summary><p class="leise">Einmal nötig, damit Vorschläge ankommen und nur du sie lesen kannst.</p><ol class="schritte"><li>Tippe auf <b>Regeln kopieren</b>. Deine Konto-ID ist schon eingesetzt.</li><li>Öffne <a href="https://console.firebase.google.com/project/edu-app-45a30/firestore/databases/-default-/rules" target="_blank" rel="noopener">die Regeln deiner Datenbank</a> in Firebase.</li><li>Lösche dort den ganzen Text, füge den neuen ein und tippe auf <b>Veröffentlichen</b>.</li><li>Komm hierher zurück und lade die Seite neu.</li></ol><${Knopf} i="copy" disabled=${!id} onClick=${async () => { try { kopieren((await (await fetch('firestore.rules', { cache: 'no-cache' })).text()).replaceAll('ENTWICKLER_ID', id), 'Regeln kopiert'); } catch { toast('Die Regeln ließen sich nicht laden.', { art: 'warn' }); } }}>Regeln kopieren<//><p class="leise klein">Soll noch jemand mitlesen, trag seine Konto-ID in den Regeln an beiden Stellen dazu: ['deine-ID', 'andere-ID'].</p></details>`;
+}
+export function Vorschlaege() {
+  const [e, se] = useState(null), [f, sf] = useState(''), M = liste('vorschlag').sort((a, b) => (a.tag < b.tag ? 1 : -1)), l = (e || []).filter((x) => !f || x.art === f);
+  const hol = async () => { if (!konto()) return; try { const r = await vorschlagHolen(); se(r); try { localStorage.setItem('tagwerk.entwickler', r[0]?.zeit || '1'); } catch {} } catch { se(null); } }; useEffect(() => { hol(); }, [konto()?.uid]);
+  return html`<div class="raster"><${Karte} titel="Vorschlag machen" i="lightbulb" class="farbig"><p>Dir fehlt etwas, etwas ist umständlich oder kaputt? Schreib es den Entwicklern.</p><div class="reihe"><${Knopf} art="haupt-k" i="plus" onClick=${() => vorschlagDialog()}>Neuer Vorschlag<//></div><//>
+    <${Karte} titel="Deine Vorschläge" i="send">${M.length ? html`<div class="liste">${M.map((x) => html`<div class="zeile" key=${x.id}><div><b class="pre">${x.text}</b><small>${[x.art, x.bereich, wann(x.tag), x.doc ? 'verschickt' : 'wartet'].join(', ')}</small></div><${Sicher} art="klein still" frage="Zurückziehen?" aria-label="Vorschlag zurückziehen" tun=${async () => { try { if (x.doc) await vorschlagWeg(x.doc); loesche('vorschlag', x.id); } catch { toast('Das ging gerade nicht.', { art: 'warn' }); } }} /></div>`)}</div>` : html`<p class="leise">Noch keiner.</p>`}<//>
+    ${e && html`<${Karte} titel=${`Posteingang (${e.length})`} i="lightbulb" class="voll" rechts=${html`<${Knopf} art="klein nur still" i="refresh-cw" aria-label="Aktualisieren" onClick=${hol} />`}><div class="reihe">${ARTEN.map((a) => html`<button type="button" class="chip" aria-pressed=${f === a} onClick=${() => sf(f === a ? '' : a)}>${a}</button>`)}</div><div class="liste">${l.map((x) => html`<div class="zeile" key=${x.id}><div><b class="pre">${x.text}</b><small>${[x.art, x.bereich, wann(x.zeit), x.geraet, x.antwort].filter(Boolean).join(', ')}</small></div><${Sicher} art="klein still" i="check" frage="Erledigt?" aria-label="Erledigt und entfernen" tun=${async () => { try { await vorschlagWeg(x.id); se(e.filter((y) => y !== x)); } catch { toast('Das ging gerade nicht.', { art: 'warn' }); } }} /></div>`)}</div>${!l.length && html`<${Leer}>Keine Vorschläge.<//>`}${l.length > 0 && html`<div class="reihe"><${Knopf} i="copy" onClick=${() => kopieren(l.map((x) => `- [${x.art}, ${x.bereich}] ${x.text}`).join('\n'), `${pl(l.length, 'Vorschlag', 'Vorschläge')} kopiert`)}>Alle kopieren<//></div>`}<//>`}
+    ${!e && html`<div class="voll"><${Einrichten} /></div>`}</div>`;
+}
