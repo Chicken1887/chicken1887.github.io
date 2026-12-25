@@ -1,5 +1,5 @@
 /* Einstieg: Rahmen, Navigation, Anmeldung */
-import { html, render, Icon, Knopf, Feld, Segment, Ebenen, dialog, toast, cx, useState, useEffect } from './kern/ui.js';
+import { html, render, Icon, Knopf, Feld, Segment, Ebenen, dialog, toast, cx, useState, useEffect, useRef, useLayoutEffect } from './kern/ui.js';
 import { useErrorBoundary } from './lib/preact.js';
 import { starten, useStore, wert, setWert, import_, setze, liste } from './kern/store.js';
 import { konto, beiKonto, anmelden, registrieren, passwortVergessen } from './kern/konto.js';
@@ -52,8 +52,12 @@ const Start = ({ ohne }) => html`<main class="start heute"><div><div class="stap
 export const Werkzeuge = ({ b }) => html`<div class="werkzeug"><button type="button" aria-label="Neu eintragen" onClick=${() => dialog('Neu', Neu, { p: { b } })}><${Icon} n="plus" g=${24} /></button><button type="button" aria-label="Suchen" onClick=${() => dialog('Suche', Suche)}><${Icon} n="search" /></button><button type="button" aria-label="Einstellungen" onClick=${() => gehe('einstellungen')}><${Icon} n="settings" /></button><button type="button" class="ki" onClick=${() => assistent(b)}><${Icon} n="sparkles" g=${19} />KI</button></div>`;
 export const assistent = (b = 'heute', p = {}) => dialog('KI-Assistent', Assistent, { class: 'breitf ' + b, p: { b, ...p } });
 globalThis.tagwerk.assistent = assistent;
+const Reiter = ({ b, l, u, name }) => {
+  const r = useRef(); useLayoutEffect(() => { const e = r.current.querySelector('[aria-current]'); if (e) r.current.scrollLeft = e.offsetLeft - (r.current.clientWidth - e.offsetWidth) / 2; }, [b, u]);
+  return html`<nav class="reiter" ref=${r} aria-label=${name}>${l.map(([k, t]) => html`<button type="button" key=${k} aria-current=${u === k ? 'page' : null} onClick=${() => gehe(b, k)}>${t}</button>`)}</nav>`;
+};
 /* Kopf eines Bereichs mit Reitern */
-export const Kopf = ({ b, titel, reiter, u, bild, children }) => html`<header class="kopf"><div class="innen"><div class="oben"><h1>${titel}</h1><${Werkzeuge} b=${b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<nav class="reiter" aria-label=${titel}>${reiter.map(([k, t]) => html`<button type="button" key=${k} aria-current=${u === k ? 'page' : null} ref=${u === k ? (e) => e && !e.dataset.da && ((e.dataset.da = 1), e.parentElement.scrollTo({ left: e.offsetLeft - 40 })) : null} onClick=${() => gehe(b, k)}>${t}</button>`)}</nav>`}</div></header>`;
+export const Kopf = ({ b, titel, reiter, u, bild, children }) => html`<header class="kopf"><div class="innen"><div class="oben"><h1>${titel}</h1><${Werkzeuge} b=${b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<${Reiter} b=${b} l=${reiter} u=${u} name=${titel} />`}</div></header>`;
 
 const Sicherung = ({ children }) => { const [f, zurueck] = useErrorBoundary((e) => console.error(e)); return f ? html`<div class="innen" style="padding-top:80px"><div class="karte"><h2>Hier ist etwas schiefgegangen</h2><p class="leise">Deine Daten sind davon nicht betroffen. ${String(f.message || f)}</p><div class="reihe"><${Knopf} art="haupt-k" onClick=${zurueck}>Noch einmal versuchen<//><${Knopf} onClick=${() => location.reload()}>Seite neu laden<//></div></div></div>` : children; };
 /* Laufende Uhr und Radio bleiben in jedem Bereich sichtbar */

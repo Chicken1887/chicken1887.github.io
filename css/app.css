@@ -138,7 +138,7 @@ dialog.fenster:focus{outline:0}dialog.fenster::backdrop{background:#0b1116a6}
 .start{min-height:100dvh;display:grid;align-items:center;background:var(--b);padding:calc(24px + var(--oben)) 20px 32px}
 .start>div{width:100%;max-width:1000px;margin:auto;display:grid;gap:28px}.start h1{font-size:clamp(44px,11vw,84px);font-weight:800;letter-spacing:-.045em}
 @media(min-width:820px){.start>div{grid-template-columns:1.1fr 1fr;align-items:center;gap:56px}}
-.start .felder5{display:grid;grid-template-columns:repeat(5,1fr);height:clamp(110px,22vw,210px);border-radius:28px;overflow:hidden}.start .felder5 i{background:var(--b);display:grid;place-items:center;color:var(--a)}
+.start .felder5{display:grid;grid-template-columns:repeat(5,1fr);height:clamp(110px,22vw,210px);border-radius:28px;overflow:hidden}.start .felder5 .heute{--b:light-dark(#a9cfe6,#2a5068)}.start .felder5 i{background:var(--b);display:grid;place-items:center;color:var(--a)}
 
 /* Assistent */
 .gespraech{display:grid;gap:14px;align-content:start}.gespraech .ich{justify-self:end;background:var(--b);border-radius:20px 20px 6px 20px;padding:11px 16px;max-width:88%}
