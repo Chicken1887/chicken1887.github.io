@@ -5,7 +5,7 @@ import { useState, useEffect } from '../lib/preact.js';
 import { konto, beiKonto, aenderungen, schreiben } from './konto.js';
 
 /* Name: Anzahl der Dokumente, auf die eine Sammlung verteilt wird (Firestore erlaubt 1 MB pro Dokument) */
-const S = { ein: 1, aufgaben: 1, termine: 1, stunden: 1, faecher: 1, pruefungen: 1, karten: 12, stapel: 1, notizen: 8, noten: 1, lernzeit: 2, stuecke: 1, uebung: 2, lieder: 4, blaetter: 1, spiel: 1, wettkampf: 1, vorschlag: 1, training: 2, tag: 2, plan: 1, videos: 2, statistik: 1, kanaele: 1, gewohnheit: 1, chat: 2, dateien: 0 };
+const S = { ein: 1, aufgaben: 1, termine: 1, stunden: 1, faecher: 1, pruefungen: 1, karten: 12, stapel: 1, notizen: 8, noten: 1, lernzeit: 2, stuecke: 1, uebung: 2, lieder: 4, blaetter: 1, partien: 8, spiel: 1, wettkampf: 1, vorschlag: 1, training: 2, tag: 2, plan: 1, videos: 2, statistik: 1, kanaele: 1, gewohnheit: 1, chat: 2, dateien: 0 };
 const VOR = 'tw-';
 const db = new Map();                 // 'sammlung' -> Map(id -> Eintrag)
 for (const k in S) db.set(k, new Map());

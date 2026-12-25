@@ -1,0 +1,4 @@
+- stockfish.js, stockfish.wasm: Stockfish.js 19.0.2 lite, single-threaded, unverändert. GPL-3.0 (LIZENZ-stockfish.txt), Quelltext https://github.com/nmrugg/stockfish.js
+- chess.js: chess.js 1.4.0 von Jeff Hlywa, verkleinert. BSD-2-Clause, https://github.com/jhlywa/chess.js
+- eroeffnungen.json: erzeugt aus https://github.com/lichess-org/chess-openings (CC0)
+- figuren.js: Figuren von Colin M. L. Burnett (Cburnett), CC BY-SA 3.0, Fassung aus cm-chessboard von shaack

@@ -13,8 +13,8 @@ import { useSpieler, spiele, still } from './kern/spieler.js';
 import { dauer } from './kern/zeit.js';
 import { useBericht, probleme, neue, alsGesehen, pruefen, pruefWache, naechste, ZEITEN } from './kern/pruefung.js';
 
-export const BEREICHE = [['heute', 'Heute', 'house'], ['schule', 'Schule', 'graduation-cap'], ['musik', 'Musik', 'music'], ['sport', 'Sport', 'dumbbell'], ['social', 'Social', 'clapperboard']];
-const laden = { heute: () => import('./bereiche/heute.js'), schule: () => import('./bereiche/schule.js'), musik: () => import('./bereiche/musik.js'), sport: () => import('./bereiche/sport.js'), social: () => import('./bereiche/social.js'), einstellungen: () => import('./einstellungen.js') };
+export const BEREICHE = [['heute', 'Heute', 'house'], ['schule', 'Schule', 'graduation-cap'], ['musik', 'Musik', 'music'], ['sport', 'Sport', 'dumbbell'], ['social', 'Social', 'clapperboard'], ['schach', 'Schach', 'chess-knight']];
+const laden = { heute: () => import('./bereiche/heute.js'), schule: () => import('./bereiche/schule.js'), musik: () => import('./bereiche/musik.js'), sport: () => import('./bereiche/sport.js'), social: () => import('./bereiche/social.js'), schach: () => import('./bereiche/schach.js'), einstellungen: () => import('./einstellungen.js') };
 
 /* ---------- Weg: #/schule/karten ---------- */
 export const weg = () => { const [, b, u, ...r] = location.hash.split('/'); return { b: laden[b] ? b : 'heute', u: u || '', r: r.map(decodeURIComponent) }; };
@@ -47,7 +47,7 @@ export function Anmeldung({ zu, ohne }) {
     ${f && html`<p class="rot fett" role="alert">${f}</p>`}${ok && html`<p class="gut" role="status">${ok}</p>`}
     <div class="reihe"><button class="knopf haupt-k" disabled=${l}>${l ? 'Einen Moment …' : neu ? 'Konto erstellen' : 'Anmelden'}</button>${!neu && html`<${Knopf} art="still" onClick=${verg}>Passwort vergessen?<//>`}</div>${ohne}</form>`;
 }
-const Start = ({ ohne }) => html`<main class="start heute"><div><div class="stapel" style="gap:22px"><h1>Tagwerk</h1><p class="mittel" style="font-weight:560;max-width:22em">Dein Tag an einem Ort: Bus, Stundenplan, Lernen, Klavier, Training und Videos.</p><div class="felder5">${BEREICHE.map(([k, , i]) => html`<i class=${k}><${Icon} n=${i} g=${34} /></i>`)}</div></div>
+const Start = ({ ohne }) => html`<main class="start heute"><div><div class="stapel" style="gap:22px"><h1>Tagwerk</h1><p class="mittel" style="font-weight:560;max-width:22em">Dein Tag an einem Ort: Bus, Stundenplan, Lernen, Klavier, Training, Videos und Schach.</p><div class="felder5">${BEREICHE.map(([k, , i]) => html`<i class=${k}><${Icon} n=${i} g=${34} /></i>`)}</div></div>
   <div class="karte" style="padding:24px"><h2 class="mittel">Willkommen</h2><${Anmeldung} ohne=${html`<hr style="border:0;border-top:1px solid var(--rand);width:100%" /><${Knopf} onClick=${ohne}>Ohne Konto nur auf diesem Gerät<//><p class="leise klein">Mit Konto sind deine Daten auf iPhone und iPad gleich. Sie liegen dann bei Google Firebase, andere Nutzer sehen sie nicht. Der Betreiber dieser Seite könnte sie technisch einsehen.</p>`} /></div></div></main>`;
 
 /* ---------- Glocke ---------- */
