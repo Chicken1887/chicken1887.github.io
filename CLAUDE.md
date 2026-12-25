@@ -31,6 +31,8 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/kern/ki.js` | KI mit Gratis-Anbietern, der nächste springt ein |
 | `js/kern/quellen.js` | Daten aus dem Internet mit Zwischenspeicher |
 | `js/kern/icons.js` | alle Symbole. Ein fehlender Name meldet einen Fehler in der Konsole |
+| `js/kern/notenpdf.js`, `notenleser.js`, `notenbild.js` | Noten-PDF in Stücke trennen und Noten erkennen (im Web Worker) |
+| `js/bereiche/kinoten.js` | Komponieren mit KI, Begleitstile |
 | `js/kern/anpassen.js` | Karten der Übersichten ausblenden und sortieren |
 | `js/assistent.js`, `js/suche.js`, `js/einstellungen.js` | KI-Assistent, Suche, Einstellungen |
 | `cloudflare/worker.js` | nur eine Kopie des Codes im Worker `edu-ki` |
@@ -58,6 +60,8 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 - Texte: Deutsch, du-Form, kurz. Fehlermeldungen sagen, was der Nutzer tun kann. Löschen immer mit `Sicher`.
 - Schätzungen als Schätzungen kennzeichnen, zum Beispiel bei Noten-Erkennung und Können messen.
 
+- **Musik:** Schwerpunkt ist Digitalisieren, Komponieren und Planen. Geübt wird am echten Klavier. Keine Übungen, bei denen man nach Noten auf der Bildschirm-Klaviatur spielt.
+
 ## Code
 
 - ES-Module, `html`-Vorlagen von Preact, deutsche Namen, dichter Stil wie im Bestand. Kommentare nur, wo der Grund nicht offensichtlich ist.
@@ -80,6 +84,6 @@ Was eine Anmeldung oder den Worker braucht (IMSLP, Mutopia, YouTube-Suche, Untis
 - YouTube gibt den Ton nicht heraus, nur Einbetten geht.
 - IMSLP lässt Dateien nicht direkt laden. Der Nutzer lädt sie dort herunter und legt sie ein.
 - Stockfish und Tonerkennung rechnen auf dem Gerät. Die Seite muss dabei offen bleiben.
-- `/chicken1887.github.io-KI/` ist die getrennte Seite für Freunde und gehört nicht zu diesem Repo.
+- `/chicken1887.github.io-KI/` ist die getrennte Seite für Freunde und gehört nicht zu diesem Repo. Änderungen gelten nur für diese Seite hier, außer der Nutzer sagt ausdrücklich, dass beide bearbeitet werden sollen.
 
 Ändert sich etwas Grundsätzliches, halte diese Datei aktuell und kurz.

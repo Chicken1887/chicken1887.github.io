@@ -51,3 +51,25 @@ export async function ausAbc(text) {
   v.lines.forEach((z) => { let nr = 0; z.staff?.forEach((s) => s.voices.forEach((vo) => { const id = nr++; if (!st.has(id)) st.set(id, { name: '', instr: 0, schl: s.clef?.type?.startsWith('bass') ? 'bass' : 'treble', noten: [] }); let akz = {}, tri = 0, geb = null; const N = st.get(id).noten; vo.forEach((e) => { if (e.el_type === 'bar') { akz = {}; return; } if (e.el_type !== 'note') return; if (e.startTriplet) tri = 1; const d = Math.round(e.duration * 16 * 2) / 2; if (e.rest) { if (e.rest.type !== 'invisible') N.push({ d }); } else { const neu = { d, ...(tri ? { tri: true } : {}), ...(e.pitches.some((p) => p.startTie) ? { bogen: true } : {}), n: e.pitches.map((p) => { const s = ((p.pitch % 7) + 7) % 7, o = 4 + Math.floor(p.pitch / 7), kk = s + '.' + o; if (p.accidental) akz[kk] = { sharp: 1, flat: -1, natural: 0 }[p.accidental] ?? 0; return { s, o, a: akz[kk] ?? (geb?.has(kk) ? geb.get(kk) : V[s] ?? 0) }; }) }, vor = N.at(-1); if (vor?.bogen && !vor.tri && !neu.tri && vor.n.map(midi).join() === neu.n.map(midi).join()) { vor.d += neu.d; neu.bogen ? 0 : delete vor.bogen; } else N.push(neu); } geb = N.at(-1)?.bogen ? new Map(N.at(-1).n.map((t) => [t.s + '.' + t.o, t.a])) : null; if (e.endTriplet) tri = 0; }); })); });
   return { t: TI.title || 'Ohne Titel', wer: TI.composer || '', ton, takt, tempo, akk: {}, stimmen: [...st.values()].filter((s) => s.noten.length).slice(0, 4) };
 }
+
+/* ---------- Takte: ein Stück in Takte zerlegen, einzelne ersetzen und wieder zusammenfügen ---------- */
+const gleich = (a, b) => a.n && b.n && a.n.map(midi).sort().join() === b.n.map(midi).sort().join();
+/* Noten über den Taktstrich werden geteilt und mit _t markiert, damit fuege() sie wieder verbindet */
+export function takteVon(noten, T) {
+  const B = [[]]; let p = 0;
+  for (const e of noten) { let r = klingt(e), erst = true; if (e.tri) { B.at(-1).push(e); p += r; if (p >= T - 1e-6) { B.push([]); p = 0; } continue; } while (r > 1e-6) { const d = Math.min(r, T - p), mehr = r - d > 1e-6; B.at(-1).push({ ...e, d, ...(mehr ? { _t: 1 } : {}), ...(erst ? {} : { _f: 1 }) }); erst = false; r -= d; p += d; if (p >= T - 1e-6) { B.push([]); p = 0; } } }
+  if (!B.at(-1).length) B.pop(); return B;
+}
+export function fuege(B) { const o = []; for (const e0 of B.flat()) { const { _f, _t, ...e } = e0, l = o.at(-1); if (_f && l?._t && (gleich(l, e) || (!l.n && !e.n))) { l.d += e.d; if (_t) l._t = 1; else delete l._t; } else o.push(_t ? { ...e, _t } : e); } return o.map(({ _t, ...e }) => e); }
+export const anzahlTakte = (l) => Math.max(1, ...l.stimmen.map((s) => Math.ceil(s.noten.reduce((x, e) => x + klingt(e), 0) / taktLaenge(l.takt) - 1e-6)));
+/* Nur die Takte a bis b (b ausgeschlossen), als eigenes kleines Lied */
+export const ausschnitt = (l, a, b) => { const T = taktLaenge(l.takt); return { ...l, akk: Object.fromEntries(Object.entries(l.akk || {}).filter(([k]) => +k >= a && +k < b).map(([k, v]) => [k - a, v])), stimmen: l.stimmen.map((s) => ({ ...s, noten: fuege(takteVon(s.noten, T).slice(a, b)) })) }; };
+
+/* ---------- Abspielen ---------- */
+/* v: gezeichnetes Notenbild von abcjs. tempo als Faktor, aus: stumme Stimmen, von: Anteil 0 bis 1, beiNote(null) am Ende */
+export async function notenSpielen(v, { ton, tempo = 1, aus = [], swing, von = 0, beiNote }) {
+  const A = await abcjs(), y = new A.synth.CreateSynth(), bpm = v.getBpm() * tempo; let tc, weg = false; A.synth.registerAudioContext(ton);
+  await y.init({ visualObj: v, audioContext: ton, millisecondsPerMeasure: v.millisecondsPerMeasure(bpm), options: { chordsOff: true, qpm: bpm, ...(aus.length ? { voicesOff: aus } : {}), ...(swing ? { swing: 64 } : {}) } }); await y.prime(); if (weg) return;
+  tc = new A.TimingCallbacks(v, { qpm: bpm, eventCallback: (e) => { if (!weg) beiNote?.(e || null); } }); y.start(); if (von > 0) y.seek(von); tc.start(von || undefined);
+  return () => { weg = true; try { y.stop(); tc.stop(); } catch {} };
+}

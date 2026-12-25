@@ -37,7 +37,7 @@ function systeme(b, w, h, { d, sp }) {
   return L.map((q) => {
     const n = Math.max(4, Math.round(sp * 3)), T = [], miss = (x, y, s) => { let c = 0; for (let k = 0; k < 5; k++) { const yy = Math.round(y + k * s); for (let i = x; i < Math.min(w, x + n); i += 2) if (b[yy * w + i] || b[(yy + 1) * w + i]) c++; } return c / (5 * (n / 2)); };
     const folge = (von, schritt) => { let y = q.y, leer = 0; for (let x = von; x >= 0 && x < w; x += schritt) { let bv = -1, by = y; for (let e = -Math.ceil(sp * 0.35); e <= sp * 0.35; e++) { const v = miss(x, y + e, q.s) - Math.abs(e) * 0.012; if (v > bv) { bv = v; by = y + e; } } if (bv < 0.45) { if (++leer > 3) break; } else { leer = 0; y = by; T.push([x + n / 2, y]); } } };
-    const m = Math.floor(w / 2 / n) * n; folge(m, n); folge(m - n, -n); T.sort((a, c) => a[0] - c[0]); if (T.length < 4) return null;
+    let m = Math.floor(w / 2 / n) * n; if (miss(m, q.y, q.s) < 0.6) { let bv = 0; for (let x = 0; x < w - n; x += n) for (const e of [-2, -1, 0, 1, 2]) { const v = miss(x, q.y + e, q.s) - Math.abs(x - w / 2) / w * 0.1; if (v > bv + 0.02) { bv = v; m = x; } } } folge(m, n); folge(m - n, -n); T.sort((a, c) => a[0] - c[0]); if (T.length < 4) return null;
     const G = T.map((t, i) => [t[0], T.slice(Math.max(0, i - 1), i + 2).map((u) => u[1]).sort((a, c) => a - c)[Math.min(1, T.length - 1)] ?? t[1]]);
     return { x0: G[0][0] - n / 2, x1: G.at(-1)[0] + n / 2, s: q.s, y: (x) => { if (x <= G[0][0]) return G[0][1]; for (let i = 1; i < G.length; i++) if (x <= G[i][0]) { const [a, c] = G[i - 1], [e, f] = G[i]; return c + ((f - c) * (x - a)) / (e - a); } return G.at(-1)[1]; } };
   }).filter(Boolean);
@@ -74,10 +74,11 @@ function lies(bild) {
     r.schl = !!cx && cx < li + 3 * sp; r.bass = r.schl && !(auf > sp * sp * 0.12 && ab_ > sp * sp * 0.2); const ab = r.schl ? cx + sp * 2.75 : li + sp * 0.3; r.ab = ab;
     /* Köpfe: an jeder möglichen Tonhöhe eine schräge Ellipse anlegen */
     const EL = [], RI = [], IN = []; for (let y = -0.62; y <= 0.62; y += 1.6 / sp) for (let x = -0.95; x <= 0.95; x += 1.6 / sp) { const c = Math.cos(-0.35), s = Math.sin(-0.35), u = x * c + y * s, v = -x * s + y * c, q = (u / 0.62) ** 2 + (v / 0.41) ** 2, q2 = (u / 0.42) ** 2 + (v / 0.17) ** 2; if (q <= 0.86) EL.push([x * sp, y * sp]); else if (q > 1.75 && q < 2.6) RI.push([x * sp, y * sp]); if (q2 <= 1) IN.push([x * sp, y * sp]); }
+    const INH = []; for (let y = -0.27; y <= 0.27; y += 1 / sp) for (let x = -0.36; x <= 0.36; x += 1.6 / sp) if (Math.abs(y) * sp > d * 0.5 + 1 && (x / 0.36) ** 2 + (y / 0.3) ** 2 <= 1) INH.push([x * sp - y * sp * 0.4, y * sp]);          // Hohlraum über und unter einer Hilfslinie
     const K = [], anteil = (B, l, x, y) => { let c = 0; for (const [u, v] of l) c += P(B, x + u, y + v); return c / l.length; };
     for (let x = Math.round(ab); x < Math.min(w, S.x1 + sp * 0.2); x += Math.max(1, Math.round(sp / 14))) for (let p = -7; p <= 15; p++) {
       const y0 = S.y(x) + (p * sp) / 2; if (y0 < oben - sp || y0 > unten + sp) continue;
-      for (const e of [-0.14, 0, 0.14]) { const y = y0 + e * sp, v = anteil(b, EL, x, y); if (v > 0.86) { const ra = anteil(o, RI, x, y); if (ra < 0.62) K.push({ x, y, p, v: v - ra * 0.35 - Math.abs(e) * 0.15, voll: true }); } else if (v > 0.3) { const inn = anteil(o, IN, x, y); if (inn < 0.3) { let c = 0; const N = 22; for (let k = 0; k < N; k++) { const a = (k / N) * 2 * Math.PI, u = Math.cos(a), t = Math.sin(a); let tr = 0; for (let q = 0.72; q <= 1.22; q += 0.1) { const X = u * 0.62 * q, Y = t * 0.42 * q, cs = Math.cos(-0.35), sn = Math.sin(-0.35); if (P(o, x + (X * cs - Y * sn) * sp, y + (X * sn + Y * cs) * sp)) { tr = 1; break; } } c += tr; } const ra = anteil(o, RI, x, y); if (c / N > 0.8 && ra < 0.5) K.push({ x, y, p, v: 0.55 + (c / N) * 0.3 - inn * 0.4 - ra * 0.35 - Math.abs(e) * 0.15, voll: false }); } } }
+      for (const e of [-0.14, 0, 0.14]) { const y = y0 + e * sp, v = anteil(b, EL, x, y); if (v > 0.86) { const ra = anteil(o, RI, x, y); if (ra < 0.62) K.push({ x, y, p, v: v - ra * 0.35 - Math.abs(e) * 0.15, voll: true }); } else if (v > 0.3) { const hilf = p % 2 === 0 && (p < 0 || p > 8), inn = anteil(o, hilf ? INH : IN, x, y); if (inn < 0.3) { let c = 0; const N = 22; for (let k = 0; k < N; k++) { const a = (k / N) * 2 * Math.PI, u = Math.cos(a), t = Math.sin(a); let tr = 0; for (let q = 0.72; q <= 1.22; q += 0.1) { const X = u * 0.62 * q, Y = t * 0.42 * q, cs = Math.cos(-0.35), sn = Math.sin(-0.35); if (P(o, x + (X * cs - Y * sn) * sp, y + (X * sn + Y * cs) * sp)) { tr = 1; break; } } c += tr; } const ra = anteil(o, RI, x, y); if (c / N > 0.8 && ra < 0.5) K.push({ x, y, p, v: 0.55 + (c / N) * 0.3 - inn * 0.4 - ra * 0.35 - Math.abs(e) * 0.15, voll: false }); } } }
     }
     K.sort((a, c) => c.v - a.v); const kf = []; for (const k of K) if (!kf.some((q) => Math.abs(q.x - k.x) < sp * 0.95 && Math.abs(q.y - k.y) < sp * 0.72)) kf.push(k);
     /* Hals: lange senkrechte Linie am linken oder rechten Rand des Kopfes */
@@ -88,7 +89,7 @@ function lies(bild) {
     for (const k of kf) if (k.voll && ((seite_(k, 1, 1.6) > 0.95 && seite_(k, -1, 1.6) > 0.95) || seite_(k, 1, 3) > 0.95 || seite_(k, -1, 3) > 0.95)) k.balken = true;
     r.kopf = kf.filter((k) => { if (k.balken) return false; const fl = F[M[Math.round(k.y) * w + Math.round(k.x)] - 1]; if (k.voll && fl && fl.w < sp * 1.25 && fl.h < sp * 3.25 && fl.h > sp * 1.8) return false; if (!k.voll) { let q = null; for (let a = 0; a < 16 && !q; a++) { const i = M[Math.round(k.y + Math.sin(a / 2.55) * sp * 0.45) * w + Math.round(k.x + Math.cos(a / 2.55) * sp * 0.6)]; if (i && F[i - 1].n > sp * sp * 0.5) q = F[i - 1]; } if (q && (q.h < sp * 2.6 || (q.h < sp * 3.3 && q.w < sp * 1.3))) return false; if (q && kf.some((g) => g.voll && !g.balken && g.hals && Math.abs(g.x - k.x) < sp && F[M[Math.round(g.y) * w + Math.round(g.x)] - 1] === q)) return false; } if (!k.voll && k.hals && kf.some((q) => q !== k && q.voll && !q.balken && q.hals && Math.abs(q.hals.x - k.hals.x) < sp * 0.35 && Math.abs(q.y - k.y) < 5 * sp)) return false; if (k.voll && !k.hals) return false; if (!k.voll && !k.hals) return false; if (k.p < -1 || k.p > 9) { const z = k.p < 0 ? Math.ceil(k.p / 2) * 2 : Math.floor(k.p / 2) * 2; let c = 0; for (const u of [-0.85, 0.85]) for (let e = -2; e <= 2; e++) if (P(b, k.x + u * sp * 0.92, S.y(k.x) + (z * sp) / 2 + e)) { c++; break; } if (!c && k.v < 0.8) return false; } return true; });
     /* Ganze Noten: breiter Ring ohne Hals */
-    const ganz = []; for (let x = Math.round(ab + sp * 0.6); x < Math.min(w, S.x1 - sp * 0.5); x += Math.max(1, Math.round(sp / 12))) for (let p = -7; p <= 15; p++) { const y = S.y(x) + (p * sp) / 2; if (y < oben - sp || y > unten + sp) continue; if (P(o, x, y) || P(o, x + 1, y - 1)) continue; const re = [0.5, 0.6, 0.7].filter((q) => P(b, x + q * sp, y)).length, l = [0.5, 0.6, 0.7].filter((q) => P(b, x - q * sp, y)).length; if (re < 2 || l < 2) continue; if (P(o, x + 1.25 * sp, y - 0.12 * sp) || P(o, x - 1.25 * sp, y - 0.12 * sp) || P(o, x + 1.15 * sp, y + 0.3 * sp) || P(o, x - 1.15 * sp, y - 0.3 * sp)) continue; let c = 0; const N = 24; for (let k = 0; k < N; k++) { const a = (k / N) * 2 * Math.PI; for (let q = 0.8; q <= 1.25; q += 0.1) if (P(b, x + Math.cos(a) * 0.78 * q * sp, y + Math.sin(a) * 0.43 * q * sp)) { c++; break; } } let aus = 0; for (let k = 0; k < N; k++) { const a = (k / N) * 2 * Math.PI; aus += P(o, x + Math.cos(a) * 1.25 * sp, y + Math.sin(a) * 0.82 * sp); } const fi = M[Math.round(y) * w + Math.round(x + 0.6 * sp)] || M[Math.round(y) * w + Math.round(x - 0.6 * sp)], fl = fi && F[fi - 1]; if (fl && (fl.h > sp * 2.8 || (fl.h > sp * 1.5 && fl.w < sp * 1.72))) continue; if (c / N > 0.9 && aus / N < 0.18) ganz.push({ x, y, p, v: 0.6 + (c / N) * 0.35 - (aus / N) * 0.5 - Math.abs(re - l) * 0.02, voll: false, hals: null }); }
+    const ganz = []; for (let x = Math.round(ab + sp * 0.6); x < Math.min(w, S.x1 - sp * 0.5); x += Math.max(1, Math.round(sp / 12))) for (let p = -7; p <= 15; p++) { const y = S.y(x) + (p * sp) / 2; if (y < oben - sp || y > unten + sp) continue; if (p % 2 === 0 && (p < 0 || p > 8) ? P(o, x, y - 0.2 * sp) || P(o, x, y + 0.2 * sp) : P(o, x, y) || P(o, x + 1, y - 1)) continue; const re = [0.5, 0.6, 0.7].filter((q) => P(b, x + q * sp, y)).length, l = [0.5, 0.6, 0.7].filter((q) => P(b, x - q * sp, y)).length; if (re < 2 || l < 2) continue; if (P(o, x + 1.25 * sp, y - 0.12 * sp) || P(o, x - 1.25 * sp, y - 0.12 * sp) || P(o, x + 1.15 * sp, y + 0.3 * sp) || P(o, x - 1.15 * sp, y - 0.3 * sp)) continue; let c = 0; const N = 24; for (let k = 0; k < N; k++) { const a = (k / N) * 2 * Math.PI; for (let q = 0.8; q <= 1.25; q += 0.1) if (P(b, x + Math.cos(a) * 0.78 * q * sp, y + Math.sin(a) * 0.43 * q * sp)) { c++; break; } } let aus = 0; for (let k = 0; k < N; k++) { const a = (k / N) * 2 * Math.PI; aus += P(o, x + Math.cos(a) * 1.25 * sp, y + Math.sin(a) * 0.82 * sp); } const fi = M[Math.round(y) * w + Math.round(x + 0.6 * sp)] || M[Math.round(y) * w + Math.round(x - 0.6 * sp)], fl = fi && F[fi - 1]; if (fl && (fl.h > sp * 2.8 || (fl.h > sp * 1.5 && fl.w < sp * 1.72))) continue; if (c / N > 0.9 && aus / N < 0.18) ganz.push({ x, y, p, v: 0.6 + (c / N) * 0.35 - (aus / N) * 0.5 - Math.abs(re - l) * 0.02, voll: false, hals: null }); }
     ganz.sort((a, c) => c.v - a.v); for (const k of ganz) if (!r.kopf.some((q) => Math.abs(q.x - k.x) < sp * 1.2 && Math.abs(q.y - k.y) < sp * 0.8)) r.kopf.push(k);
     /* Taktziffern (Bäuche von 6, 8, 9) und Kreuze sehen wie hohle Köpfe aus */
     { const e = Math.min(...r.kopf.map((k) => k.x)), st = r.kopf.filter((k) => k.x < e + sp * 0.7); if (e < ab + sp * 9 && st.length > 1 && st.every((k) => !k.voll)) { const f = st.map((k) => { for (let a = 0; a < 16; a++) { const i = M[Math.round(k.y + Math.sin(a / 2.55) * sp * 0.45) * w + Math.round(k.x + Math.cos(a / 2.55) * sp * 0.6)]; if (i && F[i - 1].n > sp * sp * 0.4) return F[i - 1]; } return null; }); if (f.every((q) => q && q.w < sp * 2.3 && q.y0 > S.y(e) - sp * 0.35 && q.y1 < S.y(e) + 4.35 * sp)) r.kopf = r.kopf.filter((k) => !st.includes(k)); } }
@@ -122,9 +123,12 @@ function lies(bild) {
         else if (H > 0.28 && H < 0.78 && W > 0.8 && W < 1.9 && A > 0.75 && p > 1.4 && p < 4.6) r.pau.push({ x: mx, d: p < 2.95 ? 16 : 8, f, ganz: p < 2.95 });
       }
     }
+    /* Taktangabe vor der ersten Note (zwei Ziffern übereinander oder C) und dicker Schlussstrich: daran erkennt man Anfang und Ende eines Stücks */
+    { const e0 = Math.min(ab + sp * 12, ...r.kopf.map((k) => k.x - sp * 0.5)), Z = da.filter((f) => f.x0 > ab - sp * 0.3 && f.x1 < e0).map((f) => ({ x: (f.x0 + f.x1) / 2, w: f.w / sp, h: f.h / sp, p: (((f.y0 + f.y1) / 2 - S.y(f.x0)) / sp) * 2 })); r.ts = Z.some((a) => (a.h > 3.3 && a.h < 4.5 && a.w > 0.8 && a.w < 2.6 && Math.abs(a.p - 4) < 0.8) || (a.h > 1.6 && a.h < 2.6 && a.w > 1.3 && a.w < 2.4 && Math.abs(a.p - 4) < 0.7) || (a.h > 1.2 && a.h < 2.4 && a.w > 0.5 && a.w < 2.4 && Math.abs(a.p - 2) < 0.9 && Z.some((c) => c.h > 1.2 && c.h < 2.4 && c.w > 0.5 && Math.abs(c.p - 6) < 0.9 && Math.abs(c.x - a.x) < sp * 0.7)));
+      let dk = 0, l = 0; for (let x = Math.round(S.x1 - sp * 2.5); x < Math.min(w, S.x1 + sp); x++) { const y = S.y(Math.min(x, S.x1)); let c = 0; for (let q = Math.round(y); q <= y + 4 * sp; q++) c += P(b, x, q); if (c > sp * 3.7) dk = Math.max(dk, ++l); else l = 0; } r.fin = dk > sp * 0.32; }
     for (const q of r.pau) { const f = klein.find((k) => { const mx = (k.x0 + k.x1) / 2 - q.f.x1, my = (((k.y0 + k.y1) / 2 - S.y(q.x)) / sp) * 2; return !k.weg && mx > sp * 0.1 && mx < sp * 1.1 && my > 2 && my < 4.4; }); if (f && q.d < 16) q.punkt = true; }
   });
-  return { alle, w, h, sp: sp0, L, b, P };
+  return { alle, w, h, sp: sp0, L, b, P, F };
 }
 
 /* ---------- Zusammensetzen ---------- */
@@ -133,22 +137,41 @@ const VZ = (n) => { const o = {}; if (n > 0) [3, 0, 4, 1, 5, 2, 6].slice(0, n).f
 function skaliere({ w, h, g }, f) {
   const W = Math.round(w * f), H = Math.round(h * f), o = new Uint8Array(W * H); for (let y = 0; y < H; y++) { const v = Math.min(h - 1.001, y / f), j = Math.floor(v), q = v - j; for (let x = 0; x < W; x++) { const u = Math.min(w - 1.001, x / f), i = Math.floor(u), e = u - i, k = j * w + i; o[y * W + x] = g[k] * (1 - e) * (1 - q) + g[k + 1] * e * (1 - q) + g[k + w] * (1 - e) * q + g[k + w + 1] * e * q; } } return { w: W, h: H, g: o };
 }
-export function notenAusBild(bild) {
+/* Erster Schritt: eine Seite lesen. G sind die Systeme (eine Zeile oder zwei verbundene Klavierzeilen), info ihre Lage und Merkmale */
+export function lesen(bild) {
   const b0 = binaer(bild), g0 = schraeg(b0, bild.w, bild.h); let gerade = Math.abs(g0) > 0.15 ? drehe(bild, g0) : bild; const m0 = masse(Math.abs(g0) > 0.15 ? binaer(gerade) : b0, bild.w, bild.h), fk = 18 / m0.sp; if (m0.sp > 4 && (fk > 1.15 || fk < 0.75) && gerade.w * gerade.h * fk * fk < 2.4e7) gerade = skaliere(gerade, fk);
   const D = lies(gerade); if (!D) return null;
-  const { alle, sp, b, w, P } = D;
+  const { alle, sp, w, h, P, b, F } = D;
+  /* Klaviersystem: zwei Zeilen, die links durch einen Strich verbunden sind. Der Strich darf leicht schräg laufen */
+  const verb = (a, c) => { for (let x0 = Math.max(1, Math.round(a.S.x0 - sp * 2)); x0 < a.S.x0 + sp * 3.4; x0++) { const y0 = a.S.y(x0) + 4 * a.S.s, y1 = c.S.y(x0); let n = 0, x = x0; for (let y = y0; y < y1; y++) { const u = [0, 1, -1, 2, -2].find((q) => P(b, x + q, y)); if (u !== undefined) { n++; if (Math.abs(x + u - x0) <= sp * 0.6) x += Math.sign(u); } } if (n / (y1 - y0) > 0.6) return true; } return false; };
+  const G = []; for (let i = 0; i < alle.length; i++) { alle[i].sp = sp; if (i + 1 < alle.length && verb(alle[i], alle[i + 1])) { alle[i + 1].sp = sp; G.push([alle[i], alle[i + 1]]); i++; } else G.push([alle[i]]); }
+  /* Taktstriche gehen durch beide Klavierzeilen. So fallen Notenhälse weg, und beide Hände haben gleich viele Takte */
+  for (const g of G) if (g.length === 2) {
+    const [a, c] = g, voll = (x) => { const y0 = a.S.y(x) + 4.2 * sp, y1 = c.S.y(x) - 0.2 * sp; let n = 0; for (let y = y0; y < y1; y++) if ([0, 1, -1, 2, -2].some((u) => P(b, x + u, y))) n++; return n / Math.max(1, y1 - y0) > 0.8; }, K = [...a.strich, ...c.strich].sort((p, q) => p - q), N = [];
+    for (const x of K) if (!N.length || x - N.at(-1) > sp * 0.8) { if (voll(x) || (a.strich.some((q) => Math.abs(q - x) < sp * 0.7) && c.strich.some((q) => Math.abs(q - x) < sp * 0.7))) N.push(x); } if (N.length) { a.strich = N; c.strich = N.slice(); }
+  }
+  const info = G.map((g, i) => {
+    const o = g[0].S, u = g.at(-1).S, m = (o.x0 + o.x1) / 2, y0 = o.y(m), y1 = u.y(m) + 4 * u.s, vor = i ? G[i - 1].at(-1).S : null, va = vor ? vor.y(m) + 4 * vor.s : 0;
+    const T = F.filter((f) => f.y0 > va + sp * 2 && f.y1 < y0 - sp * 1.2 && f.h > sp * 0.7 && f.h < sp * 5 && f.w < sp * 6 && f.w > sp * 0.15);      // Buchstaben zwischen den Systemen
+    return { y0: y0 / h, y1: y1 / h, x0: o.x0 / w, luft: (y0 - va) / sp, text: T.length, hoch: T.length ? T.map((f) => f.h / sp).sort((p, q) => q - p)[Math.min(3, T.length - 1)] : 0, ts: g.some((r) => r.ts), fin: g.every((r) => r.fin), noten: g.reduce((n, r) => n + r.kopf.length, 0), zeilen: g.length };
+  });
+  return { G, info, g0, sp };
+}
+export function notenAusBild(bild) { const D = lesen(bild); return D && zusammen(D.G, D); }
+/* Zweiter Schritt: Systeme, auch von mehreren Seiten, zu einem Stück mit einer Tonart und einer Taktart zusammensetzen */
+export function zusammen(G, { g0 = 0 } = {}) {
+  const alle = G.flat(); if (!alle.length) return null;
   for (const r of alle) {
+    const sp = r.sp;
     /* Tonart: Vorzeichen zwischen Schlüssel und erster Note, gleiche Art, in der üblichen Reihenfolge */
     const e = Math.min(...r.kopf.map((k) => k.x), ...r.pau.map((k) => k.x), r.strich.find((x) => x > r.ab) || 1e9), v = r.acc.filter((a) => a.x < e - sp * 0.6).sort((a, c) => a.x - c.x); let n = 0; const O = v[0]?.a === 1 ? KREUZ : BE;
     for (const a of v) { if (a.a !== v[0].a || !a.a || a.x - (n ? v[n - 1].x : r.ab) > sp * (n ? 1.9 : 3)) break; if (Math.abs(a.p - (O[n] + (r.bass ? 2 : 0))) > 1.6) break; n++; } r.n = n * (v[0]?.a || 0); r.sig = new Set(v.slice(0, n)); r.erste = e;
   }
   const T = new Map(); alle.forEach((r) => T.set(r.n, (T.get(r.n) || 0) + 1)); const tn = [...T].sort((a, c) => c[1] - a[1] || Math.abs(c[0]) - Math.abs(a[0]))[0]?.[0] || 0, V = VZ(tn);
-  /* Klaviersystem: zwei Zeilen, die links durch einen Strich verbunden sind */
-  const verb = (a, c) => { for (let x = Math.max(1, Math.round(a.S.x0 - sp * 2)); x < a.S.x0 + sp * 1.2; x++) { const y0 = a.S.y(x) + 4 * a.S.s, y1 = c.S.y(x); let n = 0; for (let y = y0; y < y1; y++) if ([0, 1, -1, 2, -2].some((u) => P(b, x + u, y))) n++; if (n / (y1 - y0) > 0.6) return true; } return false; };
-  const G = []; for (let i = 0; i < alle.length; i++) { if (i + 1 < alle.length && verb(alle[i], alle[i + 1])) { G.push([alle[i], alle[i + 1]]); i++; } else G.push([alle[i]]); }
   const paar = G.filter((g) => g.length === 2).length >= G.length / 2 && G.some((g) => g.length === 2), st = paar ? [[], []] : [[]];
   /* Takte einzeln lesen */
   const lesTakt = (r, a, c) => {
+    const sp = r.sp;
     const K = r.kopf.filter((k) => k.x > a && k.x < c).sort((p, q) => p.x - q.x), Z = []; for (const k of K) { const z = Z.at(-1); if (z && k.x - z.x < sp * 0.75) z.k.push(k); else if (z && k.x - z.x < sp * 1.45 && k.hals && z.k.some((q) => q.hals && Math.abs(q.hals.x - k.hals.x) < sp * 0.35)) z.k.push(k); else Z.push({ x: k.x, k: [k] }); }
     for (const p of r.pau) if (p.x > a && p.x < c && !Z.some((z) => z.k && Math.abs(z.x - p.x) < sp * 0.9)) Z.push({ x: p.x, pause: p }); Z.sort((p, q) => p.x - q.x);
     const akz = {}; return Z.map((z) => {
@@ -157,15 +180,17 @@ export function notenAusBild(bild) {
       return { d: d0 * (pk ? 1.5 : 1), n: n.filter((t, i) => n.findIndex((q) => q.s === t.s && q.o === t.o) === i), sicher: Math.min(...z.k.map((k) => Math.min(1, k.v))) };
     });
   };
-  const roh = st.map(() => []); for (const g of G) g.forEach((r, i) => { const R = roh[paar ? i : 0]; if (!R) return; const s = [r.erste > 1e8 ? r.ab : r.erste - sp * 1.2, ...r.strich.filter((x) => x > r.erste), r.S.x1 + sp]; const t = []; for (let k = 1; k < s.length; k++) if (s[k] - s[k - 1] > sp * 1.5) { const q = lesTakt(r, s[k - 1], s[k]); if (q.length || k < s.length - 1) t.push(q); } R.push(...t); });
+  const roh = st.map(() => []); for (const g of G) g.forEach((r, i) => { const R = roh[paar ? i : 0]; if (!R) return; const sp = r.sp, er = Math.min(...g.map((q) => q.erste)), s = [er > 1e8 ? r.ab : er - sp * 1.2, ...r.strich.filter((x) => x > er), r.S.x1 + sp]; const t = []; for (let k = 1; k < s.length; k++) if (s[k] - s[k - 1] > sp * 1.5) { const q = lesTakt(r, s[k - 1], s[k]); if (q.length || k < s.length - 1) t.push(q); } g.takte = Math.max(g.takte || 0, t.length); g.teil = [...(g.teil || []), [R, t]]; }); 
+  /* Hat eine Hand in einem System weniger Takte, wird mit leeren aufgefüllt. Fehlt sie ganz, auch */
+  for (const g of G) { (g.teil || []).forEach(([R, t]) => { while (t.length < g.takte) t.push([]); R.push(...t); }); if (paar && g.length < 2) for (let i = 0; i < g.takte; i++) roh[1].push([]); delete g.teil; delete g.takte; }
   /* Taktart: die häufigste Summe gewinnt */
   const su = (t) => t.reduce((x, e) => x + (e.ganz ? 0 : e.d), 0), H = {}; roh.flat().forEach((t) => { if (!t.some((e) => e.ganz)) { const s = su(t); if (s >= 6 && s <= 24) H[s] = (H[s] || 0) + 1; } }); const TL = +(Object.entries(H).filter(([s]) => [6, 8, 12, 16, 18, 20, 24].includes(+s)).sort((a, c) => c[1] - a[1])[0]?.[0] || 16);
   const achtel = alle.flatMap((r) => r.kopf.filter((k) => k.bal)).length, takt = { 6: '3/8', 8: '2/4', 12: achtel && dreier(roh.flat()) ? '6/8' : '3/4', 16: '4/4', 18: '9/8', 20: '5/4', 24: '12/8' }[TL];
   let gut = 0, n = 0, sich = 0, z = 0; const auf = roh[0]?.[0] && su(roh[0][0]) < TL;
-  const stimmen = roh.map((R, i) => { const N = []; R.forEach((t, k) => { t.forEach((e) => { if (e.ganz) e.d = TL; sich += e.sicher; z++; }); const s = t.reduce((x, e) => x + e.d, 0); n++; if (Math.abs(s - TL) < 1e-6 || (k === R.length - 1 && auf && s < TL)) gut++; const o = t.map(({ d, n: q }) => (q ? { d, n: q } : { d })); if (k === 0 && auf && s < TL) { o.unshift(...stuecke(TL - s)); gut++; } else if (s < TL) o.push(...stuecke(TL - s)); else if (s > TL) { let u = s - TL; while (u > 1e-6 && o.length) { const l = o.at(-1); if (l.d > u) { l.d -= u; u = 0; } else { u -= l.d; o.pop(); } } } N.push(...o); }); return { name: i ? 'Linke Hand' : 'Rechte Hand', instr: 0, schl: (paar ? G.map((g) => g[i]) : alle).filter(Boolean).filter((r) => r.bass).length > (paar ? G.length : alle.length) / 2 ? 'bass' : 'treble', noten: N }; }).filter((s) => s.noten.some((e) => e.n));
+  const stimmen = roh.map((R, i) => { const N = []; R.forEach((t, k) => { t.forEach((e) => { if (e.ganz) e.d = TL; sich += e.sicher; z++; }); const s = t.reduce((x, e) => x + e.d, 0); if (t.length) n++; if (t.length && (Math.abs(s - TL) < 1e-6 || (k === R.length - 1 && auf && s < TL))) gut++; const o = t.map(({ d, n: q }) => (q ? { d, n: q } : { d })); if (k === 0 && auf && s < TL) { o.unshift(...stuecke(TL - s)); gut++; } else if (s < TL) o.push(...stuecke(TL - s)); else if (s > TL) { let u = s - TL; while (u > 1e-6 && o.length) { const l = o.at(-1); if (l.d > u) { l.d -= u; u = 0; } else { u -= l.d; o.pop(); } } } N.push(...o); }); return { name: i ? 'Linke Hand' : 'Rechte Hand', instr: 0, schl: (paar ? G.map((g) => g[i]) : alle).filter(Boolean).filter((r) => r.bass).length > (paar ? G.length : alle.length) / 2 ? 'bass' : 'treble', noten: N }; }).filter((s) => s.noten.some((e) => e.n));
   const noten = stimmen.reduce((x, s) => x + s.noten.filter((e) => e.n).length, 0); if (!noten) return null;
   const takte = n ? Math.min(1, gut / n) : 0, klar = z ? sich / z : 0;
-  return { ton: TON[tn] || 'C', takt, tempo: 90, akk: {}, stimmen, mess: { takte, klar, noten, anz: n, zeilen: alle.length, dreh: g0, sp } };
+  return { ton: TON[tn] || 'C', takt, tempo: 90, akk: {}, stimmen, mess: { takte, klar, noten, anz: n, zeilen: alle.length, dreh: g0 } };
 }
 const stuecke = (d) => { const o = []; for (const e of [16, 12, 8, 6, 4, 3, 2, 1, 0.5]) while (d >= e - 1e-9) { o.push({ d: e }); d -= e; } return o; };
 /* 6/8 statt 3/4: Achtel in Dreiergruppen, punktierte Viertel */

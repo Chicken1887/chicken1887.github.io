@@ -1,7 +1,11 @@
-/* Stücke erfassen: Noten vom Bild lesen oder Gespieltes aufschreiben. Beides läuft auf dem Gerät und endet im Komponisten */
-import { html, Icon, Knopf, Feld, Wahl, Segment, dialog, toast, cx, pl, waehlen, pdfText, useState, useEffect, useRef } from '../kern/ui.js';
+/* Stücke erfassen: Sammel-PDF oder Bilder einlesen, in Stücke trennen und digitalisieren, oder Gespieltes aufschreiben. Läuft auf dem Gerät und endet beim Komponieren */
+import { html, Knopf, Feld, Wahl, Schalter, dialog, toast, cx, pl, waehlen, useState, useEffect, useRef } from '../kern/ui.js';
 import { setze, uid } from '../kern/store.js';
+import { konto } from '../kern/konto.js';
+import { kiJson } from '../kern/ki.js';
+import { leser, leserWeg, quelle, seite, streifen, anfaenge, stuecke, schneide } from '../kern/notenpdf.js';
 import { abcjs, zuAbc, TONARTEN } from './noten.js';
+import { ablegen } from './blaetter.js';
 const TAKTE = ['4/4', '3/4', '2/4', '6/8', '3/8', '5/4', '9/8', '12/8'];
 const oeffne = (l, art, e, t) => globalThis.tagwerk.gehe('musik', 'noten', setze('lieder', { id: uid(), t, wer: '', ton: l.ton, takt: l.takt, tempo: l.tempo, akk: {}, stimmen: l.stimmen, quelle: { art, wert: e.wert, g: e.g } }).id);
 export const Einschaetzung = ({ e, art }) => html`<div class="genau"><div class=${cx('genauz', e.wert >= 7 ? 'gut' : e.wert >= 4 ? 'mittelm' : 'schwach')}><b>${e.wert}</b><small>von 10</small></div><div><b>${e.wert >= 8 ? 'Wahrscheinlich ziemlich genau' : e.wert >= 6 ? 'Gute Grundlage, einzelne Fehler' : e.wert >= 4 ? 'Einiges musst du nachbessern' : 'Eher ein grober Entwurf'}</b><small>${e.g.join(', ')}. Geschätzt aus ${art === 'bild' ? 'Taktsummen und Schärfe der Noten' : 'Klarheit der Töne und Gleichmaß des Rhythmus'}, vergleiche mit dem Original.</small></div></div>`;
@@ -10,28 +14,60 @@ function Vorschau({ l }) {
   return html`<div class="noten vorsch" ref=${r}></div>`;
 }
 
-/* ---------- Bild ---------- */
-async function graubild(quelle) {
-  const b = typeof quelle === 'string' ? await createImageBitmap(await (await fetch(quelle)).blob()) : await createImageBitmap(quelle), f = Math.min(1, 2600 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.round(b.width * f); c.height = Math.round(b.height * f);
-  const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); const d = x.getImageData(0, 0, c.width, c.height).data, g = new Uint8Array(c.width * c.height); let s = 0; for (let i = 0; i < g.length; i++) s += g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
-  if (s / g.length < 100) for (let i = 0; i < g.length; i++) g[i] = 255 - g[i];                       // dunkler Modus: helle Noten auf dunklem Grund
-  return { w: c.width, h: c.height, g, url: c.toDataURL('image/jpeg', 0.7) };
+/* ---------- PDF und Bilder ---------- */
+const MAXS = 150;
+export const notenScan = (stueck) => dialog('Noten einlesen', Einlesen, { class: 'breitf musik', fest: true, p: { stueck: typeof stueck === 'string' ? stueck : '' } });
+/* Titel aus Seitenbildern liest nur eine KI mit Augen. Sie bekommt dafür den Streifen über dem ersten System */
+async function titelLesen(L, abbruch) {
+  for (let i = 0; i < L.length; i += 4) {
+    const T = L.slice(i, i + 4); if (abbruch()) return;
+    const { json } = await kiJson(`Du siehst ${T.length} Ausschnitte aus einem Notenbuch, jeweils über dem Anfang einer Notenzeile. Lies für jeden Ausschnitt den Titel des Stücks und den Komponisten genau so ab, wie sie dort stehen. Tempoangaben, Seitenzahlen, Verlag und Liedtext sind kein Titel. Steht nichts da, lass den Text leer. Erfinde nichts.\nForm: {"stuecke":[{"titel":"","komponist":""}]} mit genau ${T.length} Einträgen in der Reihenfolge der Bilder.`, { bilder: T.map((x) => x.bild), max: 700, form: (j) => Array.isArray(j.stuecke) && j.stuecke.length === T.length });
+    T.forEach((x, k) => { x.titel = String(json.stuecke[k]?.titel || '').trim().slice(0, 90); x.wer = String(json.stuecke[k]?.komponist || '').trim().slice(0, 60); });
+  }
 }
-export const notenScan = () => dialog('Noten einscannen', NotenScan, { class: 'breitf musik' });
-function NotenScan({ zu }) {
-  const [e, se] = useState(null), [l, sl] = useState(''), [t, st] = useState('');
-  const los = async () => {
-    const d = (await waehlen('image/*,application/pdf', true)).slice(0, 6); if (!d.length) return; sl('Bereitet das Bild vor …');
-    try {
-      const { notenAusBild } = await import('../kern/notenbild.js'), { noteFuer } = await import('../kern/gehoert.js'), Q = []; for (const f of d) { if (/pdf$/i.test(f.type + f.name)) Q.push(...(await pdfText(f, 6)).bilder); else Q.push(f); } if (!Q.length) throw { msg: 'In der PDF waren keine Seitenbilder. Mach einen Screenshot davon.' };
-      let ges = null, leer = 0; const urls = [];
-      for (const [i, q] of Q.entries()) { sl(Q.length > 1 ? `Liest Bild ${i + 1} von ${Q.length} …` : 'Liest die Noten …'); await new Promise((r) => setTimeout(r, 40)); const b = await graubild(q); urls.push(b.url); const r = notenAusBild(b); if (!r) { leer++; continue; } if (!ges) ges = r; else { const n0 = ges.mess.noten, n1 = r.mess.noten; r.stimmen.forEach((s, k) => { if (ges.stimmen[k]) ges.stimmen[k].noten.push(...s.noten); }); ges.mess = { takte: (ges.mess.takte * n0 + r.mess.takte * n1) / (n0 + n1), klar: (ges.mess.klar * n0 + r.mess.klar * n1) / (n0 + n1), noten: n0 + n1 }; } }
-      if (!ges) throw { msg: 'Ich habe keine Notenzeilen gefunden. Das Bild braucht fünf durchgehende Linien, möglichst gerade und scharf.' }; if (leer) toast(`${pl(leer, 'Bild', 'Bilder')} ohne erkennbare Noten`, { art: 'warn' }); se({ l: ges, urls, e: noteFuer(ges.mess) });
-    } catch (x) { toast(x?.msg || 'Das Bild ließ sich nicht lesen.', { art: 'warn', ms: 7000 }); } sl('');
+function Einlesen({ zu, stueck }) {
+  const [z, sz] = useState(null), [D, sd] = useState(null), [mitKi, sk] = useState(true), [ueben, su] = useState(false), R = useRef({ weg: false }); useEffect(() => () => { R.current.weg = true; leserWeg(); }, []); const weg = () => R.current.weg;
+  /* Aus den Systemen die Stücke bilden. Unveränderte Stücke behalten Titel und Noten */
+  const bilden = async (Q, S, A, alt = []) => {
+    const g = await import('../kern/gehoert.js'), O = stuecke(A), aus = [];
+    for (const [i, o] of O.entries()) {
+      const da = alt.find((x) => x.sys.join() === o.sys.join()), vor = alt.find((x) => x.sys[0] === o.sys[0]); if (da) { aus.push(da); continue; }
+      sz({ t: `Schreibt die Noten auf: Stück ${i + 1} von ${O.length}`, p: 0.8 + (0.2 * i) / O.length }); let l = null; try { l = await leser({ art: 'zusammen', teile: o.teile }); } catch {} if (weg()) return;
+      const [s, a, b] = o.teile[0], I = S[s].info; let bild = vor?.bild; if (!bild) { const { c } = await seite(Q[s], 1500); bild = streifen(c, a ? I[a - 1].y1 + 0.006 : Math.max(0, Math.min(I[0].y0 - 0.16, 0.03)), I[Math.min(b - 1, a + 1)].y1 + 0.02, 760); }
+      aus.push({ ...o, titel: vor?.titel ?? o.titel, wer: vor?.wer ?? o.wer, an: vor?.an ?? true, l: l && { ...l, takte: undefined }, e: l && g.noteFuer(l.mess), bild });
+    }
+    if (!weg()) { sd({ Q, S, A, O: aus }); sz(null); }
   };
-  if (l) return html`<p class="mittel" role="status">${l}</p>`;
-  if (!e) return html`<p>Wähle einen Screenshot, ein Foto von gedruckten Noten oder von etwas, das du selbst geschrieben hast.</p><div class="reihe"><${Knopf} art="haupt-k" i="image" onClick=${los}>Bild oder PDF wählen<//></div><ul class="text"><li>Am besten klappen Screenshots und gedruckte Noten.</li><li>Fotografiere flach, gerade und hell. Nur die Notenzeilen sollten zu sehen sein.</li><li>Bei Handschrift: auf Notenpapier mit fünf Linien schreiben, Köpfe deutlich ausfüllen, Hälse gerade ziehen, Takte mit Strichen trennen. Rechne hier mit mehr Fehlern.</li></ul><p class="leise klein">Gelesen werden Tonhöhen, Längen, Punkte, Pausen, Vorzeichen, Tonart, Takt und zwei Klavierzeilen. Triolen, Bögen, Verzierungen und zwei Stimmen in einer Zeile noch nicht. Das Bild bleibt auf deinem Gerät.</p>`;
-  return html`<${Einschaetzung} e=${e.e} art="bild" /><div class="scanv"><div><h4>Original</h4>${e.urls.map((u) => html`<img src=${u} alt="Dein Bild" />`)}</div><div><h4>Erkannt: ${pl(e.l.mess.noten, 'Note', 'Noten')}, ${TONARTEN.find((q) => q[0] === e.l.ton)?.[1]}, ${e.l.takt}</h4><${Vorschau} l=${e.l} /></div></div><${Feld} name="Titel"><input value=${t} placeholder="z. B. Mein Walzer" onInput=${(q) => st(q.target.value)} /><//><div class="finfuss"><${Knopf} art="haupt-k" i="pencil" onClick=${() => { oeffne(e.l, 'bild', e.e, t.trim() || 'Eingescanntes Stück'); zu(); }}>Öffnen und bearbeiten<//><${Knopf} art="still" onClick=${() => se(null)}>Anderes Bild<//></div>`;
+  const los = async () => {
+    const d = await waehlen('application/pdf,.pdf,image/*', true); if (!d.length) return;
+    try {
+      sz({ t: 'Öffnet die Datei …', p: 0 }); const Q = await quelle(d); if (Q.length > MAXS) throw { msg: `Das sind ${Q.length} Seiten. Höchstens ${MAXS} auf einmal, teile die PDF vorher auf.` }; const S = [];
+      for (const [i, q] of Q.entries()) { sz({ t: Q.length > 1 ? `Liest Seite ${i + 1} von ${Q.length}` : 'Liest die Noten', p: (0.75 * i) / Q.length }); const s = await seite(q), info = await leser({ art: 'lesen', seite: i, bild: s.bild() }); if (weg()) return; S.push({ text: s.text, lese: q.lese || [], info: info || [] }); s.c.width = 0; }
+      const A = anfaenge(S); if (!A.length) throw { msg: 'Ich habe keine Notenzeilen gefunden. Es braucht gedruckte Noten mit fünf durchgehenden Linien, möglichst gerade und scharf.' };
+      const L = A.map((g, i) => ({ g, i })).filter(({ g }) => (g.start && !g.titel) || (!g.start && g.punkte >= 2 && g.unsicher && g.text >= 4));
+      if (mitKi && konto() && L.length) try { sz({ t: 'Liest die Titel …', p: 0.77 }); for (const x of L.slice(0, 40)) { const { c } = await seite(Q[x.g.s], 1500); x.bild = streifen(c, Math.max(x.g.von, x.g.y0 - 0.22), x.g.y0 + 0.01, 900); } await titelLesen(L.slice(0, 40), weg); for (const x of L) if (x.titel) { if (!x.g.start) x.g.start = true; x.g.titel = x.titel; x.g.wer = x.wer; } } catch (e) { toast('Die Titel konnte die KI gerade nicht lesen. Du kannst sie eintippen.', { art: 'warn', ms: 6000 }); }
+      if (!weg()) await bilden(Q, S, A);
+    } catch (x) { if (!weg()) { toast(x?.msg || 'Die Datei ließ sich nicht lesen.', { art: 'warn', ms: 7000 }); sz(null); } }
+  };
+  const O = D?.O || [], set = (i, t) => sd({ ...D, O: O.map((o, k) => (k === i ? { ...o, ...t } : o)) }), neuT = async (f) => { f(D.A); await bilden(D.Q, D.S, D.A, O); }, W = O.filter((o) => o.an);
+  const trenne = async (o) => { const { Q, S, A } = D, B = []; for (const i of o.sys.slice(1, 41)) { const g = A[i], { c } = await seite(Q[g.s], 1000); B.push([i, streifen(c, Math.max(0, g.von + 0.004), g.y1 + 0.01, 560), g]); } const i = await dialog('Wo beginnt das neue Stück?', ({ zu: z2 }) => html`<div class="stapel">${B.map(([k, u, g]) => html`<button type="button" class="trennz" key=${k} onClick=${() => z2(k)}><small>Seite ${g.s + 1}</small><img src=${u} alt=${`Notenzeile auf Seite ${g.s + 1}`} /></button>`)}</div>`, { class: 'breitf musik' }); if (i) neuT((X) => { X[i].start = true; X[i].titel ||= ''; X[i].wer ||= ''; }); };
+  const sichern = async () => {
+    const samml = D.Q[0].datei.name.replace(/\.[a-z]+$/i, '').replace(/_/g, ' '), ids = []; let gross = 0;
+    try {
+      for (const [i, o] of W.entries()) {
+        sz({ t: `Speichert ${i + 1} von ${W.length}`, p: i / W.length }); const t = o.titel.trim() || (O.length > 1 ? `${samml}, Stück ${O.indexOf(o) + 1}` : samml), pdf = await schneide(D.Q, D.A, o.teile, D.S), st = stueck || (ueben ? setze('stuecke', { t, wer: o.wer, status: 'idee', tempo: '', zielTempo: '', stellen: [], ziel: '', notiz: '', link: '' }).id : ''), b = await ablegen(pdf, { t, wer: o.wer, stueck: st, q: O.length > 1 ? `Aus „${samml}“` : 'Eigene Datei' }); if (!b.datei) gross++;
+        if (o.l) { const { mess, takte, ...l } = o.l; ids.push(setze('werke', { id: uid(), ...l, t, wer: o.wer, blatt: b.id, stueck: st, samml: O.length > 1 ? samml : '', nr: i, quelle: { art: 'bild', wert: o.e.wert, g: o.e.g } }).id); }
+      }
+      toast(`${pl(W.length, 'Stück', 'Stücke')} gespeichert, jedes als eigene PDF und als digitale Noten${gross ? `. ${pl(gross, 'PDF ist', 'PDFs sind')} zu groß fürs Konto und liegt nur auf diesem Gerät` : ''}`, { ms: gross ? 8000 : 4000 }); zu(); globalThis.tagwerk.gehe('musik', 'noten', ...(ids.length === 1 ? [ids[0]] : []));
+    } catch (e) { toast(e?.msg || 'Beim Speichern ist etwas schiefgegangen.', { art: 'warn', ms: 7000 }); sz(null); }
+  };
+  if (z) return html`<p class="mittel" role="status">${z.t}</p><div class="fort"><i style=${`width:${Math.round(z.p * 100)}%`}></i></div><p class="leise">Lass die Seite offen. Pro Notenseite dauert es ein paar Sekunden.</p>`;
+  if (!D) return html`<p>Wähle eine PDF mit einem oder vielen Stücken. Die Seite erkennt, wo ein neues Stück anfängt, schneidet für jedes eine eigene PDF heraus und schreibt die Noten digital auf. Danach kannst du sie abspielen und bearbeiten.</p><div class="reihe"><${Knopf} art="haupt-k" i="upload" onClick=${los}>PDF oder Bilder wählen<//></div>${konto() && html`<${Schalter} an=${mitKi} tun=${sk}>Titel von der KI lesen lassen, wenn die Seiten nur Bilder sind<//>`}
+    <details><summary>Was gut klappt und was nicht</summary><ul class="text"><li>Am besten sind gedruckte Noten, für eine Stimme oder Klavier mit zwei Zeilen.</li><li>Gelesen werden Tonhöhen, Längen, Punkte, Pausen, Vorzeichen, Tonart und Takt.</li><li>Noch nicht gelesen werden Triolen, Bögen, Verzierungen und zwei Stimmen in einer Zeile. Dort musst du nachbessern.</li><li>Fotos flach, gerade und hell aufnehmen. Handschrift geht nur auf Notenpapier und mit mehr Fehlern.</li></ul></details><p class="leise klein">Das Lesen läuft auf deinem Gerät. Nur für die Titel eingescannter Seiten geht ein kleiner Ausschnitt an die KI, und nur mit dem Schalter oben.</p>`;
+  return html`<p>${O.length > 1 ? html`<b>${O.length} Stücke gefunden.</b> Prüfe Titel und Grenzen, dann speichern.` : 'Prüfe den Titel, dann speichern.'}</p>${O.some((o) => !o.titel) && html`<p class="leise klein">Bei Stücken ohne Titel konnte ich keinen lesen. Tippe ihn ein.</p>`}
+    <div class="fundl">${O.map((o, i) => html`<section class=${cx('fund', !o.an && 'aus')} key=${o.sys[0]}><img src=${o.bild} alt=${`Anfang von Stück ${i + 1}`} loading="lazy" /><div class="stapel"><div class="reihe zw"><small>${o.teile.length > 1 ? `Seite ${o.teile[0][0] + 1} bis ${o.teile.at(-1)[0] + 1}` : `Seite ${o.teile[0][0] + 1}`}</small>${o.l ? html`<span class=${cx('genaux', o.e.wert >= 7 ? 'gut' : o.e.wert >= 4 ? 'mittelm' : 'schwach')} title="Geschätzte Genauigkeit">${o.e.wert} von 10</span>` : html`<span class="genaux schwach">nur PDF</span>`}</div><input aria-label=${`Titel von Stück ${i + 1}`} placeholder="Titel" value=${o.titel} onInput=${(e) => set(i, { titel: e.target.value })} /><input aria-label=${`Komponist von Stück ${i + 1}`} placeholder="Komponist" value=${o.wer} onInput=${(e) => set(i, { wer: e.target.value })} />
+      ${o.l && html`<small>${pl(o.l.mess.noten, 'Note', 'Noten')}, ${TONARTEN.find((q) => q[0] === o.l.ton)?.[1]}, ${o.l.takt}</small>`}<div class="reihe eng">${i > 0 && html`<${Knopf} art="klein" onClick=${() => neuT((X) => { X[o.sys[0]].start = false; })}>Gehört zum vorigen<//>`}${o.sys.length > 1 && html`<${Knopf} art="klein" i="scissors" onClick=${() => trenne(o)}>Trennen<//>`}${O.length > 1 && html`<${Knopf} art="klein still" onClick=${() => set(i, { an: !o.an })}>${o.an ? 'Weglassen' : 'Doch nehmen'}<//>`}</div></div></section>`)}</div>
+    ${!stueck && html`<${Schalter} an=${ueben} tun=${su}>Auch zu meinen Übestücken, unter „Vorgemerkt“<//>`}<p class="leise klein">Die Genauigkeit ist eine Schätzung aus Taktsummen und Schärfe der Noten.</p><div class="finfuss"><${Knopf} art="haupt-k" i="check" disabled=${!W.length} onClick=${sichern}>${W.length > 1 ? `${W.length} Stücke speichern` : 'Speichern und öffnen'}<//><${Knopf} art="still" onClick=${() => sd(null)}>Andere Datei<//></div>`;
 }
 
 /* ---------- Vorspielen ---------- */

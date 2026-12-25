@@ -57,7 +57,7 @@ async function commons(q) {
 const zu64 = (b) => { let z = ''; for (let i = 0; i < b.length; i += 32768) z += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(z); };
 const istPdf = (b) => String.fromCharCode(...b.subarray(0, 1024)).includes('%PDF-');
 async function laden(x) { let r; if (x.q === 'Mutopia') r = await workerRuf('hole', { url: x.url, als: 'pdf' }, { roh: true, ms: 60000 }); else { try { r = await fetch(x.url, { signal: AbortSignal.timeout(90000) }); } catch { throw { msg: 'Die Datei war nicht erreichbar.' }; } if (!r.ok) throw { msg: 'Die Datei war nicht erreichbar.' }; } const b = new Uint8Array(await r.arrayBuffer()); if (!istPdf(b)) throw { msg: 'Unter der Adresse liegt kein PDF.' }; return b; }
-async function ablegen(b, m) {
+export async function ablegen(b, m) {
   const o = { t: m.t, wer: m.wer || '', stueck: m.stueck || '', q: m.q, url: m.url || '', recht: m.recht || '', gr: b.length };
   if (b.length < SYNC) o.datei = setze('dateien', { n: m.t, typ: 'pdf', d: zu64(b) }).id; else { o.id = uid(); await cacheSetze('blatt:' + o.id, b); if (!(await cacheHole('blatt:' + o.id))) throw { msg: 'Auf diesem Gerät ist kein Platz für das PDF.' }; }
   return setze('blaetter', o);
