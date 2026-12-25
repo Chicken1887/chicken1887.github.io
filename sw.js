@@ -1,5 +1,5 @@
 /* Hält Tagwerk offline startfähig und zeigt Mitteilungen an */
-const V = 'tagwerk-13', FEST = /\/(js\/lib|css\/schrift|icons)\//;
+const V = 'tagwerk-14', FEST = /\/(js\/lib|css\/schrift|icons)\//;
 const KERN = ['./', 'index.html', 'css/app.css', 'css/schrift/onest.woff2', 'manifest.webmanifest', 'js/app.js', 'js/assistent.js', 'js/suche.js', 'js/einstellungen.js', 'js/lib/preact.js', ...['anpassen', 'erinnern', 'fsrs', 'formel', 'garmin', 'icons', 'ki', 'konto', 'plan', 'pruefung', 'quellen', 'spieler', 'stoppuhr', 'store', 'ton', 'ui', 'zeit'].map((x) => `js/kern/${x}.js`), ...['heute', 'termin', 'aufgaben', 'schule', 'karten', 'notizen', 'nachschlagen', 'rechnen', 'notenbuch', 'musik', 'klavier', 'metronom', 'gehoer', 'theorie', 'noten', 'komponist', 'video', 'sport', 'meinsport', 'vorschlag', 'workout', 'strecke', 'social'].map((x) => `js/bereiche/${x}.js`), 'js/lib/abcjs.js'];
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(V).then((c) => Promise.allSettled(KERN.map((u) => c.add(new Request(u, { cache: 'no-cache' })))))); });
 self.addEventListener('activate', (e) => e.waitUntil((async () => { for (const k of await caches.keys()) if (k !== V) await caches.delete(k); await self.clients.claim(); })()));

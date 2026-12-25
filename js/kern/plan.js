@@ -56,7 +56,7 @@ export function terminAm(t, tag) {
   if (t.wdh === 'tag') return true; if (t.wdh === 'woche') return n % 7 === 0; if (t.wdh === '2wochen') return n % 14 === 0; if (t.wdh === 'werktag') return wtag(tag) < 5;
   if (t.wdh === 'monat') return tag.slice(8) === t.tag.slice(8); if (t.wdh === 'jahr') return tag.slice(5) === t.tag.slice(5); return false;
 }
-export const ARTEN = { stunde: ['Schule', 'schule'], termin: ['Termine', 'heute'], abo: ['Kalender-Abos', 'neutral'], spiel: ['Spiele', 'sport'], training: ['Training', 'sport'], pruefung: ['Prüfungen', 'schule'], aufgabe: ['Aufgaben', 'schule'], lernen: ['Lernplan', 'schule'], video: ['Social Media', 'social'], frei: ['Ferien', 'neutral'], geburtstag: ['Geburtstage', 'heute'] };
+export const ARTEN = { stunde: ['Schule', 'schule'], termin: ['Termine', 'heute'], abo: ['Kalender-Abos', 'neutral'], spiel: ['Spiele', 'sport'], training: ['Training', 'sport'], pruefung: ['Prüfungen', 'schule'], aufgabe: ['Aufgaben', 'schule'], lernen: ['Lernplan', 'schule'], video: ['Social Media', 'social'], musik: ['Musikziele', 'musik'], frei: ['Ferien', 'neutral'], geburtstag: ['Geburtstage', 'heute'] };
 
 /* Quellen einmal holen, danach beliebig viele Tage abfragen */
 export function useKalender() {
@@ -66,7 +66,13 @@ export function useKalender() {
     tag(tag, o = {}) {
       const l = [];
       const frei = freiAm(fer, tag); if (frei) l.push({ art: 'frei', id: 'f' + tag, tag, t: frei.t, ganz: true });
-      if (o.stunden !== false) stunden(tag, untis, fer).forEach((s) => l.push({ art: 'stunde', farbe: fachFarbe(s.fach), ...s }));
+      if (o.stunden !== false) stunden(tag, untis, fer).forEach((s) => {
+        l.push({ art: 'stunde', farbe: fachFarbe(s.fach), ...s });
+        /* Prüfungen aus WebUntis, außer du hast sie selbst schon eingetragen */
+        if (/^Prüfung/.test(s.info || '') && s.status !== 'entfall' && !l.some((e) => e.art === 'pruefung' && e.t === `Prüfung ${s.t}`) && !liste('pruefungen').some((p) => p.tag === tag && (p.fach || '') === (s.fach || ''))) l.push({ art: 'pruefung', id: 'up' + s.id, tag, t: `Prüfung ${s.t}`, zusatz: 'aus WebUntis', farbe: fachFarbe(s.fach), ganz: true });
+      });
+      liste('stuecke').filter((s) => s.ziel === tag && s.status !== 'fertig').forEach((s) => l.push({ art: 'musik', id: 'mz' + s.id, tag, ganz: true, t: `Ziel: ${s.t}`, zusatz: s.zielTempo ? `Tempo ${s.tempo || '?'} von ${s.zielTempo}` : 'Musik' }));
+      if (tag === heute()) { const n = liste('karten').filter((k) => (k.faellig || '') <= tag).length; if (n) l.push({ art: 'lernen', karten: 1, id: 'kf' + tag, tag, ganz: true, t: `${n} ${n === 1 ? 'Karteikarte' : 'Karteikarten'} wiederholen`, zusatz: 'Schule' }); }
       liste('termine').filter((t) => terminAm(t, tag)).forEach((t) => l.push({ ...t, art: t.art === 'geburtstag' ? 'geburtstag' : 'termin', ganz: !t.von, tag, ref: t.id, ...(t.art === 'geburtstag' && t.jahr ? { zusatz: `wird ${+tag.slice(0, 4) - t.jahr}` } : {}) }));
       (abos.d || []).filter((e) => tag >= e.tag && tag <= (e.bisTag || e.tag) && !e.weg).forEach((e) => l.push({ ...e, art: 'abo', ganz: !e.von, tag }));
       liste('wettkampf').filter((x) => x.tag === tag).forEach((x) => l.push({ art: 'spiel', id: x.id, eigen: x.id, tag, von: x.zeit, bis: x.zeit ? uhr(new Date(datum(tag, x.zeit).getTime() + 90 * 6e4)) : '', ganz: !x.zeit, t: wettTitel(x), ort: x.ort, zusatz: x.erg || x.art }));
@@ -78,6 +84,13 @@ export function useKalender() {
       return l.sort((a, b) => (a.ganz ? 0 : 1) - (b.ganz ? 0 : 1) || minuten(a.von) - minuten(b.von));
     },
   };
+}
+
+/* Erster Tag ab heute, an dem noch Unterricht kommt */
+export function schultag(kal, d = new Date()) {
+  const m = d.getHours() * 60 + d.getMinutes();
+  for (let i = 0; i < 45; i++) { const t = plus(heute(), i), l = stunden(t, kal.untis, kal.fer).filter((s) => s.status !== 'entfall'); if (l.length && (i || l.some((s) => minuten(s.bis) > m))) return { tag: t, l }; }
+  return null;
 }
 
 /* ---------- Bus: Zeitfenster, in denen die eigene Linie wichtig ist ---------- */
