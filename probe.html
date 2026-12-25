@@ -1,0 +1,8 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Probe</title><pre id="o" style="white-space:pre-wrap;font:12px monospace"></pre><script>
+/* Technischer Test: welche offenen Schnittstellen sich direkt aus dem Browser abrufen lassen */
+const o=document.getElementById('o');
+async function run(){o.textContent='';let L;try{L=JSON.parse(decodeURIComponent(location.hash.slice(1)))}catch{return}
+ const n=L.n||300;const r=await Promise.all(L.u.map(async u=>{const t=performance.now();try{const x=await fetch(u,{signal:AbortSignal.timeout(20000)});let b=await x.text();if(L.p)try{let j=JSON.parse(b);b=JSON.stringify(L.p.split('.').filter(Boolean).reduce((a,k)=>a?.[k],j))}catch{}return `OK ${x.status} ${Math.round(performance.now()-t)}ms ${b.length}B ${u}\n${b.slice(0,n)}`}catch(e){return `FEHLER ${e.name} ${u}`}}));
+ o.textContent=r.join('\n\n')+'\nFERTIG'}
+addEventListener('hashchange',run);run();
+</script>
