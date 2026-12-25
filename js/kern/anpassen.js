@@ -24,7 +24,9 @@ export function InhaltWahl({ b }) {
 }
 const ZIELE = { schule: ['lernziel', 'Lernziel pro Woche in Minuten', 300], musik: ['uebeziel', 'Übeziel pro Woche in Minuten', 120], social: ['postziel', 'Videos pro Woche', 2] };
 const bestand = {};
-const ordnung = (b) => { const w = { o: [], aus: [], ...wert('anp.' + b, {}) }, alle = bestand[b] || []; return { o: [...w.o.filter((k) => alle.includes(k)), ...alle.filter((k) => !w.o.includes(k))], aus: w.aus }; };
+const ordnung = (b) => { const w = { o: [], aus: [], ...wert('anp.' + b, {}) }, alle = bestand[b] || []; const o = w.o.filter((k) => alle.includes(k)); if (!o.length) return { o: [...alle], aus: w.aus };
+  /* Neue Karten kommen an ihren vorgesehenen Platz, nicht ans Ende */
+  alle.forEach((k, i) => { if (!o.includes(k)) o.splice(i ? o.indexOf(alle[i - 1]) + 1 : 0, 0, k); }); return { o, aus: w.aus }; };
 function BereichDialog({ zu, b }) {
   const { o, aus } = ordnung(b), z = ZIELE[b], R = (REITER[b] || []).filter((x) => x[0]), ra = wert('reiterAus', {});
   return html`${['sport', 'musik'].includes(b) && html`<${InhaltWahl} b=${b} />`}${R.length > 0 && html`<div class="feld"><span>Reiter oben</span><${Auswahl} l=${R} aus=${ra[b] || []} tun=${(x) => setWert('reiterAus', { ...ra, [b]: x })} /></div>`}<h4>Karten der Übersicht</h4><p class="leise">Blende Karten aus oder ändere die Reihenfolge. Es geht nichts verloren.</p><${KartenWahl} l=${o.map((k) => [k, k])} aus=${aus} set=${(x) => setWert('anp.' + b, { o, aus, ...x })} />${z && html`<${Feld} name=${z[1]}><input type="number" min="1" max="3000" value=${wert(z[0], z[2])} onChange=${(e) => +e.target.value > 0 && setWert(z[0], +e.target.value)} /><//>`}<div class="finfuss"><${Knopf} art="haupt-k" onClick=${() => zu()}>Fertig<//><${Knopf} art="still" onClick=${() => { setWert('anp.' + b, {}); setWert('reiterAus', { ...wert('reiterAus', {}), [b]: [] }); }}>Standard wiederherstellen<//></div>`;
