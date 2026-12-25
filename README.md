@@ -1,6 +1,6 @@
 # Tagwerk
 
-Persönliche Startseite mit fünf Bereichen: Heute, Schule, Musik, Sport und Social Media. Läuft auf GitHub Pages, ohne Build-Schritt.
+Persönliche Startseite mit sechs Bereichen: Heute, Schule, Musik, Sport, Social Media und Schach. Läuft auf GitHub Pages, ohne Build-Schritt.
 
 https://chicken1887.github.io
 

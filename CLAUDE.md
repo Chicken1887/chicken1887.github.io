@@ -1,0 +1,85 @@
+# Tagwerk: Anleitung für Claude
+
+Persönliche Startseite mit sechs Bereichen: Heute, Schule, Musik, Sport, Social Media, Schach.
+Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `main` von selbst, meist in ein bis zwei Minuten.
+
+## Zusammenarbeit
+
+- Antworte auf Deutsch und einfach. Die Nutzer kennen sich mit GitHub, Firebase und Cloudflare kaum aus. Muss etwas von Hand eingerichtet werden, gib einzelne Schritte mit den genauen Knopfnamen.
+- Fertige, getestete Änderungen direkt nach `main` hochladen. Kein Pull Request nötig.
+- Oft arbeiten mehrere Chats gleichzeitig. Deshalb vor Beginn und direkt vor dem Hochladen `git pull --rebase origin main`. Bei Konflikten beide Seiten behalten, nie `--force`.
+- Commit-Nachricht auf Deutsch, eine Zeile, vorne der Bereich: `Musik: Noten suchen zuoberst`.
+- Sag am Ende kurz, was sich geändert hat, was du nicht testen konntest und dass die Seite einmal neu geladen werden muss.
+
+## Regeln, die nicht gebrochen werden dürfen
+
+1. **Das Repo ist öffentlich.** Keine Schlüssel, Passwörter, Namen, Adressen, Konto-IDs oder anderen persönlichen Angaben, auch nicht in Tests oder Commit-Nachrichten. Schlüssel liegen als Secrets im Worker, persönliche Daten im Konto.
+2. **Nicht ändern**, sonst muss vieles neu eingerichtet werden: Firebase-Projekt `edu-app-45a30`, Adresse des Workers, Adresse der Seite.
+3. **`sw.js` bei jeder Änderung an der Seite:** `V` um eins erhöhen. Neue Dateien zusätzlich in `KERN` eintragen, sonst fehlen sie offline.
+4. **Gespeicherte Daten nie unbrauchbar machen.** Sammlungen und Felder nicht umbenennen oder anders deuten. Neue Felder müssen fehlen dürfen. Die Zahl hinter einer Sammlung in `S` (`js/kern/store.js`) nie ändern.
+5. **Kein Build-Schritt**, kein npm, kein Framework außer dem mitgelieferten Preact. Neue Bibliotheken nur, wenn nötig, dann mit Lizenz in `js/lib/`.
+6. **Nur kostenlose Dienste.**
+
+## Aufbau
+
+| Pfad | Inhalt |
+| --- | --- |
+| `js/app.js` | Rahmen, Navigation (`gehe`), Seitenkopf (`Kopf`), Anmeldung |
+| `js/bereiche/` | ein Modul pro Bereich, größere Werkzeuge in eigenen Dateien |
+| `js/kern/ui.js` | Bausteine: `Knopf`, `Karte`, `Feld`, `Wahl`, `Segment`, `Sicher`, `Ring`, `Linie`, `dialog`, `toast`, `waehlen` |
+| `js/kern/store.js` | Speicher auf dem Gerät und Abgleich mit Firebase |
+| `js/kern/ki.js` | KI mit Gratis-Anbietern, der nächste springt ein |
+| `js/kern/quellen.js` | Daten aus dem Internet mit Zwischenspeicher |
+| `js/kern/icons.js` | alle Symbole. Ein fehlender Name meldet einen Fehler in der Konsole |
+| `js/kern/anpassen.js` | Karten der Übersichten ausblenden und sortieren |
+| `js/assistent.js`, `js/suche.js`, `js/einstellungen.js` | KI-Assistent, Suche, Einstellungen |
+| `cloudflare/worker.js` | nur eine Kopie des Codes im Worker `edu-ki` |
+| `firestore.rules` | nur eine Kopie der Regeln in Firebase |
+
+Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas neu baust, vieles gibt es schon.
+
+**Worker und Firestore-Regeln** gehen nicht automatisch online. Wer sie ändert, muss dem Nutzer Schritt für Schritt erklären, wie er sie bei Cloudflare oder Firebase einträgt. Wenn möglich ohne Änderung dort auskommen. Neue Worker-Funktionen: Versionsnummer erhöhen und in der Seite mit `workerStand()` prüfen, damit sie auch mit dem alten Worker läuft.
+
+## Speicher
+
+- Lesen: `liste('stuecke')`, `hole('stuecke', id)`, `wert('uebeziel', 120)`
+- Schreiben: `setze`, `aendere(sammlung, id, teil)`, `loesche`, `setWert`. Der Abgleich läuft danach von selbst.
+- Neue Sammlung: in `S` eintragen, mit einer Zahl für die Anzahl der Dokumente. Firestore erlaubt höchstens 1 MB pro Dokument.
+- Anhänge bis etwa 680 KB nach `dateien`, größere nur auf dem Gerät mit `cacheSetze`.
+- Tage sind Texte wie `2026-12-28`, Uhrzeiten wie `07:10` (`js/kern/zeit.js`).
+
+## Oberfläche
+
+- Zuerst fürs iPhone (390 px breit), dann iPad. Hell und dunkel müssen beide lesbar sein.
+- **Wenig auf einmal zeigen.** Höchstens fünf bis sechs Reiter pro Bereich. Neues lieber in eine bestehende Oberkategorie, mit `Segment` als Unterpunkt oder in `<details>` eingeklappt. Funktionen beim Aufräumen nicht streichen.
+- Adressen wie `#/musik/noten` gleich lassen, auch wenn sich Reiter ändern.
+- Farben nur über die Variablen in `css/app.css` (`--a` kräftig, `--b` helle Fläche, `--fl` Karte, `--tinte` Text, `--leise` Nebentext).
+- Karten einer Übersicht werden am Titel erkannt. Ein neuer Titel setzt die Einstellung des Nutzers für diese Karte zurück.
+- Texte: Deutsch, du-Form, kurz. Fehlermeldungen sagen, was der Nutzer tun kann. Löschen immer mit `Sicher`.
+- Schätzungen als Schätzungen kennzeichnen, zum Beispiel bei Noten-Erkennung und Können messen.
+
+## Code
+
+- ES-Module, `html`-Vorlagen von Preact, deutsche Namen, dichter Stil wie im Bestand. Kommentare nur, wo der Grund nicht offensichtlich ist.
+- Fehler als `throw { msg: 'Text für den Nutzer' }`, angezeigt mit `toast`.
+- Fremde Inhalte nie als HTML einsetzen.
+
+## Testen
+
+`python3 -m http.server 8000` starten und mit einem Browser (zum Beispiel Playwright mit Chrome) prüfen:
+
+1. Ohne Anmeldung öffnen: `localStorage.setItem('tagwerk.ohne', '1')`, Service Worker im Test blockieren.
+2. Den geänderten Ablauf einmal ganz durchspielen, danach neu laden und schauen, ob alles gespeichert ist.
+3. Keine Fehler in der Konsole, bei 390 px kein seitliches Scrollen, hell und dunkel ansehen.
+4. Nach dem Hochladen prüfen, ob `https://chicken1887.github.io/sw.js` die neue Nummer zeigt.
+
+Was eine Anmeldung oder den Worker braucht (IMSLP, Mutopia, YouTube-Suche, Untis, Garmin), lässt sich so nicht testen. Sag das dazu.
+
+## Bekannte Grenzen
+
+- YouTube gibt den Ton nicht heraus, nur Einbetten geht.
+- IMSLP lässt Dateien nicht direkt laden. Der Nutzer lädt sie dort herunter und legt sie ein.
+- Stockfish und Tonerkennung rechnen auf dem Gerät. Die Seite muss dabei offen bleiben.
+- `/chicken1887.github.io-KI/` ist die getrennte Seite für Freunde und gehört nicht zu diesem Repo.
+
+Ändert sich etwas Grundsätzliches, halte diese Datei aktuell und kurz.
