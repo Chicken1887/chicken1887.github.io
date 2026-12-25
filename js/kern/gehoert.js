@@ -2,9 +2,9 @@
    Rückgabe: Notenmodell des Komponisten und Messwerte für die geschätzte Genauigkeit */
 import { ausMidi, TONARTEN, taktLaenge } from '../bereiche/noten.js';
 const RATE = 22050; let lib = null, netz = null;
-export async function toene(blob, sag = () => {}) {
+export async function toene(blob, sag = () => {}, max = 180) {
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext, c = new AC(); let a; try { a = await c.decodeAudioData(await blob.arrayBuffer()); } finally { c.close?.(); }
-  if (a.duration < 1) throw { msg: 'Die Aufnahme ist zu kurz.' }; const dauer = Math.min(180, a.duration), o = new OfflineAudioContext(1, Math.ceil(dauer * RATE), RATE), q = o.createBufferSource(); q.buffer = a; q.connect(o.destination); q.start(); const m = (await o.startRendering()).getChannelData(0);
+  if (a.duration < 1) throw { msg: 'Die Aufnahme ist zu kurz.' }; const dauer = Math.min(max, a.duration), o = new OfflineAudioContext(1, Math.ceil(dauer * RATE), RATE), q = o.createBufferSource(); q.buffer = a; q.connect(o.destination); q.start(); const m = (await o.startRendering()).getChannelData(0);
   let sp = 0; for (const x of m) sp = Math.max(sp, Math.abs(x)); if (sp < 0.004) throw { msg: 'Die Aufnahme ist fast stumm. Prüfe das Mikrofon.' }; const f = 0.7 / sp; for (let i = 0; i < m.length; i++) m[i] = m[i] * f + (Math.random() - 0.5) * 0.012;      // leises Rauschen, sonst meldet das Netz in völliger Stille Geistertöne
   /* Lautstärke in Schritten von 50 ms: In Pausen erfindet das Netz Töne, die fallen später weg */
   const S = Math.round(RATE / 20), E = Array.from({ length: Math.ceil(m.length / S) }, (_, i) => Math.sqrt(m.subarray(i * S, i * S + S).reduce((a, b) => a + b * b, 0) / S)), laut = [...E].sort((a, b) => b - a)[Math.floor(E.length * 0.1)], da = (t) => Math.max(...E.slice(Math.floor(t * 20), Math.floor(t * 20) + 4)) > laut * 0.05;
