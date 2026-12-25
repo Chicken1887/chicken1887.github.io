@@ -1,0 +1,15 @@
+// Nur nötig, wenn Cloudflare den Worker bei jeder Änderung selbst aus diesem Repository holen soll
+// (Cloudflare: Worker edu-ki, Settings, Builds, Connect, Ordner "cloudflare", Deploy command "npx wrangler deploy").
+// Secrets bleiben dabei erhalten. Hier stehen nie Schlüssel.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "edu-ki",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "keep_vars": true,
+  "ai": { "binding": "AI" },
+  "kv_namespaces": [{ "binding": "SPEICHER" }],
+  "triggers": { "crons": ["* * * * *"] }
+}
