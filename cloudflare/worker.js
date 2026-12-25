@@ -1,4 +1,4 @@
-/* Tagwerk-Worker, Version 2. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
+/* Tagwerk-Worker, Version 3. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
    die einen geheimen Schlüssel brauchen oder keinen direkten Zugriff aus dem Browser erlauben.
    Schlüssel stehen NIE in diesem Code, sondern unter Settings > Variables and Secrets.
 
@@ -7,6 +7,7 @@
    Secrets:   ERLAUBT   Konto-IDs, die den Worker benutzen dürfen, mit Komma getrennt (steht in Tagwerk unter Einstellungen)
               GROQ_KEY, OPENROUTER_KEY, NVIDIA_KEY, GEMINI_KEY   weitere KI-Anbieter, alle freiwillig
               YOUTUBE_KEY, GARMIN_KEY, INSTAGRAM_TOKEN           Verbindungen, alle freiwillig
+              UNTIS     der graue Text aus WebUntis, Freigaben, Zugriff über Untis Mobile (Schule, Url, Benutzer, Schlüssel)
    Cron:      * * * * *  nur für Push-Mitteilungen */
 const SEITE = 'https://chicken1887.github.io';       // nur diese Seite darf den Worker benutzen
 const PROJEKT = 'edu-app-45a30';                     // Firebase-Projekt der Konten
@@ -117,6 +118,36 @@ async function garmin(env, { pfad, p }) {
   if (!env.GARMIN_KEY) throw krach('einrichten', 501); if (!GP.some((x) => x.test(pfad || ''))) throw krach('anfrage'); const q = new URLSearchParams(Object.entries(p || {}).map(([k, v]) => [k, String(v).slice(0, 80)]));
   for (const neu of [false, true]) { const r = await fetch(`${GHOST}${pfad}${q.size ? '?' + q : ''}`, { headers: { Authorization: 'Bearer ' + (await garminToken(env, neu)), Accept: 'application/json' }, signal: AbortSignal.timeout(20000) }); if (r.status === 401 && !neu) continue; if (r.status === 204) return {}; if (!r.ok) throw krach('quelle', 502, r.status === 429 ? 'Garmin bittet um eine Pause. Versuch es später.' : 'Garmin hat diese Daten nicht geliefert.'); return new Response(r.body, { headers: { ...kopf, 'Content-Type': 'application/json' } }); }
 }
+/* WebUntis über den Zugang der Untis-App: nur lesen, nur der eigene Plan. Aus dem Schlüssel entsteht alle 30 Sekunden ein Einmalcode */
+export function untisDaten(s) {
+  s = String(s || '').trim(); let d;
+  if (/^untis:/i.test(s)) { const p = new URLSearchParams(s.split('?')[1]); d = [p.get('url'), p.get('school'), p.get('user'), p.get('key')]; } else if (/Benutzer:|User:/i.test(s)) { const f = (n) => (s.match(new RegExp(`(?:${n}):\\s*(.*?)\\s*(?=Schulnummer:|School ?number:|Schule:|School:|Url:|Benutzer:|User:|Schlüssel:|Key:|$)`, 'is')) || [])[1]; d = [f('Url'), f('Schule|School'), f('Benutzer|User'), f('Schlüssel|Key')]; } else d = s.split(/[,;\n]+/);
+  const [host, schule, user, key] = d.map((x) => String(x || '').trim()); const h = host.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase(), k = key?.replace(/\s/g, '').toUpperCase();
+  return /^[\w-]+\.webuntis\.com$/.test(h) && schule && user && /^[A-Z2-7]{8,}=*$/.test(k || '') ? { host: h, schule, user, key: k } : null;
+}
+export async function einmalcode(key, zeit) {
+  let bits = ''; for (const c of key.replace(/=/g, '')) bits += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0');
+  const roh = Uint8Array.from(bits.match(/.{8}/g), (x) => parseInt(x, 2)), z = new DataView(new ArrayBuffer(8)); z.setUint32(4, Math.floor(zeit / 30000));
+  const m = new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', roh, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']), z.buffer)); return (new DataView(m.buffer).getUint32(m[19] & 15) & 0x7fffffff) % 1e6;
+}
+let ut = null;
+async function untis(env) {
+  if (!env.UNTIS) throw krach('einrichten', 501); const z = untisDaten(env.UNTIS); if (!z) throw krach('einrichten', 501, 'Der Text in UNTIS ist unvollständig. Nötig sind Schule, Url, Benutzer und Schlüssel.');
+  if (ut?.quelle === env.UNTIS && Date.now() - ut.zeit < 120000) return ut.d;
+  const frag = async (method, p) => {
+    const clientTime = Date.now(); let r, j; try { r = await fetch(`https://${z.host}/WebUntis/jsonrpc_intern.do?m=${method}&school=${encodeURIComponent(z.schule)}&v=i2.2`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20000), body: JSON.stringify({ id: 'tagwerk', jsonrpc: '2.0', method, params: [{ ...p, auth: { user: z.user, otp: await einmalcode(z.key, clientTime), clientTime } }] }) }); j = await r.json(); } catch { throw krach('quelle', 502, 'WebUntis hat nicht geantwortet.'); }
+    if (j.error || !j.result) { const c = j.error?.code; console.log('Untis', method, c); throw krach('quelle', 502, [-8504, -8502, -8998].includes(c) ? 'WebUntis lehnt den Zugang ab. Prüfe Benutzer und Schlüssel in UNTIS.' : c === -8500 ? 'WebUntis kennt die Schule nicht. Prüfe UNTIS.' : `WebUntis hat die Anfrage abgelehnt${c ? ` (Code ${c})` : ''}.`); } return j.result;
+  };
+  const a = await frag('getUserData2017', { elementId: 0, deviceOs: 'AND', deviceOsVersion: '' }), u = a.userData || {}, md = a.masterData || {}, tag = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), h = tag(0);
+  let id = u.elemId, type = u.elemType; if (!type || !(id > 0)) { const k = (md.klassen || []).find((x) => x.name?.toLowerCase() === z.user.toLowerCase()); id = u.klassenIds?.[0] || k?.id; type = 'CLASS'; } if (!id) throw krach('quelle', 502, 'WebUntis zeigt diesem Zugang keinen Stundenplan.');
+  let startDate = tag(-7), endDate = tag(28); const j = (md.schoolyears || []).find((x) => x.startDate <= h && x.endDate >= h); if (j) { if (startDate < j.startDate) startDate = j.startDate; if (endDate > j.endDate) endDate = j.endDate; }
+  const t = await frag('getTimetable2017', { id, type, startDate, endDate, masterDataTimestamp: 0, timetableTimestamp: 0, timetableTimestamps: [] }), M = (n) => new Map([...(md[n] || []), ...(t.masterData?.[n] || [])].map((x) => [x.id, x])), F = M('subjects'), R = M('rooms');
+  const d = (t.timetable?.periods || []).filter((p) => !(p.is || []).some((x) => /OFFICE|BREAK/.test(x))).map((p) => {
+    const e = (n) => (p.elements || []).filter((x) => x.type === n), f = e('SUBJECT').map((x) => F.get(x.id) || F.get(x.orgId)).filter(Boolean), r = e('ROOM').map((x) => R.get(x.id)?.name).filter(Boolean), is = p.is || [], tx = p.text || {};
+    return { id: 'u' + p.id, tag: p.startDateTime.slice(0, 10), von: p.startDateTime.slice(11, 16), bis: p.endDateTime.slice(11, 16), t: f.map((x) => x.longName || x.name).join(', ') || tx.lesson || tx.info || 'Stunde', kurz: f.map((x) => x.name).join(' '), ort: r.join(', '), x: [is.includes('EXAM') ? 'Prüfung' : '', tx.substitution, tx.info, f.length ? tx.lesson : ''].filter(Boolean).join(' · '), weg: is.includes('CANCELLED'), anders: is.includes('IRREGULAR') };
+  }).sort((q, w) => (q.tag + q.von < w.tag + w.von ? -1 : 1));
+  const o = { art: type, stunden: d }; ut = { quelle: env.UNTIS, zeit: Date.now(), d: o }; return o;
+}
 async function igToken(env) { return (await env.SPEICHER?.get('ig')) || env.INSTAGRAM_TOKEN; }
 async function instagram(env) {
   if (!env.INSTAGRAM_TOKEN) throw krach('einrichten', 501); const t = await igToken(env), G = async (x) => { const r = await fetch(`https://graph.instagram.com/${x}&access_token=${encodeURIComponent(t)}`, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw krach('quelle', 502, 'Instagram lehnt den Zugang ab. Der Token gilt 60 Tage, erstelle einen neuen.'); return r.json(); };
@@ -176,7 +207,7 @@ async function runde(env, jetzt = new Date()) {
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: kopf });
-    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 2, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
+    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 3, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
     if (req.headers.get('Origin') !== SEITE) return antwort({ fehler: 'seite' }, 403);
     try {
       const uid = await konto((req.headers.get('Authorization') || '').replace(/^Bearer /, '')); if (!uid) throw krach('login', 401);
@@ -184,7 +215,7 @@ export default {
       if (+(req.headers.get('Content-Length') || 0) > 12e6) throw krach('gross', 413);
       let b; try { b = await req.json(); } catch { throw krach('anfrage'); } const pfad = new URL(req.url).pathname.replace(/^\/+|\/+$/g, ''); let r;
       const privat = () => { if (!frei) throw krach('konto', 403, 'Trag zuerst deine Konto-ID im Worker unter ERLAUBT ein.'); };
-      if (pfad === '') { zaehle(uid, 'ki'); const bl = Array.isArray(b?.bilder) ? b.bilder : []; if (typeof b?.text !== 'string' || !b.text) throw krach('anfrage'); r = await ki(env, { verlauf: [{ role: 'user', content: bl.length ? [{ type: 'text', text: b.text }, ...bl.map((url) => ({ type: 'image_url', image_url: { url } }))] : b.text }], stufe: 'stark', max: 8000, warm: 0.3 }); } else if (pfad === 'ki') { zaehle(uid, 'ki'); r = await ki(env, b); } else if (pfad === 'hoer') { zaehle(uid, 'hoer'); r = await hoer(env, b); } else if (pfad === 'hole') { zaehle(uid, 'hole'); r = await hole(env, b, frei); } else if (pfad === 'youtube') { zaehle(uid, 'youtube'); r = await youtube(env, b); } else if (pfad === 'garmin') { privat(); zaehle(uid, 'garmin'); r = await garmin(env, b); } else if (pfad === 'instagram') { privat(); zaehle(uid, 'garmin'); r = await instagram(env); } else if (/^push\/(an|aus|plan|test)$/.test(pfad)) { privat(); zaehle(uid, 'push'); r = await push(env, uid, pfad.slice(5), b); } else throw krach('anfrage', 404);
+      if (pfad === '') { zaehle(uid, 'ki'); const bl = Array.isArray(b?.bilder) ? b.bilder : []; if (typeof b?.text !== 'string' || !b.text) throw krach('anfrage'); r = await ki(env, { verlauf: [{ role: 'user', content: bl.length ? [{ type: 'text', text: b.text }, ...bl.map((url) => ({ type: 'image_url', image_url: { url } }))] : b.text }], stufe: 'stark', max: 8000, warm: 0.3 }); } else if (pfad === 'ki') { zaehle(uid, 'ki'); r = await ki(env, b); } else if (pfad === 'hoer') { zaehle(uid, 'hoer'); r = await hoer(env, b); } else if (pfad === 'hole') { zaehle(uid, 'hole'); r = await hole(env, b, frei); } else if (pfad === 'youtube') { zaehle(uid, 'youtube'); r = await youtube(env, b); } else if (pfad === 'garmin') { privat(); zaehle(uid, 'garmin'); r = await garmin(env, b); } else if (pfad === 'untis') { privat(); zaehle(uid, 'hole'); r = await untis(env); } else if (pfad === 'instagram') { privat(); zaehle(uid, 'garmin'); r = await instagram(env); } else if (/^push\/(an|aus|plan|test)$/.test(pfad)) { privat(); zaehle(uid, 'push'); r = await push(env, uid, pfad.slice(5), b); } else throw krach('anfrage', 404);
       return r instanceof Response ? r : antwort(r);
     } catch (e) { if (!e?.fehler) console.log(String(e?.message || e).slice(0, 200)); return antwort({ fehler: e?.fehler || 'intern', ...(e?.text ? { text: e.text } : {}) }, e?.status || 500); }
   },

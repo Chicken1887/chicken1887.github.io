@@ -1,6 +1,6 @@
 /* Führt Stundenplan, Termine, Spielplan, Prüfungen und alles andere mit Datum zusammen */
 import { liste, hole, wert } from './store.js';
-import { useQuelle, kalenderAbo, bfv, ferien } from './quellen.js';
+import { useQuelle, kalenderAbo, untisApp, bfv, ferien } from './quellen.js';
 import { heute, plus, wtag, abstand, minuten, datum, montag, kw, jetzt, uhr } from './zeit.js';
 
 export const fach = (id) => (id && hole('faecher', id)) || null;
@@ -16,7 +16,7 @@ export function fachAus(text) {
 export const useFerien = () => useQuelle('ferien:DE-BY', () => ferien(), { alle: 86400, titel: 'Ferien und Feiertage' });
 export const freiAm = (q, tag) => { const d = q?.d; if (!d) return null; return d.feiertage.find((f) => tag >= f.von && tag <= f.bis) || d.ferien.find((f) => tag >= f.von && tag <= f.bis) || null; };
 
-export const useUntis = () => { const u = wert('untis', ''); return useQuelle(u ? 'untis:' + u : null, () => kalenderAbo(u), { alle: 600, titel: 'WebUntis' }); };
+export const useUntis = () => { const u = wert('untis', ''); return useQuelle(u ? 'untis:' + u : null, () => (u === 'app' ? untisApp() : kalenderAbo(u)), { alle: 600, titel: 'WebUntis' }); };
 export function useAbos() {
   const l = wert('kalender', []).filter((k) => k.an !== false);
   return useQuelle(l.length ? 'abos:' + l.map((k) => k.id + k.url).join() : null, async () => { const r = await Promise.allSettled(l.map((k) => kalenderAbo(k.url))); if (r.every((x) => x.status === 'rejected')) throw r[0].reason; return r.flatMap((x, i) => (x.status === 'fulfilled' ? x.value.map((e) => ({ ...e, kal: l[i].id, farbe: l[i].farbe, kn: l[i].name })) : [])); }, { alle: 900, titel: 'Kalender-Abos' });
@@ -27,9 +27,11 @@ export const useBfv = () => { const t = wert('bfv', ''); return useQuelle(t ? 'b
 export const woche = (tag) => (kw(tag) % 2 ? 'A' : 'B');
 export function stunden(tag, untis, fer) {
   const frei = freiAm(fer, tag), basis = liste('stunden').filter((s) => s.wt === wtag(tag) && (!s.woche || s.woche === woche(tag))).sort((a, b) => minuten(a.von) - minuten(b.von));
-  const u = untis?.d?.filter((e) => e.tag === tag && e.von), hatUntis = untis?.d?.length && Math.abs(abstand(tag)) < 60;
+  const u = untis?.d?.filter((e) => e.tag === tag && e.von), hatUntis = untis?.d?.length && tag >= untis.d[0].tag && tag <= untis.d.at(-1).tag;
   if (hatUntis) {
-    const l = u.map((e) => { const f = fachAus(e.t) || fachAus(e.x), b = basis.find((s) => minuten(s.von) < minuten(e.bis) && minuten(s.bis) > minuten(e.von)); return { id: e.id, tag, von: e.von, bis: e.bis, fach: f?.id || '', t: f?.name || e.t, roh: e.t, raum: e.ort, info: e.x, status: e.weg ? 'entfall' : b && f && b.fach && b.fach !== f.id ? 'neu' : b && b.raum && e.ort && b.raum !== e.ort ? 'raum' : '' }; });
+    let l = u.map((e) => { const f = fachAus(e.t) || fachAus(e.kurz) || fachAus(e.x), b = basis.find((s) => minuten(s.von) < minuten(e.bis) && minuten(s.bis) > minuten(e.von)); return { id: e.id, tag, von: e.von, bis: e.bis, fach: f?.id || '', t: f?.name || e.t, roh: e.t, raum: e.ort, info: e.x, status: e.weg ? 'entfall' : b && f && b.fach && b.fach !== f.id ? 'neu' : b && b.raum && e.ort && b.raum !== e.ort ? 'raum' : e.anders ? 'neu' : '' }; });
+    /* Klassenzugang zeigt parallele Kurse: steht im eigenen Plan, welcher deiner ist, bleibt nur der */
+    l = l.filter((e) => { const b = basis.find((s) => minuten(s.von) < minuten(e.bis) && minuten(s.bis) > minuten(e.von)); return !b?.fach || e.fach === b.fach || !l.some((q) => q.fach === b.fach && q.status !== 'entfall' && minuten(q.von) < minuten(e.bis) && minuten(q.bis) > minuten(e.von)); });
     if (!frei && u.length) for (const s of basis) if (!l.some((e) => minuten(s.von) < minuten(e.bis) && minuten(s.bis) > minuten(e.von))) l.push({ ...s, id: s.id + tag, tag, t: fach(s.fach)?.name || s.t || 'Stunde', status: 'entfall' });
     return l.sort((a, b) => minuten(a.von) - minuten(b.von));
   }
