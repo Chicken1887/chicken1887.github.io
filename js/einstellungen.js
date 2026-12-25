@@ -13,6 +13,7 @@ import { InhaltWahl } from './kern/anpassen.js';
 import { vorschlagWeg } from './kern/konto.js';
 import { SeiteOpt } from './bereiche/heute.js';
 import { garminAbgleich } from './kern/garmin.js';
+import { usePro, proPruefen, proStart, auftraege, lang, ProListe } from './kern/claudepro.js';
 const gehe = (...a) => globalThis.tagwerk.gehe(...a), zeit = (t) => new Date(t).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const Schritte = ({ l }) => html`<ol class="schritte">${l.map((x) => html`<li>${x}</li>`)}</ol>`;
 const Zustand = ({ s, t }) => html`<span class=${'zust ' + s}>${t || { an: 'läuft', aus: 'nicht verbunden', halb: 'fehlt noch etwas' }[s]}</span>`;
@@ -20,10 +21,18 @@ const Ext = ({ u, children }) => html`<a href=${u} target="_blank" rel="noopener
 const Verb = ({ titel, i, s, t, x, children, auf }) => html`<details class="karte verb" open=${auf}><summary><${Icon} n=${i} /><span><b>${titel}</b><small>${x}</small></span><${Zustand} s=${s} t=${t} /></summary><div class="stapel">${children}</div></details>`;
 const Geheim = ({ n }) => html`Öffne im Worker <b>Settings</b>, dann <b>Variables and Secrets</b>, tippe auf <b>Add</b>, wähle als Typ <b>Secret</b>, trag als Namen <code>${n}</code> ein, füge den Schlüssel ein und tippe auf <b>Deploy</b>.`;
 
+/* Erscheint nur, wenn der Worker „claude-pro“ dieses Konto bestätigt hat */
+function ClaudePro() {
+  const st = usePro(), [l, s] = useState(false), t = wert('proTest'), [auf] = useState(!t), an = auftraege().some((x) => x.art === 'test' && !x.f); if (!st) return null;
+  const los = async () => { s(true); try { await proStart({ art: 'test', t: 'Verbindung testen', text: 'Das ist nur ein Verbindungstest. Schreib als Ergebnis genau einen kurzen, freundlichen Satz auf Deutsch, in dem das Wort Tagwerk vorkommt.' }); toast('Der Test läuft. Das dauert meist ein paar Minuten.', { ms: 6000 }); } catch (e) { toast(e?.msg || 'Das hat nicht geklappt.', { art: 'warn', ms: 9000 }); } s(false); };
+  return html`<${Verb} titel="Claude Pro" i="sparkles" s=${st.bereit && t ? 'an' : 'halb'} t=${!st.bereit ? '' : t ? '' : 'noch testen'} x="Große Aufgaben über dein eigenes Abo. Sieht nur dein Konto" auf=${auf}>
+    ${st.bereit ? html`<p>Du wählst Claude Pro bei jeder Aufgabe selbst aus, zum Beispiel beim Komponieren. Voreingestellt bleibt immer die Edu-KI. Heute sind noch ${st.frei} von ${st.grenze} Starts frei.</p><div class="reihe"><${Knopf} i="play" disabled=${l || an || !st.frei} onClick=${los}>${an ? 'Test läuft …' : 'Verbindung testen'}<//></div>${t && html`<p class="leise">Letzter Test ${zeit(t.zeit)}: Die Antwort kam nach ${lang(t.dauer)}.</p>`}<p class="leise klein">Jeder Start verbraucht dein Pro-Kontingent, auch der Test.</p>` : html`<p>Im Worker <code>claude-pro</code> fehlt noch: ${[!st.db && 'die Datenbank (DB)', !st.url && 'START_URL', !st.schluessel && 'START_TOKEN'].filter(Boolean).join(', ')}.</p>`}<${ProListe} art="test" nackt /><//>`;
+}
+
 const FREUNDE = 'https://chicken1887.github.io/chicken1887.github.io-KI/';
 const einladung = () => { let c = wert('einladung', ''); if (!c) { c = [...crypto.getRandomValues(new Uint8Array(18))].map((x) => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join(''); setWert('einladung', c); } return c; };
 function Verbindungen() {
-  const [st, ss] = useState(worker.stand), [l, sl] = useState(false), neu = async () => { sl(true); ss({ ...(await workerStand(true)) }); sl(false); }; useEffect(() => { neu(); }, []);
+  const [st, ss] = useState(worker.stand), [l, sl] = useState(false), neu = async () => { sl(true); ss({ ...(await workerStand(true)) }); await proPruefen(true); sl(false); }; useEffect(() => { neu(); }, []);
   const v2 = st?.version >= 2, w = v2 && st.erlaubt ? 'an' : 'halb', K = wert('kalender', []), un = wert('untis', ''), [u, su] = useState(un), kp = pushStatus(), id = konto()?.uid;
   const pruefKal = async (url, dann) => { if (!/^(https|webcals?):\/\//i.test(url)) return toast('Die Adresse beginnt mit https:// oder webcal://', { art: 'warn' }); try { const e = await kalenderAbo(url); dann(); toast(`Verbunden, ${pl(e.length, 'Termin', 'Termine')} gefunden`); } catch (e) { if (e.code === 'worker' || e.code === 'login') { dann(); toast('Gespeichert. Die Termine kommen, sobald der neue Worker läuft und du angemeldet bist.', { ms: 6000 }); } else toast(e.msg, { art: 'warn', ms: 6000 }); } };
   return html`<div class="reihe zw"><p class="leise" style="flex:1">Alles hier ist kostenlos. Schlüssel gehören nur in deinen Cloudflare-Worker, nie auf diese Seite.</p><${Knopf} art="klein" i="refresh-cw" disabled=${l} onClick=${neu}>Neu prüfen<//></div>
@@ -35,6 +44,7 @@ function Verbindungen() {
       <${Schritte} l=${[html`Öffne <${Ext} u="https://claude.ai/settings/billing">claude.ai<//> im Browser, nicht in der App: <b>Settings</b>, <b>Billing</b>, Abschnitt <b>API credits</b>. Verknüpfe dort eine Console-Organisation, oder leg dabei eine an. Das geht nur einmal und erst ab dem achten Tag im Abo.`, html`Öffne <${Ext} u="https://platform.claude.com/settings/keys">platform.claude.com, API keys<//>, tippe auf <b>Create key</b> und kopiere den Schlüssel. Er wird nur einmal gezeigt.`, html`<${Geheim} n="CLAUDE_KEY" />`, html`Tippe oben auf <b>Neu prüfen</b>. Steht hier „läuft“, antwortet überall Claude.`]} />
       ${st?.claude && html`<${Feld} name="Modell für längere Fragen" hinweis="Kurze Aufgaben erledigt immer Haiku, das spart Guthaben."><${Wahl} value=${wert('claudeModell', 'sonnet')} onChange=${(e) => setWert('claudeModell', e.target.value)} optionen=${CLAUDE_MODELLE} /><//>`}
       <p class="leise klein">Lass <b>Auto-reload</b> in der Console aus, dann kann nie mehr abgebucht werden als das Guthaben. Ist es leer, übernehmen die Gratis-KIs. Der Worker lässt höchstens 300 Fragen und 60 Netzsuchen am Tag zu und gibt Claude nur Konten aus <code>ERLAUBT</code>. Den Schlüssel nie in einen Chat schreiben.</p><//>
+    <${ClaudePro} />
     <${Verb} titel="WebUntis" i="graduation-cap" s=${un ? (un === 'app' ? st?.untis : v2) ? 'an' : 'halb' : st?.untis ? 'halb' : 'aus'} t=${un && !v2 ? 'wartet auf Worker' : !un && st?.untis ? 'noch einschalten' : ''} x="Stundenplan mit Vertretungen und Ausfällen">
       <${Schritte} l=${[html`Öffne <${Ext} u="https://webuntis.com">webuntis.com<//> im Browser und melde dich an. Tippe unten links auf deinen Namen, dann <b>Freigaben</b>, dann <b>Zugriff über Untis Mobile</b> anzeigen.`, 'Markiere im Fenster den ganzen grauen Text von Schulnummer bis Schlüssel und kopiere ihn.', html`<${Geheim} n="UNTIS" />`, html`Tippe hier auf <b>Stundenplan verbinden</b>.`]} />
       <div class="reihe"><${Knopf} art="haupt-k" i="graduation-cap" disabled=${!st?.untis} onClick=${async () => { try { const l = await untisApp(); setWert('untis', 'app'); su(''); toast(`Verbunden, ${pl(l.length, 'Stunde', 'Stunden')} gefunden`); } catch (e) { toast(e.msg || 'Das hat nicht geklappt.', { art: 'warn', ms: 7000 }); } }}>${un === 'app' ? 'Verbindung prüfen' : 'Stundenplan verbinden'}<//>${un && html`<${Knopf} art="still" onClick=${() => { setWert('untis', ''); su(''); toast('Getrennt'); }}>Trennen<//>`}</div>

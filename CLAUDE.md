@@ -31,6 +31,7 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/kern/ui.js` | Bausteine: `Knopf`, `Karte`, `Feld`, `Wahl`, `Segment`, `Sicher`, `Ring`, `Linie`, `dialog`, `toast`, `waehlen` |
 | `js/kern/store.js` | Speicher auf dem Gerät und Abgleich mit Firebase |
 | `js/kern/ki.js` | KI: Claude über den Worker, wenn eingerichtet, sonst Gratis-Anbieter, der nächste springt ein |
+| `js/kern/claudepro.js` | Claude Pro: große Aufgaben über das eigene Abo, Auswahl, Nachfrage, Aufträge abholen |
 | `js/kern/gesund.js` | Gesundheit rechnen: eigener Normalbereich, Zusammenhänge, Schlafenszeit, täglicher Bericht mit Studien |
 | `js/bereiche/gesundheit.js` | die Karten dazu, benutzt von `sport.js` und `heute.js` |
 | `js/bereiche/ich.js` | Bereich „Ich“ mit eigenem Passwort. `js/kern/tresor.js` verschlüsselt, `ichlesen.js` liest Dateien, `ichrechnen.js` rechnet Befunde, `ichki.js` schreibt den Bericht, `ichstudien.js` enthält die geprüften Studien |
@@ -41,6 +42,7 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/kern/anpassen.js` | Karten der Übersichten ausblenden und sortieren |
 | `js/assistent.js`, `js/suche.js`, `js/einstellungen.js` | KI-Assistent mit Fragezeile (`Frag`) unter jedem Bereichskopf, Suche, Einstellungen |
 | `cloudflare/worker.js` | nur eine Kopie des Codes im Worker `edu-ki` |
+| `cloudflare/claude-pro.js` | nur eine Kopie des Codes im Worker `claude-pro` |
 | `firestore.rules` | nur eine Kopie der Regeln in Firebase |
 
 Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas neu baust, vieles gibt es schon.
@@ -69,6 +71,7 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 - **Gesundheit:** Garmin steht im Mittelpunkt. Gerechnet wird auf dem Gerät. An die KI gehen Werte nur nach Zustimmung (`wert('kiGesundheit')`), der Bericht entsteht einmal am Tag. Zusammenhänge nur zeigen, wenn sie den Zufallstest bestehen, und nie als Ursache ausgeben. Keine Diagnosen, Kalorien oder Gewichtsziele.
 - **Ich:** Sammlung `ich` enthält nur verschlüsselte Einträge (`iv`, `c`). Nichts daraus unverschlüsselt speichern, auch nicht im Assistenten, in der Suche oder im Protokoll. Nachrichten anderer nur zählen, nie speichern oder an die KI geben. KI-Aufrufe hier und mit Gesundheitswerten immer mit `privat: true` (nur Claude, Groq, Cloudflare). Jede Aussage braucht einen Beleg, keine Diagnosen.
 - **Claude:** läuft nur über den Worker (Secret `CLAUDE_KEY`, ab Version 7, nur für das eigene Konto). Artifacts lassen sich hier nicht einbetten.
+- **Claude Pro:** Eigener Worker `claude-pro`, getrennt von `edu-ki`. Er startet eine geplante Aufgabe in Claude, die im privaten Repo `claude-pro` arbeitet und die Antwort zurückschickt. Drei Regeln gelten immer: Voreingestellt ist die Edu-KI und nichts wechselt automatisch zu Claude Pro. Sichtbar ist es nur, wenn der Worker das Konto bestätigt hat (`usePro()`). Nie in die Seite der Freunde übernehmen, dort auch nicht erwähnen. Neue Aufgabenarten: Eintrag in `FERTIG` und eine `ProWahl` mit `ProFrage` davor.
 - **Musik:** Schwerpunkt ist Digitalisieren, Komponieren und Planen. Geübt wird am echten Klavier. Keine Übungen, bei denen man nach Noten auf der Bildschirm-Klaviatur spielt.
 
 ## Code

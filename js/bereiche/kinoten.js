@@ -2,7 +2,8 @@
 import { html, Knopf, Feld, Wahl, Segment, dialog, toast, pl, useState, useEffect, useRef } from '../kern/ui.js';
 import { uid } from '../kern/store.js';
 import { audio } from '../kern/ton.js';
-import { kiJson } from '../kern/ki.js';
+import { kiJson, alsJson } from '../kern/ki.js';
+import { usePro, proStart, ProWahl, ProFrage } from '../kern/claudepro.js';
 import { abcjs, zuAbc, midi, ausMidi, vz, klingt, taktLaenge, takteVon, fuege, anzahlTakte, ausschnitt, notenSpielen, TONARTEN } from './noten.js';
 
 /* ---------- Noten als Text ---------- */
@@ -84,6 +85,27 @@ export async function komponiere({ wunsch, ton, takt, n, haende = 2 }, abbruch) 
   const wahl = TONARTEN.some((t) => t[0] === j.ton) ? j.ton : null, tn = ton || wahl || 'C', m = Math.min(n, j.akkorde.length, j.melodie.length), t = baue(j, { T: T0, ton: tn, n: m, wunsch });
   return { l: { id: uid(), t: String(j.titel || 'Neues Stück').slice(0, 80), wer: '', ton: tn, takt: takt || '4/4', tempo: Math.max(40, Math.min(220, +j.tempo || 90)), akk: Object.fromEntries(t.A.map((a, i) => [i, a.n])), ...(t.swing ? { swing: true } : {}), ki: anbieter, stimmen: [{ name: 'Rechte Hand', instr: 0, schl: 'treble', noten: fuege(t.R) }, ...(haende > 1 ? [{ name: 'Linke Hand', instr: 0, schl: 'bass', noten: fuege(t.L) }] : [])] }, kurz: String(j.kurz || ''), anbieter };
 }
+/* Dasselbe für Claude Pro: ein längerer Auftrag mit ausgeschriebener linker Hand. Die Antwort kommt Minuten später und geht durch ausPro */
+const PROTAKTE = { '4/4': 16, '3/4': 12, '6/8': 12, '2/4': 8 };
+export const proText = ({ wunsch, ton, takt, n }) => `Komponiere ein wirklich gutes Klavierstück mit genau ${n} Takten.
+Wunsch des Nutzers: ${wunsch || 'frei, eingängig und warm'}
+${ton ? `Tonart ${tonName(ton)}, also "ton":"${ton}".` : 'Wähle eine Tonart, die zum Wunsch passt.'} ${takt ? `Takt ${takt}.` : 'Wähle den Takt passend zum Wunsch.'}
+Schreib eigene Musik und übernimm keine bekannte geschützte Melodie. Mittleres Niveau, mit zwei Händen bequem spielbar.
+
+Geh so vor: Leg zuerst Form (zum Beispiel A A' B A''), Motiv und Harmonieplan fest. Schreib dann aus, prüf alle Takte und überarbeite den Entwurf einmal als strenger Lektor: Ist das Motiv einprägsam? Gibt es Spannung, einen Höhepunkt und einen echten Schluss? Klingt die linke Hand abwechslungsreich und passt sie zum Stil?
+${REGELN}
+
+Form der Antwort, nur dieses JSON: {"titel":"","ton":"","takt":"4/4","tempo":90,"swing":false,"akkorde":["C"],"melodie":["C5:4 …"],"links":["C3:4 …"],"kurz":"ein Satz auf Deutsch, was das Stück ausmacht"}
+"ton": einer von ${TONARTEN.map((t) => t[0]).join(', ')}. "takt": 4/4 (16 Sechzehntel), 3/4 (12), 6/8 (12) oder 2/4 (8). "tempo": Viertel pro Minute, 40 bis 220.
+"melodie" (rechte Hand, F3 bis C7), "links" (linke Hand, E1 bis C5) und "akkorde" haben je genau ${n} Einträge, einen pro Takt.
+Noten: Tonname mit Oktave, Doppelpunkt, Länge in Sechzehnteln. C4:4 ist das mittlere C als Viertel, F#4:2 ein Achtel, Bb4:6 eine punktierte Viertel, E4+G4:4 ein Zweiklang, r:4 eine Pause. Erlaubte Längen: 16, 12, 8, 6, 4, 3, 2, 1.5, 1. Achteltriolen: drei Noten mit 2t. Englische Tonnamen, nur # und b. Jeder Takt ergibt genau seine Länge, kein Ton reicht über den Taktstrich.
+Akkorde englisch: C, Am, F#m, Bb7, Gmaj7, Dm7, Bdim, Gsus4.`;
+export function ausPro(text, { ton, takt, n = 16 }) {
+  const j = alsJson(text), tk = PROTAKTE[j?.takt] ? j.takt : takt || '4/4', T = PROTAKTE[tk], tn = TONARTEN.some((t) => t[0] === j?.ton) ? j.ton : ton || 'C', M = Array.isArray(j?.melodie) ? j.melodie.slice(0, Math.max(n, 8)) : [], leer = () => passend([{ d: T }], T), R0 = M.map((x) => taktAus(x, T, tn, 53, 96));
+  if (M.length < 4 || R0.filter(Boolean).length < M.length * 0.8) throw { msg: 'Claude hat keine lesbaren Noten geschickt. Starte es noch einmal.' };
+  const A = M.map((_, i) => akkEn(j.akkorde?.[i])); A.forEach((a, i) => { A[i] ||= A[i - 1] || A.find(Boolean) || akkEn('C'); }); const E = linkeHand(A, ersatz(T), T, tn), L = M.map((_, i) => taktAus(j.links?.[i], T, tn, 28, 72) || E[i]);
+  return { t: String(j.titel || 'Neues Stück').slice(0, 80), wer: '', ton: tn, takt: tk, tempo: Math.max(40, Math.min(220, +j.tempo || 90)), akk: Object.fromEntries(A.map((a, i) => [i, a.n])), ...(j.swing === true ? { swing: true } : {}), ki: 'Claude Pro', stimmen: [{ name: 'Rechte Hand', instr: 0, schl: 'treble', noten: fuege(R0.map((x) => x || leer())) }, { name: 'Linke Hand', instr: 0, schl: 'bass', noten: fuege(L) }] };
+}
 /* art: begleitung, weiter, umbau, stimme. a bis b sind Takte (b ausgeschlossen), n nur beim Weiterschreiben */
 export async function ergaenze(l, { art, wunsch, a, b, n, instr = 48 }, abbruch) {
   const T = taktLaenge(l.takt), N = anzahlTakte(l), B = l.stimmen.map((s) => { const x = takteVon(s.noten, T); while (x.length < N) x.push(passend([{ d: T }], T)); return x; }), weiter = art === 'weiter', m = weiter ? n : b - a, zeig = (v, x, y) => (B[v] || []).slice(x, y).map((t, i) => `${x + i + 1}: ${zuText(t)}`).join('\n'), kopf = `Stück „${l.t || 'ohne Titel'}“, ${tonName(l.ton)}, Takt ${l.takt}, ${l.tempo} bpm, ${N} Takte.`, W = `Wunsch: ${wunsch || 'passend zum Stück'}`;
@@ -120,10 +142,11 @@ const useKi = () => { const [laeuft, sl] = useState(false), c = useRef(); useEff
 const Denkt = ({ halt }) => html`<div class="reihe zw" role="status"><p class="mittel">Komponiert …</p><${Knopf} art="still" onClick=${halt}>Abbrechen<//></div><p class="leise klein">Das dauert meist 10 bis 40 Sekunden.</p>`;
 export const neuMitKi = () => dialog('Mit KI komponieren', Neu, { class: 'breitf musik' });
 function Neu({ zu }) {
-  const [w, sw] = useState(''), [f, sf] = useState({ ton: '', takt: '', n: 16 }), [e, se] = useState(null), K = useKi(), los = async () => { const takt = f.takt || (/walzer|waltz/i.test(w) ? '3/4' : ''), r = await K.los((s) => komponiere({ ...f, takt, wunsch: w }, s)); if (r) se(r); };
+  const [w, sw] = useState(''), [f, sf] = useState({ ton: '', takt: '', n: 16 }), [e, se] = useState(null), K = useKi(), st = usePro(), [wer, swer] = useState('edu'), [sicher, ssi] = useState(false), pro = !!st && wer === 'pro', los = async () => { const takt = f.takt || (/walzer|waltz/i.test(w) ? '3/4' : ''), r = await K.los((s) => komponiere({ ...f, takt, wunsch: w }, s)); if (r) se(r); };
   if (K.laeuft) return html`<${Denkt} halt=${K.halt} />`;
   if (e) return html`<h4>${e.l.t}</h4><p class="leise">${[tonName(e.l.ton), e.l.takt, `${e.l.tempo} bpm`, pl(anzahlTakte(e.l), 'Takt', 'Takte')].join(', ')}${e.kurz ? `. ${e.kurz}` : ''}</p><${Hoerprobe} l=${e.l} /><div class="finfuss"><${Knopf} art="haupt-k" i="check" onClick=${() => zu(e.l)}>Übernehmen<//><${Knopf} i="refresh-cw" onClick=${los}>Noch ein Versuch<//><${Knopf} art="still" onClick=${() => se(null)}>Anweisung ändern<//></div>`;
-  return html`<${Wunsch} w=${w} tun=${sw} /><div class="formular"><${Feld} name="Tonart"><${Wahl} value=${f.ton} onChange=${(q) => sf({ ...f, ton: q.target.value })} optionen=${[['', 'KI entscheidet'], ...TONARTEN]} /><//><${Feld} name="Takt"><${Wahl} value=${f.takt} onChange=${(q) => sf({ ...f, takt: q.target.value })} optionen=${[['', 'Passend'], '4/4', '3/4', '6/8', '2/4']} /><//><${Feld} name="Länge"><${Wahl} value=${f.n} onChange=${(q) => sf({ ...f, n: +q.target.value })} optionen=${[[8, '8 Takte'], [16, '16 Takte'], [24, '24 Takte'], [32, '32 Takte']]} /><//></div><div class="finfuss"><${Knopf} art="haupt-k" i="sparkles" onClick=${los}>Komponieren<//></div>`;
+  if (sicher && pro) return html`<h4>Mit Claude Pro starten?</h4><${ProFrage} st=${st} zurueck=${() => ssi(false)} los=${() => proStart({ art: 'stueck', t: w.trim().slice(0, 60) || 'Neues Klavierstück', text: proText({ ...f, wunsch: w }), p: { ton: f.ton, takt: f.takt, n: f.n } })} fertig=${() => { zu(); toast('Claude komponiert jetzt. Das Stück erscheint bei deinen Noten, sobald es fertig ist.', { ms: 7000 }); globalThis.tagwerk.gehe('musik', 'noten'); }} />`;
+  return html`<${Wunsch} w=${w} tun=${sw} /><div class="formular"><${Feld} name="Tonart"><${Wahl} value=${f.ton} onChange=${(q) => sf({ ...f, ton: q.target.value })} optionen=${[['', 'KI entscheidet'], ...TONARTEN]} /><//><${Feld} name="Takt"><${Wahl} value=${f.takt} onChange=${(q) => sf({ ...f, takt: q.target.value })} optionen=${[['', 'Passend'], '4/4', '3/4', '6/8', '2/4']} /><//><${Feld} name="Länge"><${Wahl} value=${f.n} onChange=${(q) => sf({ ...f, n: +q.target.value })} optionen=${[8, 16, 24, 32, ...(pro ? [48, 64] : [])].map((n) => [n, `${n} Takte`])} /><//></div>${st && html`<${ProWahl} frage="Wer soll komponieren?" wer=${wer} tun=${(q) => { swer(q); if (q === 'edu' && f.n > 32) sf({ ...f, n: 32 }); }} />`}<div class="finfuss"><${Knopf} art="haupt-k" i=${pro ? '' : 'sparkles'} onClick=${pro ? () => ssi(true) : los}>${pro ? 'Weiter' : 'Komponieren'}<//></div>`;
 }
 const ARTEN = [['begleitung', 'Begleitung'], ['weiter', 'Weiterschreiben'], ['umbau', 'Umgestalten'], ['stimme', 'Neue Stimme']], WAS = { begleitung: 'Die Melodie bleibt, die linke Hand wird neu geschrieben.', weiter: 'Hängt neue Takte an, die zum Stück passen.', umbau: 'Schreibt Melodie und Begleitung in den gewählten Takten um.', stimme: 'Fügt ein weiteres Instrument dazu.' };
 /* ok(neues Lied) wird erst nach dem Übernehmen gerufen */
