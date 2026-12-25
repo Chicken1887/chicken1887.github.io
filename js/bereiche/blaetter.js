@@ -116,7 +116,7 @@ const suchtext = (s) => `${(s.wer || '').trim().split(' ').at(-1)} ${s.t}`.trim(
 /* Ohne Tonart, Opus und Nummer, falls die genaue Suche nichts findet */
 const knapp = (t) => rein(t.replace(/\b(op|opus|nr|no|bwv|kv|k|d|woo|hwv)\b\.?\s*\d+[a-z]?/gi, ' ').replace(/\b(in\s+)?[a-h](is|es|s)?[- ](dur|moll)\b/gi, ' ').replace(/[„“"(),]/g, ' '));
 export const notenSuche = (s) => { merk = { q: suchtext(s), e: null, los: 1, fuer: s.id || '' }; globalThis.tagwerk.gehe('musik', 'blaetter'); };
-export const BlattZeile = ({ x, zu }) => html`<button type="button" class="zeile" key=${x.id || x.url} onClick=${() => blattZeigen(x)}><${Icon} n="file-text" /><div><b>${x.t}</b><small>${[zu && zu !== x.t ? `zu „${zu}“` : x.wer, x.x, x.gr && !x.x && `${zahl(x.gr / 1e6, 1)} MB`, x.q].filter(Boolean).join(', ')}</small></div><${Icon} n="chevron-right" g=${18} /></button>`;
+export const BlattZeile = ({ x, zu }) => html`<button type="button" class="zeile" key=${x.id || x.url} onClick=${() => blattZeigen(x)}><${Icon} n="file-text" /><div><b>${x.t}</b><small>${[zu && zu !== x.t ? `zu „${zu}“` : x.wer, x.x, x.gr && !x.x && `${zahl(Math.max(0.1, x.gr / 1e6), 1)} MB`, x.q].filter(Boolean).join(', ')}</small></div><${Icon} n="chevron-right" g=${18} /></button>`;
 export default function Blaetter() {
   const [q, s] = useState(merk.q), [e, se] = useState(merk.e), [l, sl] = useState(false), nr = useRef(0), [fuer, sfu] = useState(hole('stuecke', merk.fuer) ? merk.fuer : ''), fs = hole('stuecke', fuer), setz = (id) => { merk.fuer = id; sfu(id); }, M = liste('blaetter').sort((a, b) => b.u - a.u), S = liste('stuecke').filter((x) => x.status !== 'fertig').slice(0, 6);
   const los = async (t) => {
