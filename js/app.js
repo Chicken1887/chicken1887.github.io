@@ -10,6 +10,7 @@ import { wache } from './kern/erinnern.js';
 import { useUhr, halt, weiter } from './kern/stoppuhr.js';
 import { useSpieler, spiele, still } from './kern/spieler.js';
 import { dauer } from './kern/zeit.js';
+import { useBericht, probleme, neue, alsGesehen, pruefen, pruefWache, naechste, ZEITEN } from './kern/pruefung.js';
 
 const BEREICHE = [['heute', 'Heute', 'house'], ['schule', 'Schule', 'graduation-cap'], ['musik', 'Musik', 'music'], ['sport', 'Sport', 'dumbbell'], ['social', 'Social', 'clapperboard']];
 const laden = { heute: () => import('./bereiche/heute.js'), schule: () => import('./bereiche/schule.js'), musik: () => import('./bereiche/musik.js'), sport: () => import('./bereiche/sport.js'), social: () => import('./bereiche/social.js'), einstellungen: () => import('./einstellungen.js') };
@@ -48,8 +49,21 @@ export function Anmeldung({ zu, ohne }) {
 const Start = ({ ohne }) => html`<main class="start heute"><div><div class="stapel" style="gap:22px"><h1>Tagwerk</h1><p class="mittel" style="font-weight:560;max-width:22em">Dein Tag an einem Ort: Bus, Stundenplan, Lernen, Klavier, Training und Videos.</p><div class="felder5">${BEREICHE.map(([k, , i]) => html`<i class=${k}><${Icon} n=${i} g=${34} /></i>`)}</div></div>
   <div class="karte" style="padding:24px"><h2 class="mittel">Willkommen</h2><${Anmeldung} ohne=${html`<hr style="border:0;border-top:1px solid var(--rand);width:100%" /><${Knopf} onClick=${ohne}>Ohne Konto nur auf diesem Gerät<//><p class="leise klein">Mit Konto sind deine Daten auf iPhone und iPad gleich. Sie liegen dann bei Google Firebase, andere Nutzer sehen sie nicht. Der Betreiber dieser Seite könnte sie technisch einsehen.</p>`} /></div></div></main>`;
 
+/* ---------- Glocke ---------- */
+const wann = (t) => new Date(t).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+function Pruefung({ zu }) {
+  const b = useBericht(), p = probleme(), gut = b.punkte.filter((x) => x.art === 'gut'), aus = b.punkte.filter((x) => x.art === 'aus'); useEffect(() => { alsGesehen(); }, [b.zeit]);
+  const Z = ({ x }) => html`<div class="zeile"><span class=${'pzeichen ' + x.art}><${Icon} n=${x.art === 'gut' ? 'check' : x.art === 'aus' ? 'minus' : 'triangle-alert'} g=${18} /></span><div><b>${x.name}</b><small>${x.text}</small></div>${x.ziel && x.art !== 'gut' && html`<${Knopf} art="klein" onClick=${() => { zu(); gehe(...x.ziel); }}>Ansehen<//>`}</div>`;
+  return html`<p class="mittel">${!b.zeit ? (b.laeuft ? 'Die erste Prüfung läuft.' : 'Noch nicht geprüft.') : p.length ? `${p.length} ${p.length === 1 ? 'Punkt braucht' : 'Punkte brauchen'} deine Aufmerksamkeit` : 'Alles in Ordnung'}</p>
+    ${p.length > 0 && html`<div class="liste">${p.map((x) => html`<${Z} x=${x} key=${x.id} />`)}</div>`}
+    ${gut.length > 0 && html`<details open=${!p.length}><summary class="fett">${gut.length} ohne Probleme</summary><div class="liste">${gut.map((x) => html`<${Z} x=${x} key=${x.id} />`)}</div></details>`}${aus.length > 0 && html`<details><summary class="fett">${aus.length} nicht eingerichtet</summary><div class="liste">${aus.map((x) => html`<${Z} x=${x} key=${x.id} />`)}</div></details>`}
+    <p class="leise klein">${b.zeit ? `Zuletzt geprüft: ${wann(b.zeit)}. ` : ''}Nächste Prüfung: ${wann(naechste())}. Geprüft wird täglich um ${ZEITEN.map((z) => +z.slice(0, 2)).join(', ').replace(/, (\d+)$/, ' und $1')} Uhr. War die Seite zu, holt sie die Prüfung beim Öffnen nach.</p>
+    <div class="finfuss"><${Knopf} art="haupt-k" i="refresh-cw" disabled=${b.laeuft} onClick=${() => pruefen()}>${b.laeuft ? 'Prüft …' : 'Jetzt prüfen'}<//></div>`;
+}
+function Glocke() { useBericht(); const n = neue(), p = probleme().length; return html`<button type="button" class="glocke" aria-label=${p ? `Prüfung: ${p} ${p === 1 ? 'Problem' : 'Probleme'}` : 'Prüfung: alles in Ordnung'} onClick=${() => dialog('Prüfung', Pruefung)}><${Icon} n="bell" />${n > 0 ? html`<i class="neu">${n}</i>` : p > 0 ? html`<i></i>` : ''}</button>`; }
+
 /* ---------- Rahmen ---------- */
-export const Werkzeuge = ({ b }) => html`<div class="werkzeug"><button type="button" aria-label="Neu eintragen" onClick=${() => dialog('Neu', Neu, { p: { b } })}><${Icon} n="plus" g=${24} /></button><button type="button" aria-label="Suchen" onClick=${() => dialog('Suche', Suche)}><${Icon} n="search" /></button><button type="button" aria-label="Einstellungen" onClick=${() => gehe('einstellungen')}><${Icon} n="settings" /></button><button type="button" class="ki" onClick=${() => assistent(b)}><${Icon} n="sparkles" g=${19} />KI</button></div>`;
+export const Werkzeuge = ({ b }) => html`<div class="werkzeug"><button type="button" aria-label="Neu eintragen" onClick=${() => dialog('Neu', Neu, { p: { b } })}><${Icon} n="plus" g=${24} /></button><button type="button" aria-label="Suchen" onClick=${() => dialog('Suche', Suche)}><${Icon} n="search" /></button><${Glocke} /><button type="button" aria-label="Einstellungen" onClick=${() => gehe('einstellungen')}><${Icon} n="settings" /></button><button type="button" class="ki" onClick=${() => assistent(b)}><${Icon} n="sparkles" g=${19} />KI</button></div>`;
 export const assistent = (b = 'heute', p = {}) => dialog('KI-Assistent', Assistent, { class: 'breitf ' + b, p: { b, ...p } });
 globalThis.tagwerk.assistent = assistent;
 const Reiter = ({ b, l, u, name }) => {
@@ -78,5 +92,5 @@ function App() {
     <main class="haupt"><${Sicherung} key=${w.b}>${M ? html`<${M} u=${w.u} r=${w.r} />` : html`<div class="kopf" style="min-height:220px"></div>`}<//></main><${Laeuft} w=${w} /><${Ebenen} /></div>`;
 }
 einrichtung();
-starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); if (konto() || localStorage.getItem('tagwerk.ohne')) setTimeout(einrichten, 700); });
+starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); pruefWache(); if (konto() || localStorage.getItem('tagwerk.ohne')) setTimeout(einrichten, 700); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

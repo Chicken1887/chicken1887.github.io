@@ -1,6 +1,7 @@
 /* Bereich 5: Social Media. Planen, schreiben, veröffentlichen, auswerten. Geschnitten wird woanders */
 import { html, Icon, Knopf, Karte, Leer, Segment, Feld, Wahl, Sicher, Haken, Stand, Linie, Text, dialog, toast, cx, pl, zahl, waehlen, bildKlein, kopieren, speichern, useState, useEffect, useRef } from '../kern/ui.js';
 import { liste, hole, setze, aendere, loesche, wert, setWert, uid } from '../kern/store.js';
+import { Raster } from '../kern/anpassen.js';
 import { heute, plus, plusMonat, montag, fmt, lang, relativ, TG, dauer, abstand } from '../kern/zeit.js';
 import { useQuelle, trends, feed, youtube, json } from '../kern/quellen.js';
 import { worker, workerRuf, kiJson } from '../kern/ki.js';
@@ -25,10 +26,10 @@ const PlattWahl = ({ p, tun }) => html`<div class="reihe">${Object.entries(PL).m
 /* ---------- Übersicht ---------- */
 function Uebersicht() {
   const V = liste('videos'), M = montag(heute()), on = V.filter((v) => v.status === 'online' && v.tag >= M).length, z = wert('postziel', 2), offen = V.filter((v) => v.tag && v.status !== 'online').sort((a, b) => (a.tag < b.tag ? -1 : 1)), S = stand();
-  return html`<div class="raster drei"><${Karte} titel="Als Nächstes" i="calendar" zu=${() => gehe('social', 'kalender')}>${offen.length ? html`<div class="liste">${offen.slice(0, 4).map((v) => html`<${Zeile} v=${v} />`)}</div>` : html`<p class="leise">Kein Video mit Datum. Gib einer Idee einen Termin.</p>`}<p>${on} von ${z} Videos in dieser Woche online</p><div class="fort"><i style=${`width:${Math.min(100, (on / z) * 100)}%`}></i></div><${Wahl} aria-label="Ziel pro Woche" value=${z} onChange=${(e) => setWert('postziel', +e.target.value)} optionen=${[1, 2, 3, 4, 5, 7].map((n) => [n, `Ziel: ${pl(n, 'Video', 'Videos')} pro Woche`])} /><//>
+  return html`<${Raster} b="social" class="drei"><${Karte} titel="Als Nächstes" i="calendar" zu=${() => gehe('social', 'kalender')}>${offen.length ? html`<div class="liste">${offen.slice(0, 4).map((v) => html`<${Zeile} v=${v} />`)}</div>` : html`<p class="leise">Kein Video mit Datum. Gib einer Idee einen Termin.</p>`}<p>${on} von ${z} Videos in dieser Woche online</p><div class="fort"><i style=${`width:${Math.min(100, (on / z) * 100)}%`}></i></div><${Wahl} aria-label="Ziel pro Woche" value=${z} onChange=${(e) => setWert('postziel', +e.target.value)} optionen=${[1, 2, 3, 4, 5, 7].map((n) => [n, `Ziel: ${pl(n, 'Video', 'Videos')} pro Woche`])} /><//>
     <${Karte} titel="Follower" i="users" zu=${() => gehe('social', 'zahlen')}>${S.length ? S.map(([p, a, d]) => html`<div class="reihe zw"><span class="reihe eng"><${Pk} p=${p} />${PL[p][0]}</span><span><b class="mittel">${zahl(a)}</b>${d !== null && d !== 0 && html` <span class=${d > 0 ? 'gut fett' : 'rot fett'}>${d > 0 ? '+' : ''}${zahl(d)}</span>`}</span></div>`) : html`<p class="leise">Verbinde deinen YouTube-Kanal oder trag Zahlen von Hand ein.</p>`}<//>
     <${Karte} titel="Ideen von der KI" i="sparkles" class="farbig"><${Feld} name="Worum geht es auf deinem Kanal?"><input value=${wert('socialThema', '')} placeholder="z. B. FPV-Drohnen und Klavier" onChange=${(e) => setWert('socialThema', e.target.value)} /><//><${KiIdeen} /><//>
-    <${Karte} titel="Trends" i="trending-up" zu=${() => gehe('social', 'trends')}><${TrendKurz} /><//><${Karte} titel="Neu bei deinen Kanälen" i="play" zu=${() => gehe('social', 'kanaele')}><${Neues} max=${4} /><//></div>`;
+    <${Karte} titel="Trends" i="trending-up" zu=${() => gehe('social', 'trends')}><${TrendKurz} /><//><${Karte} titel="Neu bei deinen Kanälen" i="play" zu=${() => gehe('social', 'kanaele')}><${Neues} max=${4} /><//><//>`;
 }
 const Zeile = ({ v }) => html`<button type="button" class="zeile" key=${v.id} onClick=${() => gehe('social', 'videos', v.id)}><div><b>${v.t}</b><small>${[ST.find((s) => s[0] === v.status)[1], v.tag && `${relativ(v.tag)}${v.zeit ? `, ${v.zeit}` : ''}`].filter(Boolean).join(', ')}</small></div>${(v.platt || []).map((p) => html`<${Pk} p=${p} />`)}</button>`;
 function KiIdeen({ aus = '' }) {

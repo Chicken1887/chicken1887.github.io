@@ -1,14 +1,14 @@
-/* Tagwerk-Worker, Version 3. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
+/* Tagwerk-Worker, Version 4. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
    die einen geheimen Schlüssel brauchen oder keinen direkten Zugriff aus dem Browser erlauben.
    Schlüssel stehen NIE in diesem Code, sondern unter Settings > Variables and Secrets.
 
    Bindings:  AI        Workers AI (gibt es schon)
-              SPEICHER  KV-Namespace, nur für Push-Mitteilungen
+              SPEICHER  KV-Namespace, für Mitteilungen und die Prüfung bei geschlossener Seite
    Secrets:   ERLAUBT   Konto-IDs, die den Worker benutzen dürfen, mit Komma getrennt (steht in Tagwerk unter Einstellungen)
               GROQ_KEY, OPENROUTER_KEY, NVIDIA_KEY, GEMINI_KEY   weitere KI-Anbieter, alle freiwillig
               YOUTUBE_KEY, GARMIN_KEY, INSTAGRAM_TOKEN           Verbindungen, alle freiwillig
               UNTIS     der graue Text aus WebUntis, Freigaben, Zugriff über Untis Mobile (Schule, Url, Benutzer, Schlüssel)
-   Cron:      * * * * *  nur für Push-Mitteilungen */
+   Cron:      * * * * *  für Mitteilungen und die Prüfung um 2, 6, 10 und 18 Uhr */
 const SEITE = 'https://chicken1887.github.io';       // nur diese Seite darf den Worker benutzen
 const PROJEKT = 'edu-app-45a30';                     // Firebase-Projekt der Konten
 const PRO_TAG = { ki: 250, hole: 4000, youtube: 400, garmin: 400, hoer: 60, push: 300 };   // Anfragen pro Konto und Tag (ungefähr, zählt je Server)
@@ -203,11 +203,34 @@ async function runde(env, jetzt = new Date()) {
   if (env.INSTAGRAM_TOKEN && b.wt === 0 && b.zeit === '04:10') { const r = await fetch(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(await igToken(env))}`).catch(() => null), j = r?.ok && (await r.json()); if (j?.access_token) await env.SPEICHER.put('ig', j.access_token); }
 }
 
+/* ---------- Prüfung für die Glocke: gelten die Schlüssel noch, antworten die Dienste? ---------- */
+const PRUEFZEITEN = ['02:00', '06:00', '10:00', '18:00'];
+export async function pruefe(env) {
+  const P = [], teil = async (id, name, da, f) => {
+    const p = { id, name, art: 'aus', text: 'nicht eingerichtet' }; P.push(p); if (!da) return;
+    try { p.text = (await f()) || 'läuft'; p.art = 'gut'; } catch (e) { p.text = e?.text || 'Antwortet gerade nicht. Das gibt sich meist von selbst.'; p.art = /lehnt|abgelaufen|Prüfe|unvollständig/.test(p.text) ? 'fehler' : 'warn'; }
+  };
+  const schluessel = (n, url, headers) => async () => { let r; try { r = await fetch(url, { headers, signal: AbortSignal.timeout(12000) }); } catch { throw krach('quelle', 502); } if ([400, 401, 403].includes(r.status)) throw krach('quelle', 502, `${n} lehnt den Schlüssel ab. Erstelle einen neuen.`); if (!r.ok && r.status !== 429) throw krach('quelle', 502); return 'Schlüssel gültig'; };
+  await Promise.all([
+    teil('garmin', 'Garmin', env.GARMIN_KEY, async () => { await garminToken(env, true); return 'Schlüssel gültig'; }),
+    teil('untis', 'WebUntis', env.UNTIS, async () => { ut = null; return `Zugang gültig, ${(await untis(env)).stunden.length} Stunden in den nächsten Wochen`; }),
+    teil('ki', 'KI bei Cloudflare', env.AI, async () => { try { await env.AI.run(GEMMA, { messages: [{ role: 'user', content: 'Antworte nur mit: ok' }], max_completion_tokens: 5, chat_template_kwargs: { enable_thinking: false } }); } catch (e) { throw krach('ki', 502, /3036|neuron|daily free/i.test(String(e?.message)) ? 'Das Tageskontingent ist aufgebraucht. Um 1 Uhr (Sommerzeit 2 Uhr) gibt es neues.' : 'Das Modell antwortet gerade nicht.'); } }),
+    teil('mvv', 'Echtzeit vom MVV', true, async () => { await abfahrten('de:09162:2', '', ''); }),
+    teil('youtube', 'YouTube', env.YOUTUBE_KEY, async () => { await youtube(env, { pfad: 'videos', p: { part: 'id', id: 'jNQXAC9IVRw' } }); return 'Schlüssel gültig'; }),
+    teil('instagram', 'Instagram', env.INSTAGRAM_TOKEN, async () => { await instagram(env); return 'Zugang gültig'; }),
+    ...(env.GROQ_KEY ? [teil('groq', 'Groq', 1, schluessel('Groq', 'https://api.groq.com/openai/v1/models', { Authorization: 'Bearer ' + env.GROQ_KEY }))] : []),
+    ...(env.OPENROUTER_KEY ? [teil('openrouter', 'OpenRouter', 1, schluessel('OpenRouter', 'https://openrouter.ai/api/v1/key', { Authorization: 'Bearer ' + env.OPENROUTER_KEY }))] : []),
+    ...(env.GEMINI_KEY ? [teil('gemini', 'Gemini', 1, schluessel('Gemini', 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { 'x-goog-api-key': env.GEMINI_KEY }))] : []),
+  ]);
+  const o = { zeit: Date.now(), punkte: P }; await env.SPEICHER?.put('pruefung', JSON.stringify(o)); return o;
+}
+async function pruefung(env, { ab }) { const a = await env.SPEICHER?.get('pruefung', 'json'); return a?.zeit >= (+ab || Infinity) ? a : pruefe(env); }
+
 /* ---------- Eingang ---------- */
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: kopf });
-    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 3, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
+    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 4, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
     if (req.headers.get('Origin') !== SEITE) return antwort({ fehler: 'seite' }, 403);
     try {
       const uid = await konto((req.headers.get('Authorization') || '').replace(/^Bearer /, '')); if (!uid) throw krach('login', 401);
@@ -215,9 +238,9 @@ export default {
       if (+(req.headers.get('Content-Length') || 0) > 12e6) throw krach('gross', 413);
       let b; try { b = await req.json(); } catch { throw krach('anfrage'); } const pfad = new URL(req.url).pathname.replace(/^\/+|\/+$/g, ''); let r;
       const privat = () => { if (!frei) throw krach('konto', 403, 'Trag zuerst deine Konto-ID im Worker unter ERLAUBT ein.'); };
-      if (pfad === '') { zaehle(uid, 'ki'); const bl = Array.isArray(b?.bilder) ? b.bilder : []; if (typeof b?.text !== 'string' || !b.text) throw krach('anfrage'); r = await ki(env, { verlauf: [{ role: 'user', content: bl.length ? [{ type: 'text', text: b.text }, ...bl.map((url) => ({ type: 'image_url', image_url: { url } }))] : b.text }], stufe: 'stark', max: 8000, warm: 0.3 }); } else if (pfad === 'ki') { zaehle(uid, 'ki'); r = await ki(env, b); } else if (pfad === 'hoer') { zaehle(uid, 'hoer'); r = await hoer(env, b); } else if (pfad === 'hole') { zaehle(uid, 'hole'); r = await hole(env, b, frei); } else if (pfad === 'youtube') { zaehle(uid, 'youtube'); r = await youtube(env, b); } else if (pfad === 'garmin') { privat(); zaehle(uid, 'garmin'); r = await garmin(env, b); } else if (pfad === 'untis') { privat(); zaehle(uid, 'hole'); r = await untis(env); } else if (pfad === 'instagram') { privat(); zaehle(uid, 'garmin'); r = await instagram(env); } else if (/^push\/(an|aus|plan|test)$/.test(pfad)) { privat(); zaehle(uid, 'push'); r = await push(env, uid, pfad.slice(5), b); } else throw krach('anfrage', 404);
+      if (pfad === '') { zaehle(uid, 'ki'); const bl = Array.isArray(b?.bilder) ? b.bilder : []; if (typeof b?.text !== 'string' || !b.text) throw krach('anfrage'); r = await ki(env, { verlauf: [{ role: 'user', content: bl.length ? [{ type: 'text', text: b.text }, ...bl.map((url) => ({ type: 'image_url', image_url: { url } }))] : b.text }], stufe: 'stark', max: 8000, warm: 0.3 }); } else if (pfad === 'ki') { zaehle(uid, 'ki'); r = await ki(env, b); } else if (pfad === 'hoer') { zaehle(uid, 'hoer'); r = await hoer(env, b); } else if (pfad === 'hole') { zaehle(uid, 'hole'); r = await hole(env, b, frei); } else if (pfad === 'youtube') { zaehle(uid, 'youtube'); r = await youtube(env, b); } else if (pfad === 'garmin') { privat(); zaehle(uid, 'garmin'); r = await garmin(env, b); } else if (pfad === 'pruefung') { privat(); zaehle(uid, 'push'); r = await pruefung(env, b); } else if (pfad === 'untis') { privat(); zaehle(uid, 'hole'); r = await untis(env); } else if (pfad === 'instagram') { privat(); zaehle(uid, 'garmin'); r = await instagram(env); } else if (/^push\/(an|aus|plan|test)$/.test(pfad)) { privat(); zaehle(uid, 'push'); r = await push(env, uid, pfad.slice(5), b); } else throw krach('anfrage', 404);
       return r instanceof Response ? r : antwort(r);
     } catch (e) { if (!e?.fehler) console.log(String(e?.message || e).slice(0, 200)); return antwort({ fehler: e?.fehler || 'intern', ...(e?.text ? { text: e.text } : {}) }, e?.status || 500); }
   },
-  async scheduled(_ereignis, env, ctx) { ctx.waitUntil(runde(env)); },
+  async scheduled(_ereignis, env, ctx) { ctx.waitUntil(Promise.allSettled([runde(env), ...(env.SPEICHER && PRUEFZEITEN.includes(berlin(new Date()).zeit) ? [pruefe(env)] : [])])); },
 };
