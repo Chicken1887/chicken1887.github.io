@@ -1,0 +1,127 @@
+/* Noten finden: Suche bei IMSLP, freie PDFs von Mutopia und Wikimedia Commons, eigene Notenmappe mit Anzeige */
+import { html, Icon, Knopf, Karte, Leer, Feld, Wahl, Sicher, dialog, toast, pl, zahl, waehlen, speichern, useState, useEffect, useRef } from '../kern/ui.js';
+import { liste, hole, setze, aendere, loesche, uid, cacheHole, cacheSetze, cacheWeg } from '../kern/store.js';
+import { konto } from '../kern/konto.js';
+import { workerStand, workerRuf } from '../kern/ki.js';
+import { wach } from '../kern/stoppuhr.js';
+
+const IM = 'https://imslp.org/', MU = 'https://www.mutopiaproject.org/', SYNC = 680000, MAX = 4e7;
+const rein = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+const holen = async (url, als) => (als === 'json' ? workerRuf('hole', { url, als }, { ms: 25000 }) : (await workerRuf('hole', { url, als: 'text' }, { ms: 25000 })).text);
+
+/* ---------- Suche ---------- */
+/* „Nocturne in C-sharp minor, B.49 (Chopin, Frédéric)“ -> Titel und Komponist */
+export function werkName(s) { const m = String(s).match(/^(.*) \(([^,()]+(?:\([^()]*\))?[^,()]*, .+)\)$/); return m ? { id: s, t: m[1], wer: m[2].split(', ').reverse().join(' ') } : null; }
+export async function imslpSuche(q) {
+  const j = await holen(`${IM}api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=30&format=json`, 'json');
+  return (j.query?.search || []).filter((x) => !/^\s*#(<[^>]+>)?REDIRECT/i.test(x.snippet || '')).map((x) => werkName(x.title)).filter(Boolean).slice(0, 20);
+}
+/* Alle PDF-Ausgaben eines Werks aus der Werkseite. Der dritte Teil der Kennzeichnung (USA/Kanada/EU) sagt, ob die Datei in der EU noch geschützt ist */
+export function imslpLesen(h) {
+  const d = new DOMParser().parseFromString(h, 'text/html'), aus = []; let kopf = '';
+  for (const e of d.querySelectorAll('h2, h3, h4, h5, .we')) {
+    if (!e.classList.contains('we')) { kopf = rein(e.textContent); continue; }
+    const I = {}; for (const r of e.querySelectorAll('[class*=we_edition_info] tr')) { const th = r.querySelector(':scope > th'), td = r.querySelector(':scope > td'); if (th && td) { td.querySelectorAll('.noanon, script').forEach((x) => x.remove()); I[rein(th.textContent)] ??= rein(td.textContent); } }
+    const w = (r) => Object.entries(I).find(([k]) => r.test(k))?.[1] || '', D = [];
+    for (const f of e.querySelectorAll('[id^=IMSLP]')) {
+      const a = f.querySelector('a[href*="ImagefromIndex/"]'), id = a?.getAttribute('href').match(/ImagefromIndex\/(\d+)/)?.[1]; if (!id || /we_audio/.test(f.className) || !/\.pdf/i.test(f.querySelector('.we_file_info2 a')?.getAttribute('href') || '.pdf')) continue;
+      const t = rein(f.querySelector('.we_file_info2')?.textContent), g = t.match(/([\d.]+)\s*MB/), s = t.match(/(\d+)\s*pp?\./), k = rein(f.querySelector('a[href*="IMSLPEditCTag"]')?.textContent).split('/');
+      D.push({ id, t: rein(a.textContent) || 'Noten', mb: g ? +g[1] : 0, s: s ? +s[1] : 0, eu: /^N/.test(k[2] || '') || /non-pd eu/i.test(t + w(/copyright/i)) });
+    }
+    if (D.length) aus.push({ kopf, verlag: w(/^pub/i), hrsg: w(/editor/i), bearb: w(/arranger/i), recht: w(/copyright/i), d: D });
+  }
+  return aus;
+}
+const imslpWerk = async (titel) => imslpLesen((await holen(`${IM}api.php?action=parse&page=${encodeURIComponent(titel)}&prop=text&format=json`, 'json')).parse?.text?.['*'] || '');
+export function mutopiaLesen(h) {
+  const d = new DOMParser().parseFromString(h, 'text/html'), o = [];
+  for (const a of d.querySelectorAll('a[href$="-a4.pdf"]')) {
+    const T = a.closest('table'), Z = [...(T?.querySelectorAll('td') || [])].filter((x) => !x.querySelector('td')).map((x) => rein(x.textContent)).filter(Boolean), f = (r) => Z.find((x) => r.test(x)) || '', url = new URL(a.getAttribute('href'), MU + 'cgibin/').href.replace(/^http:/, 'https:'); if (!url.startsWith(MU + 'ftp/')) continue;
+    o.push({ q: 'Mutopia', url, t: Z[0] || 'Noten', wer: f(/^by /i).replace(/^by /i, '').replace(/\s*\(.*\)$/, ''), x: [f(/^for /i).replace(/^for /i, 'für '), f(/^(op\.?|bwv|kv?\b|woo|hwv|d\. ?\d)/i)].filter(Boolean).join(', '), recht: f(/creative commons|public domain/i) });
+  }
+  return o;
+}
+const mutopia = async (q) => mutopiaLesen(await holen(`${MU}cgibin/make-table.cgi?searchingfor=${encodeURIComponent(q)}`)).slice(0, 12);
+/* Commons enthält auch Bücher: nur Dateien, deren Name zur Suche passt und die nicht zu dick sind */
+export function commonsLesen(j, q) {
+  const W = einfach(q).split(' ').filter((w) => w.length > 2);
+  return Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index).map((p) => { const i = p.imageinfo?.[0] || {}; return { q: 'Wikimedia Commons', url: i.url, t: p.title.replace(/^(File|Datei):/, '').replace(/\.pdf$/i, '').replace(/_/g, ' '), wer: '', gr: i.size, s: i.pagecount, recht: i.extmetadata?.LicenseShortName?.value || '' }; })
+    .filter((x) => x.url && x.gr < MAX && !(x.s > 60) && W.filter((w) => einfach(x.t).includes(w)).length >= Math.max(1, Math.ceil(W.length * 0.6))).map((x) => ({ ...x, x: [x.s && pl(x.s, 'Seite', 'Seiten'), `${zahl(x.gr / 1e6, 1)} MB`].filter(Boolean).join(', ') }));
+}
+const einfach = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+async function commons(q) {
+  const r = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q + ' filemime:application/pdf')}&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url|size|extmetadata&iiextmetadatafilter=LicenseShortName&format=json&origin=*`, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw 0; return commonsLesen(await r.json(), q);
+}
+
+/* ---------- Mappe: kleine PDFs wandern mit ins Konto, große bleiben auf dem Gerät ---------- */
+const zu64 = (b) => { let z = ''; for (let i = 0; i < b.length; i += 32768) z += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(z); };
+const istPdf = (b) => String.fromCharCode(...b.subarray(0, 1024)).includes('%PDF-');
+async function laden(x) { let r; if (x.q === 'Mutopia') r = await workerRuf('hole', { url: x.url, als: 'pdf' }, { roh: true, ms: 60000 }); else { try { r = await fetch(x.url, { signal: AbortSignal.timeout(90000) }); } catch { throw { msg: 'Die Datei war nicht erreichbar.' }; } if (!r.ok) throw { msg: 'Die Datei war nicht erreichbar.' }; } const b = new Uint8Array(await r.arrayBuffer()); if (!istPdf(b)) throw { msg: 'Unter der Adresse liegt kein PDF.' }; return b; }
+async function ablegen(b, m) {
+  const o = { t: m.t, wer: m.wer || '', stueck: m.stueck || '', q: m.q, url: m.url || '', recht: m.recht || '', gr: b.length };
+  if (b.length < SYNC) o.datei = setze('dateien', { n: m.t, typ: 'pdf', d: zu64(b) }).id; else { o.id = uid(); await cacheSetze('blatt:' + o.id, b); if (!(await cacheHole('blatt:' + o.id))) throw { msg: 'Auf diesem Gerät ist kein Platz für das PDF.' }; }
+  return setze('blaetter', o);
+}
+const bytes = async (x) => { if (x.datei) { const d = hole('dateien', x.datei)?.d; return d ? Uint8Array.from(atob(d), (c) => c.charCodeAt(0)) : null; } const b = await cacheHole('blatt:' + x.id); return b ? new Uint8Array(b) : null; };
+const weg = (x) => { if (x.datei) loesche('dateien', x.datei); else cacheWeg('blatt:' + x.id); loesche('blaetter', x.id); };
+const dname = (t) => `${String(t).replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Noten'}.pdf`;
+
+/* Zeichnet nur die Seiten, die gerade zu sehen sind. So reicht der Speicher auch auf dem Handy */
+function Seiten({ b }) {
+  const r = useRef(), [f, sf] = useState('');
+  useEffect(() => {
+    let da = true, D, io; wach(true);
+    (async () => {
+      const p = await import('../lib/pdf.mjs'); p.GlobalWorkerOptions.workerSrc = new URL('../lib/pdf.worker.mjs', import.meta.url).href; D = await p.getDocument({ data: b.slice(), isEvalSupported: false }).promise; if (!da) return D.destroy();
+      const v1 = (await D.getPage(1)).getViewport({ scale: 1 }), auf = new Map();
+      io = new IntersectionObserver((E) => E.forEach(async (e) => { const n = +e.target.dataset.n; if (!e.isIntersecting) { auf.get(n)?.cancel?.(); auf.delete(n); e.target.replaceChildren(); return; } if (auf.has(n)) return; auf.set(n, {}); try { const s = await D.getPage(n), v0 = s.getViewport({ scale: 1 }), v = s.getViewport({ scale: (e.target.clientWidth / v0.width) * Math.min(2, devicePixelRatio || 1) }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; e.target.style.aspectRatio = `${v0.width}/${v0.height}`; if (!auf.has(n)) return; const t = s.render({ canvasContext: c.getContext('2d'), viewport: v }); auf.set(n, t); await t.promise; if (auf.has(n)) e.target.replaceChildren(c); } catch {} }), { root: r.current.closest('dialog'), rootMargin: '600px' });
+      for (let n = 1; n <= D.numPages; n++) { const e = document.createElement('div'); e.className = 'nseite'; e.dataset.n = n; e.setAttribute('role', 'img'); e.setAttribute('aria-label', `Seite ${n} von ${D.numPages}`); e.style.aspectRatio = `${v1.width}/${v1.height}`; r.current.append(e); io.observe(e); }
+    })().catch(() => da && sf('Das PDF ließ sich nicht anzeigen. Herunterladen geht trotzdem.'));
+    return () => { da = false; io?.disconnect(); D?.destroy(); wach(false); };
+  }, [b]);
+  return html`${f && html`<p class="rot">${f}</p>`}<div class="nseiten" ref=${r}></div>`;
+}
+/* x: Eintrag der Mappe oder Treffer aus der Suche (dann wird erst geladen) */
+export const blattZeigen = (x) => dialog(x.t, Blatt, { class: 'breitf musik', p: { x } });
+function Blatt({ x: x0, zu }) {
+  const [x, sx] = useState(x0), [b, sb] = useState(null), [f, sf] = useState(''), [st, ss] = useState(x0.stueck || ''), da = !!hole('blaetter', x.id || ''), S = liste('stuecke');
+  const hol = async () => { sf(''); try { const y = da ? await bytes(x) : null; if (y) return sb(y); if (x.url && x.q !== 'IMSLP') { const n = await laden(x); if (da && !x.datei) await cacheSetze('blatt:' + x.id, n); return sb(n); } sf('Dieses PDF liegt nur auf dem Gerät, auf dem du es eingelegt hast.'); } catch (e) { sf(e?.msg || 'Das hat nicht geklappt.'); } };
+  useEffect(() => { hol(); }, []);
+  const stueck = (v) => { if (v === '+') v = setze('stuecke', { t: x.t, wer: x.wer || '', status: 'arbeit', tempo: '', zielTempo: '', stellen: [], ziel: '', notiz: '', link: '' }).id; ss(v); if (da) aendere('blaetter', x.id, { stueck: v }); };
+  return html`<p class="leise">${[x.wer, x.q, x.recht].filter(Boolean).join(', ')}</p><div class="reihe">${!da && html`<${Knopf} art="haupt-k" i="plus" disabled=${!b} onClick=${async () => { try { sx(await ablegen(b, { ...x, stueck: st })); toast('In deiner Notenmappe'); } catch (e) { toast(e?.msg || 'Das hat nicht geklappt.', { art: 'warn' }); } }}>In die Mappe<//>`}<${Knopf} i="download" disabled=${!b} onClick=${() => speichern(dname(x.t), b, 'application/pdf')}>Herunterladen<//>${da && html`<${Sicher} art="still" tun=${() => { weg(x); zu(); }}>Löschen<//>`}</div>
+    <${Feld} name="Gehört zu"><${Wahl} value=${st} onChange=${(e) => stueck(e.target.value)} optionen=${[['', 'Keinem Stück'], ...S.map((s) => [s.id, s.t]), ['+', 'Als neues Stück anlegen']]} /><//>
+    ${b ? html`<${Seiten} b=${b} />` : f ? html`<p class="rot">${f}</p>${x.url && x.q !== 'IMSLP' && html`<${Knopf} onClick=${hol}>Noch einmal<//>`}` : html`<p class="leise" role="status">Lädt das PDF …</p>`}`;
+}
+async function einlegen(m = {}) {
+  const l = await waehlen('application/pdf,.pdf', !m.t); let n = 0, e;
+  for (const f of l) try { if (f.size > MAX) throw { msg: `„${f.name}“ ist größer als 40 MB.` }; const b = new Uint8Array(await f.arrayBuffer()); if (!istPdf(b)) throw { msg: `„${f.name}“ ist kein PDF.` }; e = await ablegen(b, { t: m.t || f.name.replace(/\.pdf$/i, '').replace(/_/g, ' '), wer: m.wer, stueck: m.stueck, q: m.q || 'Eigene Datei' }); n++; } catch (x) { toast(x?.msg || 'Das PDF ließ sich nicht lesen.', { art: 'warn', ms: 6000 }); }
+  if (n) toast(`${pl(n, 'PDF', 'PDFs')} in der Mappe`); return n === 1 ? e : null;
+}
+
+/* ---------- Ein Werk bei IMSLP ---------- */
+function Werk({ x, zu }) {
+  const [l, sl] = useState(null), [f, sf] = useState(''), [offen, so] = useState(null), [alle, sa] = useState(false), seite = IM + 'wiki/' + encodeURIComponent(x.id.replace(/ /g, '_')).replace(/%2C/g, ',');
+  useEffect(() => { imslpWerk(x.id).then(sl).catch((e) => sf(e?.msg || 'IMSLP antwortet gerade nicht.')); }, []);
+  const ein = async () => { const e = await einlegen({ t: x.t, wer: x.wer, q: 'IMSLP' }); if (e) { zu(); blattZeigen(e); } }, n = l?.reduce((a, g) => a + g.d.length, 0) || 0;
+  return html`<p class="leise">${x.wer}</p>${offen && html`<div class="kikasten" role="status"><b>„${offen}“ lädt im neuen Fenster</b><span>Bestätige dort den Hinweis zum Urheberrecht und warte ein paar Sekunden. Speichere das PDF, komm zurück und leg es hier ein.</span><${Knopf} art="haupt-k" i="upload" onClick=${ein}>PDF einlegen<//></div>`}
+    ${f && html`<p class="rot">${f}</p><p><a href=${seite} target="_blank" rel="noopener">Werk bei IMSLP öffnen</a></p>`}${!l && !f && html`<p class="leise" role="status">Lädt die Ausgaben …</p>`}${l && !n && html`<p>Zu diesem Werk gibt es bei IMSLP keine PDF-Noten.</p>`}
+    ${l?.slice(0, alle ? 400 : 12).map((g, i) => html`${g.kopf && g.kopf !== l[i - 1]?.kopf && html`<h4>${g.kopf}</h4>`}<div class="ausgabe"><small>${[g.verlag, g.hrsg && `Herausgeber: ${g.hrsg}`, g.bearb && `Bearbeitung: ${g.bearb}`, g.recht].filter(Boolean).join(' · ')}</small>${g.d.map((d) => html`<div class="zeile" key=${d.id}><div><b>${d.t}</b><small>${[d.s && pl(d.s, 'Seite', 'Seiten'), d.mb && `${zahl(d.mb, 1)} MB`].filter(Boolean).join(', ')}</small></div>${d.eu ? html`<span class="chip">in der EU geschützt</span>` : html`<a class="knopf klein" href=${`${IM}wiki/Special:ImagefromIndex/${d.id}`} target="_blank" rel="noopener" onClick=${() => so(d.t)}><${Icon} n="download" g=${18} /><span>PDF holen</span></a>`}</div>`)}</div>`)}
+    ${l?.length > 12 && !alle && html`<${Knopf} art="still" onClick=${() => sa(true)}>Alle ${n} PDFs zeigen<//>`}${n > 0 && !offen && html`<p class="leise klein">IMSLP gibt Dateien nur auf der eigenen Seite heraus, nach einem Hinweis zum Urheberrecht. Deshalb öffnet sich kurz ein neues Fenster. <button type="button" class="link" onClick=${ein}>PDF schon geladen? Einlegen</button></p>`}`;
+}
+
+/* ---------- Seite ---------- */
+let merk = { q: '', e: null };
+export const notenSuche = (q) => { merk = { q, e: null, los: 1 }; globalThis.tagwerk.gehe('musik', 'blaetter'); };
+export const BlattZeile = ({ x, zu }) => html`<button type="button" class="zeile" key=${x.id || x.url} onClick=${() => blattZeigen(x)}><${Icon} n="file-text" /><div><b>${x.t}</b><small>${[zu && zu !== x.t ? `zu „${zu}“` : x.wer, x.x, x.gr && !x.x && `${zahl(x.gr / 1e6, 1)} MB`, x.q].filter(Boolean).join(', ')}</small></div><${Icon} n="chevron-right" g=${18} /></button>`;
+export default function Blaetter() {
+  const [q, s] = useState(merk.q), [e, se] = useState(merk.e), [l, sl] = useState(false), nr = useRef(0), M = liste('blaetter').sort((a, b) => b.u - a.u), S = liste('stuecke').filter((x) => x.status !== 'fertig').slice(0, 6);
+  const los = async (t) => {
+    t = rein(t); if (!t) return; const n = ++nr.current; s(t); sl(true); se(null); const st = konto() ? await workerStand() : null, neu = st?.version >= 6, warum = neu ? '' : !konto() ? 'Melde dich an, dann durchsucht die Seite auch IMSLP und Mutopia.' : !st?.version ? 'Für IMSLP und Mutopia braucht dein Konto Zugang zum Server. Prüfe die Verbindungen in den Einstellungen.' : 'IMSLP und Mutopia kommen dazu, sobald der Server die neue Version hat.';
+    const [i, m, c] = await Promise.allSettled([neu ? imslpSuche(t) : null, neu ? mutopia(t) : null, commons(t)]), o = { q: t, warum, i: i.value, m: m.value || [], c: c.value || [], fi: i.status === 'rejected' ? i.reason?.msg || 'IMSLP antwortet gerade nicht.' : '', fc: c.status === 'rejected' }; if (n !== nr.current) return; merk = { q: t, e: o }; se(o); sl(false);
+  };
+  useEffect(() => { if (merk.los) { merk.los = 0; los(merk.q); } }, []); const F = e ? [...e.m, ...e.c] : [], web = `${IM}index.php?title=Special%3ASearch&search=${encodeURIComponent(e?.q || q)}`;
+  return html`<div class="raster"><${Karte} titel="Noten suchen" i="search" class="voll"><form class="reihe eng" onSubmit=${(x) => { x.preventDefault(); los(q); }}><input type="search" aria-label="Komponist und Titel" placeholder="z. B. Chopin Nocturne" value=${q} onInput=${(x) => s(x.target.value)} /><button class="knopf haupt-k" disabled=${l || !q.trim()}>Suchen</button></form>${S.length > 0 && html`<div class="reihe">${S.map((x) => html`<button type="button" class="chip" key=${x.id} onClick=${() => los(`${(x.wer || '').split(' ').at(-1)} ${x.t}`)}>${x.t}</button>`)}</div>`}<p class="leise klein">Am besten klappt der Nachname mit dem englischen oder originalen Titel. Frei sind vor allem Noten, deren Komponist seit über 70 Jahren tot ist. Aktuelle Popsongs gibt es hier nicht.</p>${l && html`<p role="status">Sucht …</p>`}<//>
+    ${e && html`<${Karte} titel="Sofort als PDF" i="download"><p class="leise klein">Öffnet sich direkt hier, von Mutopia und Wikimedia Commons.</p><div class="liste">${F.map((x) => html`<${BlattZeile} x=${x} />`)}</div>${!F.length && html`<p class="leise">${e.fc ? 'Wikimedia Commons antwortet gerade nicht.' : 'Hier ist nichts dabei. Schau bei IMSLP.'}</p>`}<//>
+      <${Karte} titel="IMSLP" i="music">${e.i?.length > 0 && html`<p class="leise klein">Die größte Sammlung. Wähle ein Werk, dann siehst du alle Ausgaben.</p><div class="liste">${e.i.map((x) => html`<button type="button" class="zeile" key=${x.id} onClick=${() => dialog(x.t, Werk, { class: 'breitf musik', p: { x } })}><div><b>${x.t}</b><small>${x.wer}</small></div><${Icon} n="chevron-right" g=${18} /></button>`)}</div>`}${(e.fi || e.warum || !e.i?.length) && html`<p class="leise">${e.fi || e.warum || 'Kein Werk gefunden. Versuch den originalen Titel.'}</p><p><a href=${web} target="_blank" rel="noopener">Bei IMSLP selbst suchen</a></p>`}<//>`}
+    <${Karte} titel="Notenmappe" i="layers" rechts=${html`<${Knopf} art="klein" i="upload" onClick=${async () => { const x = await einlegen(); if (x) blattZeigen(x); }}>PDF einlegen<//>`}><div class="liste">${M.map((x) => html`<${BlattZeile} x=${x} zu=${hole('stuecke', x.stueck)?.t} />`)}</div>${!M.length && html`<${Leer} i="file-text">Leg hier deine Noten ab. Du kannst sie beim Üben öffnen, auch ohne Internet.<//>`}<p class="leise klein">PDFs bis etwa 0,7 MB sind mit Konto auf allen Geräten da, größere nur auf diesem.</p><//></div>`;
+}

@@ -7,7 +7,7 @@ import { konto, vorschlagHolen } from './konto.js';
 import { workerStand, workerRuf } from './ki.js';
 import { wetter, abfahrten, bfv, kalenderAbo, nachrichten } from './quellen.js';
 
-export const ZEITEN = ['02:00', '06:00', '10:00', '18:00'], WORKERNEU = 5;
+export const ZEITEN = ['02:00', '06:00', '10:00', '18:00'], WORKERNEU = 6;
 export const letzte = () => { const j = Date.now(); return Math.max(...[-1, 0].flatMap((t) => ZEITEN.map((z) => +datum(plus(heute(), t), z))).filter((x) => x <= j)); };
 export const naechste = () => { const j = Date.now(); return Math.min(...[0, 1].flatMap((t) => ZEITEN.map((z) => +datum(plus(heute(), t), z))).filter((x) => x > j)); };
 const lese = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } }, merke = (k, x) => { try { localStorage.setItem(k, JSON.stringify(x)); } catch {} };
@@ -27,7 +27,7 @@ export async function pruefen() {
   const dienst = async (id, name, f, ziel, wasTun) => { for (let i = 0; i < 2; i++) try { const t = await f(); return neu(id, name, Array.isArray(t) ? t[0] : 'gut', Array.isArray(t) ? t[1] : t || 'läuft', ziel); } catch (e) { if (i) return neu(id, name, 'warn', `${e?.msg || 'nicht erreichbar'}. ${wasTun || 'Das liegt meist am Anbieter und gibt sich von selbst.'}`, ziel); await pause(2500); } };
   const st = await workerStand(true), an = !!konto(), arbeit = [];
   if (!st.version) neu('worker', 'Cloudflare-Worker', 'fehler', 'Der Worker antwortet nicht. Sieh bei Cloudflare nach, ob edu-ki noch läuft.', VERB);
-  else if (st.version < WORKERNEU) neu('worker', 'Cloudflare-Worker', 'warn', 'Für den Worker liegt neuer Code bereit. Bis dahin werden Schlüssel nicht geprüft.', VERB);
+  else if (st.version < WORKERNEU) neu('worker', 'Cloudflare-Worker', 'warn', 'Für den Worker liegt neuer Code bereit. Bis dahin fehlt zum Beispiel die Notensuche bei IMSLP.', VERB);
   else if (!st.erlaubt) neu('worker', 'Cloudflare-Worker', 'warn', 'Deine Konto-ID fehlt noch unter ERLAUBT.', VERB);
   else neu('worker', 'Cloudflare-Worker', 'gut', `Version ${st.version} läuft`, VERB);
   if (!an) neu('konto', 'Konto', 'aus', 'Du benutzt Tagwerk ohne Anmeldung.', ['einstellungen', 'daten']);
@@ -35,7 +35,7 @@ export async function pruefen() {
   else if (abgleich.zustand === 'fehler' || abgleich.zuGross) neu('konto', 'Konto und Sicherung', 'warn', abgleich.zuGross ? 'Ein Teil deiner Daten ist zu groß für die Sicherung.' : 'Der Abgleich klemmt gerade.', ['einstellungen', 'daten']);
   else neu('konto', 'Konto und Sicherung', 'gut', 'Alles gesichert', ['einstellungen', 'daten']);
   if (!geraetOk()) neu('speicher', 'Speicher auf diesem Gerät', 'fehler', 'Dieser Browser speichert gerade nichts dauerhaft.');
-  if (an && st.version >= WORKERNEU && st.erlaubt) arbeit.push(workerRuf('pruefung', { ab: letzte() > bericht.zeit ? letzte() : Date.now() - 6e4 }, { ms: 60000 }).then((r) => { r.punkte.forEach((p) => P.push({ ...p, ziel: VERB })); if (!st.push) neu('nacht', 'Prüfung bei geschlossener Seite', 'aus', 'Braucht KV und Cron im Worker, die Schritte stehen bei den Mitteilungen.', VERB); }).catch((e) => neu('schluessel', 'Schlüssel im Worker', 'warn', e?.msg || 'Die Prüfung ist fehlgeschlagen.', VERB)));
+  if (an && st.version >= 5 && st.erlaubt) arbeit.push(workerRuf('pruefung', { ab: letzte() > bericht.zeit ? letzte() : Date.now() - 6e4 }, { ms: 60000 }).then((r) => { r.punkte.forEach((p) => P.push({ ...p, ziel: VERB })); if (!st.push) neu('nacht', 'Prüfung bei geschlossener Seite', 'aus', 'Braucht KV und Cron im Worker, die Schritte stehen bei den Mitteilungen.', VERB); }).catch((e) => neu('schluessel', 'Schlüssel im Worker', 'warn', e?.msg || 'Die Prüfung ist fehlgeschlagen.', VERB)));
   const bis = wert('garminBis', ''); if (st.garmin && bis) { const n = abstand(bis); if (n < 22) neu('garminbis', 'Laufzeit des Garmin-Schlüssels', n < 0 ? 'fehler' : 'warn', n < 0 ? 'Der Schlüssel ist abgelaufen. Erstelle bei Garmin einen neuen.' : `Der Schlüssel läuft in ${n} ${n === 1 ? 'Tag' : 'Tagen'} ab.`, VERB); else neu('garminbis', 'Laufzeit des Garmin-Schlüssels', 'gut', `noch ${n} Tage`, VERB); }
   const ort = wert('ort', null), F = wert('bus', {}).fenster || [], T = wert('bfv', ''), un = wert('untis', ''), K = wert('kalender', []).filter((k) => k.an !== false);
   if (ort) arbeit.push(dienst('wetter', 'Wetter', async () => { await wetter(ort); return `Daten für ${ort.name}`; }, ['heute', 'wetter']));

@@ -40,7 +40,8 @@ const W = [
   ['stapel', 'layers', (x) => [x.t], () => 'Kartenstapel', (x) => ['schule', 'karten', x.id]],
   ['karten', 'layers', (x) => [x.v, x.r], (x) => x.r.slice(0, 70), (x) => ['schule', 'karten', x.st]],
   ['stuecke', 'music', (x) => [x.t, x.wer], (x) => x.wer || 'Stück', () => ['musik', 'ueben']],
-  ['lieder', 'music', (x) => [x.t], () => 'Eigenes Stück', (x) => ['musik', 'komponieren', x.id]],
+  ['lieder', 'music', (x) => [x.t], () => 'Eigenes Stück', (x) => ['musik', 'noten', x.id]],
+  ['blaetter', 'file-text', (x) => [x.t, x.wer], () => 'Notenmappe', () => ['musik', 'blaetter']],
   ['training', 'dumbbell', (x) => [x.t, x.art, x.notiz], (x) => `Training, ${fmt(x.tag)}`, () => ['sport', 'tagebuch']],
   ['videos', 'clapperboard', (x) => [x.t, x.skript], (x) => `Video, ${x.status}`, (x) => ['social', 'videos', x.id]],
 ];

@@ -1,4 +1,4 @@
-/* Tagwerk-Worker, Version 5. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
+/* Tagwerk-Worker, Version 6. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
    die einen geheimen Schlüssel brauchen oder keinen direkten Zugriff aus dem Browser erlauben.
    Schlüssel stehen NIE in diesem Code, sondern unter Settings > Variables and Secrets.
 
@@ -116,17 +116,26 @@ async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, str
 async function hoer(env, { ton }, gast) { if (gast) await gastDarf(env); if (!env.AI) throw krach('einrichten', 501); if (typeof ton !== 'string' || ton.length > 9e6) throw krach('gross', 413); const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio: ton, language: 'de' }); if (gast) await bucht(env, 46.63 * Math.max(0.2, (ton.length * 0.75 * 8) / 32000 / 60)); return { text: String(r?.text || '').trim() }; }
 
 /* ---------- Seiten holen, die der Browser nicht direkt lesen darf. Nur diese Adressen, Kalender nur für freigeschaltete Konten ---------- */
-const OFFEN = [['efa.mvv-muenchen.de', /^\/(ng\/)?XML_/, 20], ['www.tagesschau.de', /^\/(api2u\/|.*\.xml$)/, 240], ['trends.google.com', /^\/trending\/rss/, 900], ['www.youtube.com', /^\/(feeds\/videos\.xml|@[^/]+$)/, 600], ['www.netzwelt.de', /^\/rss\//, 900], ['www.heise.de', /^\/rss\//, 900], ['www.br.de', /\.(rss|xml)$/, 900], ['www.spiegel.de', /\.rss$/, 600], ['www.kicker.de', /rss|\.xml/, 600]];
+const OFFEN = [['efa.mvv-muenchen.de', /^\/(ng\/)?XML_/, 20], ['www.tagesschau.de', /^\/(api2u\/|.*\.xml$)/, 240], ['trends.google.com', /^\/trending\/rss/, 900], ['www.youtube.com', /^\/(feeds\/videos\.xml|@[^/]+$)/, 600], ['www.netzwelt.de', /^\/rss\//, 900], ['www.heise.de', /^\/rss\//, 900], ['www.br.de', /\.(rss|xml)$/, 900], ['www.spiegel.de', /\.rss$/, 600], ['www.kicker.de', /rss|\.xml/, 600],
+  /* Noten: Suche und Ausgabenliste von IMSLP (die Dateien selbst nicht, dort gelten eigene Regeln), Suche und freie PDFs von Mutopia */
+  ['imslp.org', /^\/api\.php$/, 86400, 0, (q) => ['query', 'parse'].includes(q.get('action')) && q.get('format') === 'json'], ['www.mutopiaproject.org', /^\/cgibin\/make-table\.cgi$/, 86400], ['www.mutopiaproject.org', /^\/ftp\/[\w/.+-]+\.pdf$/, 604800, 'pdf'],
+  /* Tennis: öffentliche Druckversion von Tabelle und Spielplan einer Gruppe */
+  ['btv.liga.nu', /^\/cgi-bin\/WebObjects\/nuLigaDokumentTENDE\.woa\/wa\/nuDokument$/, 1800, 'pdf', (q) => q.get('dokument') === 'ScheduleReportFOP' && /^\d{3,10}$/.test(q.get('group') || '') && q.size === 2]];
+const PDFMAX = 2e7;
 const KALENDER = [/(^|\.)webuntis\.com$/, /^calendar\.google\.com$/, /^p\d+-(caldav|calendars|calendarws)\.icloud\.com$/, /^outlook\.(live|office365|office)\.com$/];
 async function lies(r, max) { const l = r.body?.getReader(); if (!l) return ''; const t = []; let n = 0; for (; ;) { const { done, value } = await l.read(); if (done) break; n += value.length; if (n > max) { l.cancel(); throw krach('gross', 413); } t.push(value); } const o = new Uint8Array(n); let i = 0; for (const x of t) { o.set(x, i); i += x.length; } return new TextDecoder(/charset=(iso-8859-1|windows-1252)/i.test(r.headers.get('content-type') || '') ? 'windows-1252' : 'utf-8').decode(o); }
 async function hole(env, { url, als }, frei) {
   let u; try { u = new URL(url); } catch { throw krach('anfrage'); } let ttl = 0;
-  const pruef = (x) => { if (x.protocol !== 'https:' || x.port || x.username) throw krach('adresse', 403); const o = OFFEN.find((q) => q[0] === x.hostname && q[1].test(decodeURI(x.pathname))); if (o) { ttl = o[2]; return; } if (KALENDER.some((q) => q.test(x.hostname))) { if (!frei) throw krach('konto', 403, 'Trag zuerst deine Konto-ID im Worker unter ERLAUBT ein.'); ttl = 0; return; } if (frei === true && /\.(ics|rss|xml|atom)$|\/(feed|rss)\/?$/i.test(x.pathname) && !/^[\d.:[\]]+$/.test(x.hostname) && x.hostname.includes('.')) { ttl = 600; return; } throw krach('adresse', 403, 'Diese Adresse ist im Worker nicht freigegeben.'); };
+  const pruef = (x) => { if (x.protocol !== 'https:' || x.port || x.username) throw krach('adresse', 403); const o = OFFEN.find((q) => q[0] === x.hostname && q[1].test(decodeURI(x.pathname)) && (q[3] === 'pdf') === (als === 'pdf') && (!q[4] || q[4](x.searchParams))); if (o) { ttl = o[2]; return; } if (als === 'pdf') throw krach('adresse', 403, 'Diese Adresse ist im Worker nicht freigegeben.'); if (KALENDER.some((q) => q.test(x.hostname))) { if (!frei) throw krach('konto', 403, 'Trag zuerst deine Konto-ID im Worker unter ERLAUBT ein.'); ttl = 0; return; } if (frei === true && /\.(ics|rss|xml|atom)$|\/(feed|rss)\/?$/i.test(x.pathname) && !/^[\d.:[\]]+$/.test(x.hostname) && x.hostname.includes('.')) { ttl = 600; return; } throw krach('adresse', 403, 'Diese Adresse ist im Worker nicht freigegeben.'); };
   let r; for (let i = 0; i < 4; i++) {
     pruef(u); try { r = await fetch(u.href, { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'Mozilla/5.0 (Tagwerk; persoenliche Startseite)', Accept: '*/*', 'Accept-Language': 'de', ...(u.hostname === 'www.youtube.com' ? { Cookie: 'SOCS=CAI' } : {}) }, ...(ttl ? { cf: { cacheTtl: ttl, cacheEverything: true } } : {}) }); } catch { throw krach('quelle', 502, 'Die Quelle hat nicht geantwortet.'); }
     if (r.status >= 300 && r.status < 400 && r.headers.get('location')) { u = new URL(r.headers.get('location'), u); continue; } break;
   }
   if (!r.ok) throw krach('quelle', 502, r.status === 401 || r.status === 403 || r.status === 404 ? 'Die Adresse gibt es nicht oder sie ist nicht mehr freigegeben.' : 'Die Quelle hat nicht geantwortet.');
+  if (als === 'pdf') {
+    if (!/pdf|octet-stream/i.test(r.headers.get('content-type') || '')) throw krach('quelle', 502, 'Unter der Adresse liegt kein PDF.'); if (+r.headers.get('content-length') > PDFMAX) throw krach('gross', 413, 'Das PDF ist zu groß.');
+    let n = 0; return new Response(r.body.pipeThrough(new TransformStream({ transform(c, x) { n += c.length; n > PDFMAX ? x.error(new Error('gross')) : x.enqueue(c); } })), { headers: { ...kopf, 'Content-Type': 'application/pdf', 'X-Content-Type-Options': 'nosniff' } });
+  }
   const t = await lies(r, 4e6); return als === 'json' ? new Response(t, { headers: { ...kopf, 'Content-Type': 'application/json' } }) : { text: /^\/@/.test(u.pathname) ? (t.match(/"(?:externalId|channelId)":"UC[\w-]{22}"/) || [''])[0] + (t.match(/<meta property="og:title" content="[^"]*">/) || [''])[0] : t };
 }
 
@@ -263,7 +272,7 @@ async function pruefung(env, { ab }) { const a = await env.SPEICHER?.get('pruefu
 export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: kopf });
-    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 5, freunde: !!codes(env).length, freundeKi: !!codes(env).length && !!env.SPEICHER && !!env.AI, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
+    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 6, freunde: !!codes(env).length, freundeKi: !!codes(env).length && !!env.SPEICHER && !!env.AI, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
     if (req.headers.get('Origin') !== SEITE) return antwort({ fehler: 'seite' }, 403);
     try {
       const uid = await konto((req.headers.get('Authorization') || '').replace(/^Bearer /, '')); if (!uid) throw krach('login', 401);
