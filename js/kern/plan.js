@@ -1,0 +1,90 @@
+/* Führt Stundenplan, Termine, Spielplan, Prüfungen und alles andere mit Datum zusammen */
+import { liste, hole, wert } from './store.js';
+import { useQuelle, kalenderAbo, bfv, ferien } from './quellen.js';
+import { heute, plus, wtag, abstand, minuten, datum, montag, kw, jetzt, uhr } from './zeit.js';
+
+export const fach = (id) => (id && hole('faecher', id)) || null;
+export const faecher = () => liste('faecher').sort((a, b) => a.name.localeCompare(b.name, 'de'));
+export const fachFarbe = (id) => fach(id)?.farbe || '#a3b1c2';
+/* Erkennt ein Fach an Name oder Kürzel in einem Text */
+export function fachAus(text) {
+  const t = ' ' + String(text || '').toLowerCase().replace(/[^a-zäöüß0-9]+/g, ' ') + ' '; let b = null, l = 0;
+  for (const f of liste('faecher')) for (const n of [f.name, f.kurz, ...(f.auch || '').split(',')]) { const q = String(n || '').toLowerCase().replace(/[^a-zäöüß0-9]+/g, ' ').trim(); if (q && t.includes(` ${q} `) && q.length > l) { b = f; l = q.length; } }
+  if (!b) for (const w of t.trim().split(' ')) if (w.length > 3 || ['bio', 'geo', 'inf', 'rel', 'phy', 'che'].includes(w)) { const f = liste('faecher').find((x) => x.name.toLowerCase().startsWith(w)); if (f) return f; }
+  return b;
+}
+export const useFerien = () => useQuelle('ferien:DE-BY', () => ferien(), { alle: 86400, titel: 'Ferien und Feiertage' });
+export const freiAm = (q, tag) => { const d = q?.d; if (!d) return null; return d.feiertage.find((f) => tag >= f.von && tag <= f.bis) || d.ferien.find((f) => tag >= f.von && tag <= f.bis) || null; };
+
+export const useUntis = () => { const u = wert('untis', ''); return useQuelle(u ? 'untis:' + u : null, () => kalenderAbo(u), { alle: 600, titel: 'WebUntis' }); };
+export function useAbos() {
+  const l = wert('kalender', []).filter((k) => k.an !== false);
+  return useQuelle(l.length ? 'abos:' + l.map((k) => k.id + k.url).join() : null, async () => { const r = await Promise.allSettled(l.map((k) => kalenderAbo(k.url))); if (r.every((x) => x.status === 'rejected')) throw r[0].reason; return r.flatMap((x, i) => (x.status === 'fulfilled' ? x.value.map((e) => ({ ...e, kal: l[i].id, farbe: l[i].farbe, kn: l[i].name })) : [])); }, { alle: 900, titel: 'Kalender-Abos' });
+}
+export const useBfv = () => { const t = wert('bfv', ''); return useQuelle(t ? 'bfv:' + t : null, () => bfv(t), { alle: 1800, titel: 'Spielplan (BFV)' }); };
+
+/* Unterricht an einem Tag: aus Untis, sonst aus dem eigenen Stundenplan. Beides zusammen zeigt Ausfälle und Änderungen */
+export const woche = (tag) => (kw(tag) % 2 ? 'A' : 'B');
+export function stunden(tag, untis, fer) {
+  const frei = freiAm(fer, tag), basis = liste('stunden').filter((s) => s.wt === wtag(tag) && (!s.woche || s.woche === woche(tag))).sort((a, b) => minuten(a.von) - minuten(b.von));
+  const u = untis?.d?.filter((e) => e.tag === tag && e.von), hatUntis = untis?.d?.length && Math.abs(abstand(tag)) < 60;
+  if (hatUntis) {
+    const l = u.map((e) => { const f = fachAus(e.t) || fachAus(e.x), b = basis.find((s) => minuten(s.von) < minuten(e.bis) && minuten(s.bis) > minuten(e.von)); return { id: e.id, tag, von: e.von, bis: e.bis, fach: f?.id || '', t: f?.name || e.t, roh: e.t, raum: e.ort, info: e.x, status: e.weg ? 'entfall' : b && f && b.fach && b.fach !== f.id ? 'neu' : b && b.raum && e.ort && b.raum !== e.ort ? 'raum' : '' }; });
+    if (!frei && u.length) for (const s of basis) if (!l.some((e) => minuten(s.von) < minuten(e.bis) && minuten(s.bis) > minuten(e.von))) l.push({ ...s, id: s.id + tag, tag, t: fach(s.fach)?.name || s.t || 'Stunde', status: 'entfall' });
+    return l.sort((a, b) => minuten(a.von) - minuten(b.von));
+  }
+  return frei ? [] : basis.map((s) => ({ ...s, id: s.id + tag, tag, t: fach(s.fach)?.name || s.t || 'Stunde', status: '' }));
+}
+/* Nächster Tag, an dem ein Fach stattfindet */
+export function naechsteStunde(fid, untis, fer) { for (let i = 1; i < 22; i++) { const t = plus(heute(), i); if (stunden(t, untis, fer).some((s) => s.fach === fid && s.status !== 'entfall')) return t; } return ''; }
+
+/* Eigene Termine mit Wiederholung */
+export function terminAm(t, tag) {
+  if (tag < t.tag || (t.wdhBis && tag > t.wdhBis) || t.ohne?.includes(tag)) return false;
+  if (!t.wdh) return tag <= (t.bisTag || t.tag);
+  const n = abstand(tag, t.tag);
+  if (t.wdh === 'tag') return true; if (t.wdh === 'woche') return n % 7 === 0; if (t.wdh === '2wochen') return n % 14 === 0; if (t.wdh === 'werktag') return wtag(tag) < 5;
+  if (t.wdh === 'monat') return tag.slice(8) === t.tag.slice(8); if (t.wdh === 'jahr') return tag.slice(5) === t.tag.slice(5); return false;
+}
+export const ARTEN = { stunde: ['Schule', 'schule'], termin: ['Termine', 'heute'], abo: ['Kalender-Abos', 'neutral'], spiel: ['Spiele', 'sport'], training: ['Training', 'sport'], pruefung: ['Prüfungen', 'schule'], aufgabe: ['Aufgaben', 'schule'], lernen: ['Lernplan', 'schule'], video: ['Social Media', 'social'], frei: ['Ferien', 'neutral'], geburtstag: ['Geburtstage', 'heute'] };
+
+/* Quellen einmal holen, danach beliebig viele Tage abfragen */
+export function useKalender() {
+  const untis = useUntis(), abos = useAbos(), spiel = useBfv(), fer = useFerien();
+  return {
+    untis, abos, spiel, fer,
+    tag(tag, o = {}) {
+      const l = [];
+      const frei = freiAm(fer, tag); if (frei) l.push({ art: 'frei', id: 'f' + tag, tag, t: frei.t, ganz: true });
+      if (o.stunden !== false) stunden(tag, untis, fer).forEach((s) => l.push({ art: 'stunde', farbe: fachFarbe(s.fach), ...s }));
+      liste('termine').filter((t) => terminAm(t, tag)).forEach((t) => l.push({ ...t, art: t.art === 'geburtstag' ? 'geburtstag' : 'termin', ganz: !t.von, tag, ref: t.id, ...(t.art === 'geburtstag' && t.jahr ? { zusatz: `wird ${+tag.slice(0, 4) - t.jahr}` } : {}) }));
+      (abos.d || []).filter((e) => tag >= e.tag && tag <= (e.bisTag || e.tag) && !e.weg).forEach((e) => l.push({ ...e, art: 'abo', ganz: !e.von, tag }));
+      (spiel.d?.spiele || []).filter((s) => s.tag === tag).forEach((s) => l.push({ art: 'spiel', id: s.id, tag, von: s.zeit, bis: s.zeit ? uhr(new Date(datum(tag, s.zeit).getTime() + 105 * 6e4)) : '', t: `${s.heim} – ${s.gast}`, zusatz: s.erg ? s.erg.join(':') : s.art, s }));
+      liste('plan').filter((p) => (p.tag ? p.tag === tag : p.wt === wtag(tag)) && (!p.ab || tag >= p.ab)).forEach((p) => l.push({ ...p, art: 'training', ref: p.id, id: p.id + tag, tag, bis: p.bis || (p.von && p.min ? uhr(new Date(datum(tag, p.von).getTime() + p.min * 6e4)) : ''), ganz: !p.von }));
+      liste('pruefungen').forEach((p) => { if (p.tag === tag) l.push({ art: 'pruefung', id: p.id, ref: p.id, tag, t: `${p.art || 'Prüfung'} ${fach(p.fach)?.name || ''}`.trim(), zusatz: p.t, farbe: fachFarbe(p.fach), ganz: !p.von, von: p.von }); (p.plan || []).filter((x) => x.tag === tag).forEach((x) => l.push({ art: 'lernen', id: p.id + x.tag + x.t, ref: p.id, tag, t: x.t, zusatz: `${x.min} Min. ${fach(p.fach)?.name || ''}`, fertig: x.ok, ganz: true, farbe: fachFarbe(p.fach) })); });
+      liste('aufgaben').filter((a) => a.faellig === tag).forEach((a) => l.push({ art: 'aufgabe', id: a.id, ref: a.id, tag, von: a.zeit, ganz: !a.zeit, t: a.t, fertig: !!a.fertig, zusatz: a.art === 'ha' ? `Hausaufgabe ${fach(a.fach)?.name || ''}` : '', farbe: a.fach ? fachFarbe(a.fach) : undefined }));
+      liste('videos').filter((v) => v.tag === tag).forEach((v) => l.push({ art: 'video', id: v.id, ref: v.id, tag, von: v.zeit, ganz: !v.zeit, t: v.t, fertig: v.status === 'online' }));
+      return l.sort((a, b) => (a.ganz ? 0 : 1) - (b.ganz ? 0 : 1) || minuten(a.von) - minuten(b.von));
+    },
+  };
+}
+
+/* ---------- Bus: Zeitfenster, in denen die eigene Linie wichtig ist ---------- */
+export function busFenster(d = jetzt(), fer = null) {
+  const b = wert('bus', { fenster: [] }), f = (b.fenster || []).filter((x) => x.stop), tag = heute(), m = d.getHours() * 60 + d.getMinutes();
+  const geht = (x, t) => x.tage.includes(wtag(t)) && !(x.schule && fer && freiAm(fer, t));
+  const an = f.find((x) => geht(x, tag) && m >= minuten(x.von) && m <= minuten(x.bis)); let next = null;
+  for (let i = 0; i < 60 && !next; i++) { const t = plus(tag, i), l = f.filter((x) => geht(x, t) && (i || minuten(x.von) > m)).sort((a, c) => minuten(a.von) - minuten(c.von)); if (l[0]) next = { ...l[0], tag: t }; }
+  return { an, next, alle: f };
+}
+export const passt = (x, f) => (!f.linie || String(x.linie) === String(f.linie)) && (!f.richtung || x.ziel.toLowerCase().includes(f.richtung.toLowerCase()));
+
+/* ---------- Packliste für einen Tag ---------- */
+export function packen(tag, kal) {
+  const fs = new Set(kal.tag(tag).filter((e) => e.art === 'stunde' && e.status !== 'entfall').map((e) => e.fach)), w = wtag(tag), tr = kal.tag(tag).some((e) => e.art === 'training' || e.art === 'spiel');
+  return (wert('packliste', []) || []).filter((p) => (p.einmal ? p.einmal === tag : p.immer ? fs.size > 0 : (p.faecher || []).some((f) => fs.has(f)) || (p.wt || []).includes(w) || (p.sport && tr)));
+}
+/* ---------- Wochenauswertung der Lernzeit usw. ---------- */
+export const summeProTag = (k, f = (x) => x.min) => { const o = {}; for (const x of liste(k)) if (x.tag) o[x.tag] = (o[x.tag] || 0) + (f(x) || 0); return o; };
+export const serie = (o) => { let n = 0; for (let i = o[heute()] ? 0 : -1; o[plus(heute(), i)]; i--) n++; return n; };
+export const dieseWoche = (o) => { const m = montag(heute()); let s = 0; for (let i = 0; i < 7; i++) s += o[plus(m, i)] || 0; return s; };

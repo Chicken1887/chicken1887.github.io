@@ -1,66 +1,191 @@
-// Edu-KI: nimmt Anfragen von Edu an, prüft die Anmeldung und fragt ein Modell von Cloudflare Workers AI.
-// Einrichten: Worker anlegen, diesen Code einfügen, Binding "Workers AI" mit dem Namen AI hinzufügen.
+/* Tagwerk-Worker, Version 2. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
+   die einen geheimen Schlüssel brauchen oder keinen direkten Zugriff aus dem Browser erlauben.
+   Schlüssel stehen NIE in diesem Code, sondern unter Settings > Variables and Secrets.
+
+   Bindings:  AI        Workers AI (gibt es schon)
+              SPEICHER  KV-Namespace, nur für Push-Mitteilungen
+   Secrets:   ERLAUBT   Konto-IDs, die den Worker benutzen dürfen, mit Komma getrennt (steht in Tagwerk unter Einstellungen)
+              GROQ_KEY, OPENROUTER_KEY, NVIDIA_KEY, GEMINI_KEY   weitere KI-Anbieter, alle freiwillig
+              YOUTUBE_KEY, GARMIN_KEY, INSTAGRAM_TOKEN           Verbindungen, alle freiwillig
+   Cron:      * * * * *  nur für Push-Mitteilungen */
 const SEITE = 'https://chicken1887.github.io';       // nur diese Seite darf den Worker benutzen
 const PROJEKT = 'edu-app-45a30';                     // Firebase-Projekt der Konten
-const MODELL = '@cf/google/gemma-4-26b-a4b-it';
-const PRO_TAG = 200;                                 // Anfragen pro Konto und Tag (ungefähr, zählt je Server)
+const PRO_TAG = { ki: 250, hole: 4000, youtube: 400, garmin: 400, hoer: 60, push: 300 };   // Anfragen pro Konto und Tag (ungefähr, zählt je Server)
 
 const JWKS = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
-let keys = null, keysBis = 0, zaehler = new Map(), tag = '';
-
-const kopf = { 'Access-Control-Allow-Origin': SEITE, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
+const kopf = { 'Access-Control-Allow-Origin': SEITE, 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'GET,POST', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
 const antwort = (j, status = 200) => Response.json(j, { status, headers: kopf });
+const krach = (fehler, status = 400, text) => Object.assign(new Error(fehler), { fehler, status, text });
+const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-const json = (s) => JSON.parse(new TextDecoder().decode(b64(s)));
+const zu64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const json = (s) => JSON.parse(dec.decode(b64(s)));
+const ids = (s) => String(s || '').split(/[\s,;]+/).filter(Boolean);
 
-// Prüft das Anmelde-Token von Firebase (Unterschrift, Projekt, Ablauf). Ergebnis: Konto-ID oder null
+/* ---------- Anmeldung: Token von Firebase prüfen (Unterschrift, Projekt, Ablauf) ---------- */
+let keys = null, keysBis = 0;
 async function konto(token) {
   try {
     const [h, p, s] = token.split('.'), kopfteil = json(h), d = json(p), jetzt = Date.now() / 1000;
     if (kopfteil.alg !== 'RS256' || d.aud !== PROJEKT || d.iss !== 'https://securetoken.google.com/' + PROJEKT || !d.sub || !(d.exp > jetzt) || d.iat > jetzt + 300) return null;
-    if (!keys || Date.now() > keysBis || !keys.some((k) => k.kid === kopfteil.kid)) {
-      const r = await fetch(JWKS);
-      keys = (await r.json()).keys; keysBis = Date.now() + 3600e3;
-    }
-    const k = keys.find((x) => x.kid === kopfteil.kid);
-    if (!k) return null;
+    if (!keys || Date.now() > keysBis || !keys.some((k) => k.kid === kopfteil.kid)) { keys = (await (await fetch(JWKS)).json()).keys; keysBis = Date.now() + 3600e3; }
+    const k = keys.find((x) => x.kid === kopfteil.kid); if (!k) return null;
     const key = await crypto.subtle.importKey('jwk', k, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-    return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64(s), new TextEncoder().encode(h + '.' + p)) ? d.sub : null;
+    return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64(s), enc.encode(h + '.' + p)) ? d.sub : null;
   } catch { return null; }
 }
+let zaehler = new Map(), tag = '';
+function zaehle(uid, art) {
+  const heute = new Date().toISOString().slice(0, 10); if (tag !== heute) { tag = heute; zaehler = new Map(); }
+  const k = art + uid, n = (zaehler.get(k) || 0) + 1; if (n > PRO_TAG[art]) throw krach('limit', 429); zaehler.set(k, n);
+}
 
+/* ---------- KI: ein Anbieter nach dem anderen, bis einer antwortet ---------- */
+const GEMMA = '@cf/google/gemma-4-26b-a4b-it';
+const KETTE = [
+  { n: 'Groq', key: 'GROQ_KEY', url: 'https://api.groq.com/openai/v1/chat/completions', m: { stark: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b'], schnell: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'] } },
+  { n: 'Cloudflare', m: { stark: [GEMMA, '@cf/openai/gpt-oss-120b'], schnell: [GEMMA], bild: [GEMMA] } },
+  { n: 'OpenRouter', key: 'OPENROUTER_KEY', url: 'https://openrouter.ai/api/v1/chat/completions', m: { stark: ['openrouter/free'], schnell: ['openrouter/free'], bild: ['openrouter/free'] } },
+  { n: 'NVIDIA', key: 'NVIDIA_KEY', url: 'https://integrate.api.nvidia.com/v1/chat/completions', m: { stark: ['openai/gpt-oss-120b'], schnell: ['openai/gpt-oss-20b'] } },
+  { n: 'Gemini', key: 'GEMINI_KEY', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', m: { stark: ['gemini-flash-latest'], schnell: ['gemini-flash-lite-latest'], bild: ['gemini-flash-latest'] } },
+];
+const da = (env, a) => (a.key ? !!env[a.key] : !!env.AI), pause = new Map();
+const inhalt = (r) => { const t = r?.choices?.[0]?.message?.content ?? r?.response; return typeof t === 'string' ? t : t ? JSON.stringify(t) : ''; };
+async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4 }) {
+  if (!Array.isArray(verlauf) || !verlauf.length || verlauf.length > 40) throw krach('anfrage');
+  let n = 0, bilder = 0;
+  const messages = verlauf.map((v) => {
+    if (!['system', 'user', 'assistant'].includes(v?.role)) throw krach('anfrage');
+    if (typeof v.content === 'string') { n += v.content.length; return { role: v.role, content: v.content }; }
+    if (!Array.isArray(v.content)) throw krach('anfrage');
+    return { role: v.role, content: v.content.map((c) => { if (c?.type === 'text' && typeof c.text === 'string') { n += c.text.length; return { type: 'text', text: c.text }; } if (c?.type === 'image_url' && /^data:image\//.test(c.image_url?.url || '')) { bilder++; return { type: 'image_url', image_url: { url: c.image_url.url } }; } throw krach('anfrage'); }) };
+  });
+  if (n > 110000 || bilder > 4) throw krach('gross', 413);
+  const art = bilder ? 'bild' : ['stark', 'schnell'].includes(stufe) ? stufe : 'schnell', tok = Math.min(8000, Math.max(50, +max || 3000)), t = Math.min(1.5, Math.max(0, +warm || 0)); let voll = 0, alle = 0;
+  for (const a of KETTE) {
+    if (!da(env, a)) continue;
+    for (const modell of a.m[art] || []) {
+      alle++; const k = a.n + modell; if ((pause.get(k) || 0) > Date.now()) { voll++; continue; }
+      try {
+        let r;
+        if (!a.key) r = await env.AI.run(modell, { messages, max_completion_tokens: tok, temperature: t, ...(modell === GEMMA ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
+        else {
+          const q = await fetch(a.url, { method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[a.key], ...(a.n === 'OpenRouter' ? { 'HTTP-Referer': SEITE, 'X-Title': 'Tagwerk' } : {}) }, body: JSON.stringify({ model: modell, messages, max_tokens: tok, temperature: t, ...(/gpt-oss/.test(modell) ? { reasoning_effort: 'low' } : {}) }) });
+          if (!q.ok) { const w = +q.headers.get('retry-after') || (q.status === 429 ? 60 : 300); pause.set(k, Date.now() + Math.min(w, 3600) * 1000); throw Object.assign(new Error(`${a.n} ${q.status}`), { voll: q.status === 429 }); }
+          r = await q.json();
+        }
+        const text = inhalt(r); if (text.trim()) return { text, anbieter: a.n, modell: r?.model || modell }; throw new Error('leer');
+      } catch (e) { const m = String(e?.message || e); if (e.voll || /3036|neuron|daily free/i.test(m)) { voll++; if (!a.key) pause.set(k, Date.now() + 9e5); } console.log(a.n, modell, m.slice(0, 160)); }
+    }
+  }
+  throw krach(alle && voll === alle ? 'voll' : 'ki', alle && voll === alle ? 429 : 502);
+}
+async function hoer(env, { ton }) { if (!env.AI) throw krach('einrichten', 501); if (typeof ton !== 'string' || ton.length > 9e6) throw krach('gross', 413); const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio: ton, language: 'de' }); return { text: String(r?.text || '').trim() }; }
+
+/* ---------- Seiten holen, die der Browser nicht direkt lesen darf. Nur diese Adressen, Kalender nur für freigeschaltete Konten ---------- */
+const OFFEN = [['efa.mvv-muenchen.de', /^\/(ng\/)?XML_/, 20], ['www.tagesschau.de', /^\/(api2u\/|.*\.xml$)/, 240], ['trends.google.com', /^\/trending\/rss/, 900], ['www.youtube.com', /^\/(feeds\/videos\.xml|@[^/]+$)/, 600], ['www.netzwelt.de', /^\/rss\//, 900], ['www.heise.de', /^\/rss\//, 900], ['www.br.de', /\.(rss|xml)$/, 900], ['www.spiegel.de', /\.rss$/, 600], ['www.kicker.de', /rss|\.xml/, 600]];
+const KALENDER = [/(^|\.)webuntis\.com$/, /^calendar\.google\.com$/, /^p\d+-(caldav|calendars|calendarws)\.icloud\.com$/, /^outlook\.(live|office365|office)\.com$/];
+async function lies(r, max) { const l = r.body?.getReader(); if (!l) return ''; const t = []; let n = 0; for (; ;) { const { done, value } = await l.read(); if (done) break; n += value.length; if (n > max) { l.cancel(); throw krach('gross', 413); } t.push(value); } const o = new Uint8Array(n); let i = 0; for (const x of t) { o.set(x, i); i += x.length; } return new TextDecoder(/charset=(iso-8859-1|windows-1252)/i.test(r.headers.get('content-type') || '') ? 'windows-1252' : 'utf-8').decode(o); }
+async function hole(env, { url, als }, frei) {
+  let u; try { u = new URL(url); } catch { throw krach('anfrage'); } let ttl = 0;
+  const pruef = (x) => { if (x.protocol !== 'https:' || x.port || x.username) throw krach('adresse', 403); const o = OFFEN.find((q) => q[0] === x.hostname && q[1].test(decodeURI(x.pathname))); if (o) { ttl = o[2]; return; } if (KALENDER.some((q) => q.test(x.hostname))) { if (!frei) throw krach('konto', 403, 'Trag zuerst deine Konto-ID im Worker unter ERLAUBT ein.'); ttl = 0; return; } if (frei && /\.(ics|rss|xml|atom)$|\/(feed|rss)\/?$/i.test(x.pathname) && !/^[\d.:[\]]+$/.test(x.hostname) && x.hostname.includes('.')) { ttl = 600; return; } throw krach('adresse', 403, 'Diese Adresse ist im Worker nicht freigegeben.'); };
+  let r; for (let i = 0; i < 4; i++) {
+    pruef(u); try { r = await fetch(u.href, { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'Mozilla/5.0 (Tagwerk; persoenliche Startseite)', Accept: '*/*', 'Accept-Language': 'de', ...(u.hostname === 'www.youtube.com' ? { Cookie: 'SOCS=CAI' } : {}) }, ...(ttl ? { cf: { cacheTtl: ttl, cacheEverything: true } } : {}) }); } catch { throw krach('quelle', 502, 'Die Quelle hat nicht geantwortet.'); }
+    if (r.status >= 300 && r.status < 400 && r.headers.get('location')) { u = new URL(r.headers.get('location'), u); continue; } break;
+  }
+  if (!r.ok) throw krach('quelle', 502, r.status === 401 || r.status === 403 || r.status === 404 ? 'Die Adresse gibt es nicht oder sie ist nicht mehr freigegeben.' : 'Die Quelle hat nicht geantwortet.');
+  const t = await lies(r, 4e6); return als === 'json' ? new Response(t, { headers: { ...kopf, 'Content-Type': 'application/json' } }) : { text: /^\/@/.test(u.pathname) ? (t.match(/"(?:externalId|channelId)":"UC[\w-]{22}"/) || [''])[0] + (t.match(/<meta property="og:title" content="[^"]*">/) || [''])[0] : t };
+}
+
+/* ---------- YouTube, Garmin, Instagram ---------- */
+async function youtube(env, { pfad, p }) {
+  if (!env.YOUTUBE_KEY) throw krach('einrichten', 501); if (!['search', 'videos', 'channels', 'playlistItems'].includes(pfad)) throw krach('anfrage');
+  const q = new URLSearchParams(); for (const [k, v] of Object.entries(p || {})) if (/^[a-zA-Z]+$/.test(k) && k !== 'key') q.set(k, String(v).slice(0, 600)); q.sort(); const cache = globalThis.caches?.default, ck = new Request(`${SEITE}/yt/${pfad}?${q}`), c = await cache?.match(ck); if (c) return c.json();
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/${pfad}?${q}&key=${env.YOUTUBE_KEY}`, { signal: AbortSignal.timeout(15000) }), j = await r.json().catch(() => ({}));
+  if (!r.ok) { const g = j.error?.errors?.[0]?.reason || ''; throw /quota|rateLimit/i.test(g) ? krach('voll', 429, 'Das YouTube-Kontingent für heute ist aufgebraucht.') : krach('quelle', 502, /key/i.test(g + j.error?.message) ? 'YouTube lehnt den Schlüssel ab. Prüfe YOUTUBE_KEY.' : 'YouTube hat die Anfrage abgelehnt.'); }
+  await cache?.put(ck, new Response(JSON.stringify(j), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${pfad === 'search' ? 21600 : 900}` } })); return j;
+}
+const GP = [/^\/usersummary-service\/v2\/dailysummaries$/, /^\/usersummary-service\/stats\/(steps|stress)\/daily\/[\d-]+\/[\d-]+$/, /^\/sleep-service\/sleep\/(dailySleepSummariesByDate|dailySleep)$/, /^\/hrv-service\/hrv\/daily\/[\d-]+\/[\d-]+$/, /^\/wellness-service\/wellness\/(bodyBattery\/reports\/daily|dailyHeartRate)$/, /^\/metrics-service\/metrics\/maxmet\/daily\/[\d-]+\/[\d-]+$/, /^\/activitylist-service\/activities\/search\/activities$/, /^\/activity-service\/activity\/\d+$/];
+const GHOST = 'https://personal.connectapi.garmin.com'; let gt = null;
+async function garminToken(env, neu) {
+  if (!neu && gt?.bis > Date.now()) return gt.t; if (!neu && env.SPEICHER) { const x = await env.SPEICHER.get('garmin', 'json'); if (x?.bis > Date.now()) { gt = x; return x.t; } }
+  const r = await fetch(`${GHOST}/personalapitoken-service/personal-api/personal-api-key/token`, { method: 'POST', headers: { Authorization: 'ApiKey ' + env.GARMIN_KEY.trim() }, signal: AbortSignal.timeout(15000) }); if (!r.ok) throw krach('quelle', 502, r.status === 401 || r.status === 403 ? 'Der Garmin-Schlüssel ist abgelaufen oder falsch. Erstelle in Garmin Connect einen neuen.' : 'Garmin hat nicht geantwortet.');
+  let t = (await r.text()).trim().replace(/^"|"$/g, ''); if (t.startsWith('{')) { const j = JSON.parse(t); t = j.token || j.access_token || j.accessToken || ''; } gt = { t, bis: Date.now() + 20 * 36e5 }; await env.SPEICHER?.put('garmin', JSON.stringify(gt), { expirationTtl: 20 * 3600 }); return t;
+}
+async function garmin(env, { pfad, p }) {
+  if (!env.GARMIN_KEY) throw krach('einrichten', 501); if (!GP.some((x) => x.test(pfad || ''))) throw krach('anfrage'); const q = new URLSearchParams(Object.entries(p || {}).map(([k, v]) => [k, String(v).slice(0, 80)]));
+  for (const neu of [false, true]) { const r = await fetch(`${GHOST}${pfad}${q.size ? '?' + q : ''}`, { headers: { Authorization: 'Bearer ' + (await garminToken(env, neu)), Accept: 'application/json' }, signal: AbortSignal.timeout(20000) }); if (r.status === 401 && !neu) continue; if (r.status === 204) return {}; if (!r.ok) throw krach('quelle', 502, r.status === 429 ? 'Garmin bittet um eine Pause. Versuch es später.' : 'Garmin hat diese Daten nicht geliefert.'); return new Response(r.body, { headers: { ...kopf, 'Content-Type': 'application/json' } }); }
+}
+async function igToken(env) { return (await env.SPEICHER?.get('ig')) || env.INSTAGRAM_TOKEN; }
+async function instagram(env) {
+  if (!env.INSTAGRAM_TOKEN) throw krach('einrichten', 501); const t = await igToken(env), G = async (x) => { const r = await fetch(`https://graph.instagram.com/${x}&access_token=${encodeURIComponent(t)}`, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw krach('quelle', 502, 'Instagram lehnt den Zugang ab. Der Token gilt 60 Tage, erstelle einen neuen.'); return r.json(); };
+  const [a, m] = await Promise.all([G('me?fields=username,followers_count,media_count'), G('me/media?limit=20&fields=id,caption,media_type,permalink,timestamp,like_count,comments_count').catch(() => ({ data: [] }))]); return { name: a.username, abos: a.followers_count, beitraege: a.media_count, medien: m.data };
+}
+
+/* ---------- Push-Mitteilungen (Web Push nach RFC 8291 und 8292) ---------- */
+const PUSHHOST = /(^|\.)(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
+let vk = null;
+async function vapid(env) {
+  if (vk) return vk; let j = await env.SPEICHER.get('vapid', 'json');
+  if (!j) { const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']); j = { priv: await crypto.subtle.exportKey('jwk', k.privateKey), pub: zu64(await crypto.subtle.exportKey('raw', k.publicKey)) }; await env.SPEICHER.put('vapid', JSON.stringify(j)); }
+  return (vk = { pub: j.pub, key: await crypto.subtle.importKey('jwk', j.priv, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) });
+}
+const hkdf = async (salt, ikm, info, n) => new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']), n * 8));
+const kette = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+async function verschluessle(abo, text) {
+  const ua = b64(abo.keys.p256dh), auth = b64(abo.keys.auth), k = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']), as = new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey)), geheim = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: await crypto.subtle.importKey('raw', ua, { name: 'ECDH', namedCurve: 'P-256' }, false, []) }, k.privateKey, 256));
+  const ikm = await hkdf(auth, geheim, kette(enc.encode('WebPush: info\0'), ua, as), 32), salt = crypto.getRandomValues(new Uint8Array(16)), cek = await hkdf(salt, ikm, enc.encode('Content-Encoding: aes128gcm\0'), 16), nonce = await hkdf(salt, ikm, enc.encode('Content-Encoding: nonce\0'), 12);
+  const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']), kette(enc.encode(text), new Uint8Array([2])))); return kette(salt, new Uint8Array([0, 0, 16, 0, 65]), as, c);
+}
+async function sende(env, abo, o) {
+  const v = await vapid(env), u = new URL(abo.endpoint), h = zu64(enc.encode('{"typ":"JWT","alg":"ES256"}')) + '.' + zu64(enc.encode(JSON.stringify({ aud: u.origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: SEITE }))), s = zu64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, v.key, enc.encode(h)));
+  const r = await fetch(abo.endpoint, { method: 'POST', headers: { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '1800', Urgency: 'high', Authorization: `vapid t=${h}.${s}, k=${v.pub}` }, body: await verschluessle(abo, JSON.stringify(o)) }); return r.status;
+}
+const alles = async (env) => (await env.SPEICHER.get('push', 'json')) || {};
+async function push(env, uid, art, b) {
+  if (!env.SPEICHER) throw krach('einrichten', 501); const a = await alles(env), m = (a[uid] ||= { abos: [], plan: {}, gesagt: {} });
+  if (art === 'an') { const x = b.abo; if (!x?.endpoint || !PUSHHOST.test(new URL(x.endpoint).hostname) || !x.keys?.p256dh || !x.keys?.auth) throw krach('anfrage'); m.abos = [...m.abos.filter((q) => q.endpoint !== x.endpoint), { endpoint: x.endpoint, keys: { p256dh: x.keys.p256dh, auth: x.keys.auth } }].slice(-6); } else if (art === 'aus') { m.abos = m.abos.filter((q) => q.endpoint !== b.endpoint); if (!m.abos.length) delete a[uid]; } else if (art === 'plan') {
+    const T = (s, n) => String(s || '').slice(0, n); m.plan = { ab: Math.max(1, Math.min(30, +b.ab || 3)), erinnerungen: (b.erinnerungen || []).slice(0, 80).map((e) => ({ id: T(e.id, 60), um: +e.um || 0, titel: T(e.titel, 120), text: T(e.text, 200) })).filter((e) => e.um > Date.now() - 6e4), bus: (b.bus || []).slice(0, 10).map((f) => ({ stop: T(f.stop, 40), linie: T(f.linie, 10), richtung: T(f.richtung, 60), name: T(f.name, 60), tage: (f.tage || []).map(Number).slice(0, 7), ziele: (f.ziele || []).filter((z) => /^\d\d:\d\d$/.test(z)).slice(0, 6), frei: (f.frei || []).slice(0, 40).map((x) => [T(x[0], 10), T(x[1], 10)]) })) };
+  } else if (art === 'test') { const s = await Promise.all(m.abos.map((x) => sende(env, x, { titel: 'Tagwerk', text: 'Mitteilungen funktionieren.' }).catch(() => 0))); return { ok: s.filter((x) => x >= 200 && x < 300).length, status: s }; } else throw krach('anfrage');
+  await env.SPEICHER.put('push', JSON.stringify(a)); return { ok: true };
+}
+const berlin = (d) => { const o = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value])); return { tag: `${o.year}-${o.month}-${o.day}`, zeit: `${o.hour}:${o.minute}`, min: +o.hour * 60 + +o.minute, wt: (new Date(`${o.year}-${o.month}-${o.day}T12:00:00Z`).getUTCDay() + 6) % 7 }; };
+async function abfahrten(stop, linie, richtung) {
+  const j = await (await fetch(`https://efa.mvv-muenchen.de/ng/XML_DM_REQUEST?outputFormat=rapidJSON&language=de&type_dm=any&name_dm=${encodeURIComponent(stop)}&mode=direct&useRealtime=1&depType=stopEvents&limit=40`, { signal: AbortSignal.timeout(12000) })).json();
+  return (j.stopEvents || []).filter((e) => String(e.transportation?.number || e.transportation?.disassembledName) === linie && (!richtung || (e.transportation?.destination?.name || '').toLowerCase().includes(richtung.toLowerCase()))).map((e) => ({ soll: e.departureTimePlanned, spaet: Math.round((new Date(e.departureTimeEstimated || e.departureTimePlanned) - new Date(e.departureTimePlanned)) / 6e4), aus: !!e.isCancelled || (e.realtimeStatus || []).some((x) => /CANCEL/i.test(x)) }));
+}
+async function runde(env, jetzt = new Date()) {
+  if (!env.SPEICHER) return; const a = await alles(env); let neu = false; const b = berlin(jetzt), cache = new Map();
+  for (const uid of Object.keys(a)) {
+    const m = a[uid]; if (!m.abos?.length) continue; const raus = []; m.gesagt ||= {};
+    for (const e of m.plan.erinnerungen || []) if (e.um <= +jetzt) raus.push({ titel: e.titel, text: e.text, id: e.id }); if (raus.length) { m.plan.erinnerungen = m.plan.erinnerungen.filter((e) => e.um > +jetzt); neu = true; }
+    if (b.min % 2 === 0) for (const f of m.plan.bus || []) {
+      if (!f.tage.includes(b.wt) || (f.frei || []).some(([v, z]) => b.tag >= v && b.tag <= z)) continue; const Z = f.ziele.filter((z) => { const n = +z.slice(0, 2) * 60 + +z.slice(3) - b.min; return n <= 30 && n >= -10; }); if (!Z.length) continue;
+      const k = f.stop + f.linie + f.richtung; if (!cache.has(k)) cache.set(k, await abfahrten(f.stop, f.linie, f.richtung).catch(() => null)); const l = cache.get(k); if (!l) continue;
+      for (const z of Z) { const x = l.find((q) => berlin(new Date(q.soll)).zeit === z); if (!x) continue; const s = `${b.tag} ${z}`, alt = m.gesagt[s]; if (x.aus ? alt !== 'aus' : x.spaet >= m.plan.ab && (alt === undefined || alt === 'aus' || Math.abs(x.spaet - alt) >= 3)) { m.gesagt[s] = x.aus ? 'aus' : x.spaet; neu = true; raus.push({ titel: x.aus ? `${f.linie} um ${z} fällt aus` : `${f.linie} um ${z}: ${x.spaet} Min. später`, text: `${f.name} Richtung ${f.richtung}`, id: 'bus' + z, bus: 1 }); } }
+    }
+    for (const k of Object.keys(m.gesagt)) if (k.slice(0, 10) < b.tag) { delete m.gesagt[k]; neu = true; }
+    for (const o of raus) for (const x of [...m.abos]) { const s = await sende(env, x, o).catch(() => 0); if (s === 404 || s === 410) { m.abos = m.abos.filter((q) => q !== x); neu = true; } }
+  }
+  if (neu) await env.SPEICHER.put('push', JSON.stringify(a));
+  if (env.INSTAGRAM_TOKEN && b.wt === 0 && b.zeit === '04:10') { const r = await fetch(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(await igToken(env))}`).catch(() => null), j = r?.ok && (await r.json()); if (j?.access_token) await env.SPEICHER.put('ig', j.access_token); }
+}
+
+/* ---------- Eingang ---------- */
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: kopf });
-    if (req.method !== 'POST') return antwort({ info: 'Edu-KI läuft', ki: !!env.AI });
+    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 2, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
     if (req.headers.get('Origin') !== SEITE) return antwort({ fehler: 'seite' }, 403);
-    const uid = await konto((req.headers.get('Authorization') || '').replace(/^Bearer /, ''));
-    if (!uid) return antwort({ fehler: 'login' }, 401);
-
-    const heute = new Date().toISOString().slice(0, 10);
-    if (tag !== heute) { tag = heute; zaehler = new Map(); }
-    const n = (zaehler.get(uid) || 0) + 1;
-    if (n > PRO_TAG) return antwort({ fehler: 'limit' }, 429);
-    zaehler.set(uid, n);
-
-    if (+(req.headers.get('Content-Length') || 0) > 8e6) return antwort({ fehler: 'gross' }, 413);
-    let b; try { b = await req.json(); } catch { return antwort({ fehler: 'anfrage' }, 400); }
-    const bilder = Array.isArray(b?.bilder) ? b.bilder : [];
-    if (typeof b?.text !== 'string' || !b.text || bilder.length > 4 || !bilder.every((x) => typeof x === 'string' && x.startsWith('data:image/'))) return antwort({ fehler: 'anfrage' }, 400);
-    if (b.text.length > 110000) return antwort({ fehler: 'gross' }, 413);
-
     try {
-      const r = await env.AI.run(MODELL, {
-        messages: [{ role: 'user', content: bilder.length ? [{ type: 'text', text: b.text }, ...bilder.map((url) => ({ type: 'image_url', image_url: { url } }))] : b.text }],
-        max_completion_tokens: 9000, temperature: 0.3, chat_template_kwargs: { enable_thinking: false },
-      });
-      const text = r?.choices?.[0]?.message?.content ?? r?.response;
-      if (!text) return antwort({ fehler: 'leer' }, 502);
-      return antwort({ text: typeof text === 'string' ? text : JSON.stringify(text) });
-    } catch (e) {
-      const m = String(e?.message || e);
-      console.log(m);
-      return /3036|neuron|daily free/i.test(m) ? antwort({ fehler: 'voll' }, 429) : antwort({ fehler: 'ki' }, 502);
-    }
+      const uid = await konto((req.headers.get('Authorization') || '').replace(/^Bearer /, '')); if (!uid) throw krach('login', 401);
+      const liste = ids(env.ERLAUBT), frei = liste.includes(uid); if (liste.length && !frei) throw krach('konto', 403);
+      if (+(req.headers.get('Content-Length') || 0) > 12e6) throw krach('gross', 413);
+      let b; try { b = await req.json(); } catch { throw krach('anfrage'); } const pfad = new URL(req.url).pathname.replace(/^\/+|\/+$/g, ''); let r;
+      const privat = () => { if (!frei) throw krach('konto', 403, 'Trag zuerst deine Konto-ID im Worker unter ERLAUBT ein.'); };
+      if (pfad === '') { zaehle(uid, 'ki'); const bl = Array.isArray(b?.bilder) ? b.bilder : []; if (typeof b?.text !== 'string' || !b.text) throw krach('anfrage'); r = await ki(env, { verlauf: [{ role: 'user', content: bl.length ? [{ type: 'text', text: b.text }, ...bl.map((url) => ({ type: 'image_url', image_url: { url } }))] : b.text }], stufe: 'stark', max: 8000, warm: 0.3 }); } else if (pfad === 'ki') { zaehle(uid, 'ki'); r = await ki(env, b); } else if (pfad === 'hoer') { zaehle(uid, 'hoer'); r = await hoer(env, b); } else if (pfad === 'hole') { zaehle(uid, 'hole'); r = await hole(env, b, frei); } else if (pfad === 'youtube') { zaehle(uid, 'youtube'); r = await youtube(env, b); } else if (pfad === 'garmin') { privat(); zaehle(uid, 'garmin'); r = await garmin(env, b); } else if (pfad === 'instagram') { privat(); zaehle(uid, 'garmin'); r = await instagram(env); } else if (/^push\/(an|aus|plan|test)$/.test(pfad)) { privat(); zaehle(uid, 'push'); r = await push(env, uid, pfad.slice(5), b); } else throw krach('anfrage', 404);
+      return r instanceof Response ? r : antwort(r);
+    } catch (e) { if (!e?.fehler) console.log(String(e?.message || e).slice(0, 200)); return antwort({ fehler: e?.fehler || 'intern', ...(e?.text ? { text: e.text } : {}) }, e?.status || 500); }
   },
+  async scheduled(_ereignis, env, ctx) { ctx.waitUntil(runde(env)); },
 };

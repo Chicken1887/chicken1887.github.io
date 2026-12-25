@@ -1,18 +1,14 @@
 <!DOCTYPE html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Neues Projekt</title>
-<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-content:center;gap:16px;padding:24px;text-align:center;font:17px/1.5 system-ui,sans-serif}h1,p{margin:0}button{font:inherit;padding:12px 20px;justify-self:center;cursor:pointer}[hidden]{display:none}#alt{display:grid;gap:12px;max-width:440px}#alt[hidden]{display:none}</style></head>
-<body><h1>Hier entsteht etwas Neues</h1>
-<div id="alt" hidden><p>Auf diesem Gerät liegen noch Lernsets oder Dateien aus Edu.</p><button id="b">Edu-Backup speichern</button></div>
-<script>
-{
-/* Alte Edu-Daten dieses Geräts sichern. Kann weg, sobald alle ihr Backup haben. */
-const lies=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}};
-const docs=()=>new Promise(ok=>{try{const r=indexedDB.open('edu',1);r.onupgradeneeded=()=>r.result.createObjectStore('docs',{keyPath:'id'});r.onerror=()=>ok([]);r.onsuccess=()=>{try{const q=r.result.transaction('docs').objectStore('docs').getAll();q.onsuccess=()=>{r.result.close();ok(q.result)};q.onerror=()=>ok([])}catch{ok([])}}}catch{ok([])}});
-(async()=>{
-  const sets=lies('abfragetrainer.v1')||[],meta=lies('abfragetrainer.meta.v1')||{},d=await docs(),v=p=>d.filter(x=>x.id.startsWith(p));
-  if(!sets.length&&!d.length&&!meta.folders?.length&&!meta.events?.length)return;
-  document.getElementById('alt').hidden=false;
-  document.getElementById('b').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({abfragetrainer:1,sets,meta,dat:v('f-'),tst:v('t-'),vor:v('v-'),zei:v('z-')})],{type:'application/json'}));a.download='edu-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
-})();
-}
-</script></body></html>
+<html lang="de"><head><meta charset="utf-8">
+<title>Tagwerk</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#cde4f2" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#1f3a4d" media="(prefers-color-scheme:dark)">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Tagwerk"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preload" href="css/schrift/onest.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css"><link rel="modulepreload" href="js/app.js">
+</head><body><div id="app"></div><div id="druck" hidden></div>
+<noscript>Diese Seite braucht JavaScript.</noscript>
+<script type="module" src="js/app.js"></script>
+</body></html>

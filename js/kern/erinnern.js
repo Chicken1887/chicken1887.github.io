@@ -1,0 +1,43 @@
+/* Erinnerungen: solange die Seite offen ist direkt, sonst über Web-Push vom Cloudflare-Worker (wenn eingerichtet) */
+import { liste, wert, setWert, beiAenderung, cacheHole } from './store.js';
+import { heute, plus, datum, minuten, abstand } from './zeit.js';
+import { terminAm, fach } from './plan.js';
+import { toast } from './ui.js';
+import { konto } from './konto.js';
+import { workerRuf, workerStand } from './ki.js';
+
+/* Alle Erinnerungen der nächsten Tage: { um: Zeitstempel, titel, text } */
+export function faellig(tage = 7) {
+  const o = [];
+  for (let i = 0; i <= tage; i++) {
+    const tag = plus(heute(), i);
+    for (const t of liste('termine')) if (t.erinnern !== undefined && t.erinnern !== '' && terminAm(t, tag)) o.push({ id: t.id + tag, um: datum(tag, t.von || '08:00') - t.erinnern * 6e4, titel: t.art === 'geburtstag' ? `Geburtstag: ${t.t}` : t.t, text: t.von ? `${t.von} Uhr${t.ort ? ', ' + t.ort : ''}` : 'Heute' });
+    for (const a of liste('aufgaben')) if (!a.fertig && a.faellig === tag && a.zeit) o.push({ id: a.id, um: +datum(tag, a.zeit), titel: a.t, text: a.fach ? fach(a.fach)?.name || '' : 'Aufgabe fällig' });
+    for (const p of liste('pruefungen')) if (p.tag === tag) o.push({ id: p.id, um: +datum(plus(tag, -1), wert('abends', '17:00')), titel: `Morgen: ${p.art || 'Prüfung'} ${fach(p.fach)?.name || ''}`, text: p.t || '' });
+  }
+  const ab = wert('abends', '17:00');
+  for (let i = 0; i <= tage; i++) { const tag = plus(heute(), i), n = liste('aufgaben').filter((a) => a.art === 'ha' && !a.fertig && a.faellig === plus(tag, 1)); if (n.length) o.push({ id: 'ha' + tag, um: +datum(tag, ab), titel: n.length === 1 ? 'Eine Hausaufgabe für morgen' : `${n.length} Hausaufgaben für morgen`, text: n.map((a) => `${fach(a.fach)?.name || ''} ${a.t}`.trim()).join(', ').slice(0, 160) }); }
+  return o.filter((x) => x.um > Date.now() - 9e4).sort((a, b) => a.um - b.um);
+}
+const gezeigt = new Set();
+export function wache() {
+  setInterval(() => {
+    if (!wert('erinnern', true)) return;
+    for (const e of faellig(1)) if (e.um <= Date.now() && !gezeigt.has(e.id)) { gezeigt.add(e.id); toast(`${e.titel}${e.text ? ` · ${e.text}` : ''}`, { ms: 12000 }); if (!wert('push') && globalThis.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification(e.titel, { body: e.text, tag: e.id, icon: 'icons/icon-192.png' })).catch(() => {}); }
+  }, 20000);
+  let t = 0, alt = ''; beiAenderung(() => { clearTimeout(t); t = setTimeout(async () => { if (!pushAn()) return; const n = JSON.stringify(plan()); if (n !== alt) { alt = n; pushPlan().catch(() => {}); } }, 8000); });
+  setTimeout(() => pushAn() && pushPlan().catch(() => {}), 15000);
+}
+const pushAn = () => { try { return konto() && localStorage.getItem('tagwerk.push') === '1'; } catch { return false; } };
+const plan = (frei = []) => ({ erinnerungen: faellig(9).slice(0, 80).map(({ id, um, titel, text }) => ({ id, um, titel, text })), bus: wert('busPush', false) ? (wert('bus', {}).fenster || []).map((f) => ({ stop: f.stop, linie: f.linie, richtung: f.richtung, tage: f.tage, ziele: f.ziele || [], name: f.stopName, frei: f.schule ? frei : [] })) : [], ab: wert('busPushAb', 3) });
+export const pushPlan = async () => { const d = (await cacheHole('ferien:DE-BY'))?.d; return workerRuf('push/plan', plan([...(d?.ferien || []), ...(d?.feiertage || [])].map((x) => [x.von, x.bis]))); };
+export const pushStatus = () => ({ kann: 'PushManager' in window && 'serviceWorker' in navigator, an: pushAn(), erlaubt: globalThis.Notification?.permission });
+export async function pushEin() {
+  const st = await workerStand(true); if (!st?.push) throw { msg: 'Der Worker hat noch keinen Speicher für Push. Die Anleitung steht unter Verbindungen.' };
+  if ((await Notification.requestPermission()) !== 'granted') throw { msg: 'Mitteilungen sind für diese Seite nicht erlaubt.' };
+  const r = await navigator.serviceWorker.ready, key = Uint8Array.from(atob(st.push.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const abo = (await r.pushManager.getSubscription()) || (await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+  await workerRuf('push/an', { abo: abo.toJSON() }); localStorage.setItem('tagwerk.push', '1'); await pushPlan();
+}
+export async function pushAus() { localStorage.removeItem('tagwerk.push'); const s = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (s) { await workerRuf('push/aus', { endpoint: s.endpoint }).catch(() => {}); await s.unsubscribe(); } }
+export { minuten, abstand, setWert };

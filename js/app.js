@@ -1,0 +1,78 @@
+/* Einstieg: Rahmen, Navigation, Anmeldung */
+import { html, render, Icon, Knopf, Feld, Segment, Ebenen, dialog, toast, cx, useState, useEffect } from './kern/ui.js';
+import { useErrorBoundary } from './lib/preact.js';
+import { starten, useStore, wert, setWert, import_, setze, liste } from './kern/store.js';
+import { konto, beiKonto, anmelden, registrieren, passwortVergessen } from './kern/konto.js';
+import { workerStand } from './kern/ki.js';
+import { Assistent } from './assistent.js';
+import { Suche, Neu } from './suche.js';
+import { wache } from './kern/erinnern.js';
+import { useUhr, halt, weiter } from './kern/stoppuhr.js';
+import { useSpieler, spiele, still } from './kern/spieler.js';
+import { dauer } from './kern/zeit.js';
+
+const BEREICHE = [['heute', 'Heute', 'house'], ['schule', 'Schule', 'graduation-cap'], ['musik', 'Musik', 'music'], ['sport', 'Sport', 'dumbbell'], ['social', 'Social', 'clapperboard']];
+const laden = { heute: () => import('./bereiche/heute.js'), schule: () => import('./bereiche/schule.js'), musik: () => import('./bereiche/musik.js'), sport: () => import('./bereiche/sport.js'), social: () => import('./bereiche/social.js'), einstellungen: () => import('./einstellungen.js') };
+
+/* ---------- Weg: #/schule/karten ---------- */
+export const weg = () => { const [, b, u, ...r] = location.hash.split('/'); return { b: laden[b] ? b : 'heute', u: u || '', r: r.map(decodeURIComponent) }; };
+export const gehe = (b, u = '', ...r) => { const h = `#/${b}${u ? '/' + u : ''}${r.length ? '/' + r.map(encodeURIComponent).join('/') : ''}`; if (location.hash === h) return scrollTo({ top: 0, behavior: 'smooth' }); location.hash = h; };
+globalThis.tagwerk = { gehe };                // für Module, die app.js nicht einbinden können
+
+/* ---------- Einrichtungslink: #einrichtung=<Daten>, nur im Browser gelesen ---------- */
+function einrichtung() {
+  const m = location.hash.match(/^#einrichtung=([\w-]+)$/); if (!m) return;
+  try { sessionStorage.setItem('tagwerk.einrichtung', m[1]); } catch {} history.replaceState(null, '', location.pathname + '#/heute');
+}
+export async function einrichten() {
+  let r; try { r = sessionStorage.getItem('tagwerk.einrichtung'); } catch {} if (!r) return;
+  let o; try { o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(r.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))); } catch { sessionStorage.removeItem('tagwerk.einrichtung'); return toast('Der Einrichtungslink ist unvollständig.', { art: 'warn' }); }
+  const ok = await dialog('Deine Voreinstellungen', ({ zu }) => html`<p>Dieser Link trägt ein, was du beim Bau schon genannt hast:</p><ul class="text">${(o.was || []).map((x) => html`<li>${x}</li>`)}</ul><p class="leise">Es wird nichts gelöscht. Du kannst alles danach ändern.</p><div class="finfuss"><${Knopf} art="haupt-k" i="check" onClick=${() => zu(true)}>Übernehmen<//><${Knopf} art="still" onClick=${() => zu(false)}>Jetzt nicht<//></div>`);
+  if (ok === undefined) return; sessionStorage.removeItem('tagwerk.einrichtung');
+  if (ok) { for (const k in o.ein || {}) setWert(k, o.ein[k]); for (const k in o.daten || {}) for (const x of o.daten[k]) if (!liste(k).some((y) => y.id === x.id)) setze(k, x); toast('Voreinstellungen übernommen'); }
+}
+
+/* ---------- Anmeldung ---------- */
+export function Anmeldung({ zu, ohne }) {
+  const [neu, s] = useState(false), [f, sf] = useState(''), [ok, so] = useState(''), [l, sl] = useState(false);
+  const los = async (e) => {
+    e.preventDefault(); const m = e.target.mail.value.trim(), p = e.target.pass.value; sl(true); sf(''); so('');
+    try { await (neu ? registrieren : anmelden)(m, p); zu?.(true); } catch (x) { sf(x.msg || 'Das hat nicht geklappt.'); } sl(false);
+  };
+  const verg = async (e) => { const m = e.target.closest('form').mail.value.trim(); if (!m) return sf('Gib zuerst deine E-Mail-Adresse ein.'); try { await passwortVergessen(m); } catch (x) { if (x.code !== 'EMAIL_NOT_FOUND') return sf(x.msg); } sf(''); so('Wenn es dieses Konto gibt, kommt gleich eine E-Mail mit einem Link. Schau auch im Spam-Ordner nach.'); };
+  return html`<form class="stapel" onSubmit=${los}><${Segment} name="Anmelden oder registrieren" wert=${neu} tun=${s} optionen=${[[false, 'Anmelden'], [true, 'Konto erstellen']]} />
+    <${Feld} name="E-Mail"><input name="mail" type="email" autocomplete="username" required /><//><${Feld} name=${neu ? 'Passwort (mindestens 8 Zeichen)' : 'Passwort'}><input name="pass" type="password" autocomplete=${neu ? 'new-password' : 'current-password'} minlength=${neu ? 8 : 1} required /><//>
+    ${f && html`<p class="rot fett" role="alert">${f}</p>`}${ok && html`<p class="gut" role="status">${ok}</p>`}
+    <div class="reihe"><button class="knopf haupt-k" disabled=${l}>${l ? 'Einen Moment …' : neu ? 'Konto erstellen' : 'Anmelden'}</button>${!neu && html`<${Knopf} art="still" onClick=${verg}>Passwort vergessen?<//>`}</div>${ohne}</form>`;
+}
+const Start = ({ ohne }) => html`<main class="start heute"><div><div class="stapel" style="gap:22px"><h1>Tagwerk</h1><p class="mittel" style="font-weight:560;max-width:22em">Dein Tag an einem Ort: Bus, Stundenplan, Lernen, Klavier, Training und Videos.</p><div class="felder5">${BEREICHE.map(([k, , i]) => html`<i class=${k}><${Icon} n=${i} g=${34} /></i>`)}</div></div>
+  <div class="karte" style="padding:24px"><h2 class="mittel">Willkommen</h2><${Anmeldung} ohne=${html`<hr style="border:0;border-top:1px solid var(--rand);width:100%" /><${Knopf} onClick=${ohne}>Ohne Konto nur auf diesem Gerät<//><p class="leise klein">Mit Konto sind deine Daten auf iPhone und iPad gleich. Sie liegen dann bei Google Firebase, andere Nutzer sehen sie nicht. Der Betreiber dieser Seite könnte sie technisch einsehen.</p>`} /></div></div></main>`;
+
+/* ---------- Rahmen ---------- */
+export const Werkzeuge = ({ b }) => html`<div class="werkzeug"><button type="button" aria-label="Neu eintragen" onClick=${() => dialog('Neu', Neu, { p: { b } })}><${Icon} n="plus" g=${24} /></button><button type="button" aria-label="Suchen" onClick=${() => dialog('Suche', Suche)}><${Icon} n="search" /></button><button type="button" aria-label="Einstellungen" onClick=${() => gehe('einstellungen')}><${Icon} n="settings" /></button><button type="button" class="ki" onClick=${() => assistent(b)}><${Icon} n="sparkles" g=${19} />KI</button></div>`;
+export const assistent = (b = 'heute', p = {}) => dialog('KI-Assistent', Assistent, { class: 'breitf ' + b, p: { b, ...p } });
+globalThis.tagwerk.assistent = assistent;
+/* Kopf eines Bereichs mit Reitern */
+export const Kopf = ({ b, titel, reiter, u, bild, children }) => html`<header class="kopf"><div class="innen"><div class="oben"><h1>${titel}</h1><${Werkzeuge} b=${b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<nav class="reiter" aria-label=${titel}>${reiter.map(([k, t]) => html`<button type="button" key=${k} aria-current=${u === k ? 'page' : null} ref=${u === k ? (e) => e && !e.dataset.da && ((e.dataset.da = 1), e.parentElement.scrollTo({ left: e.offsetLeft - 40 })) : null} onClick=${() => gehe(b, k)}>${t}</button>`)}</nav>`}</div></header>`;
+
+const Sicherung = ({ children }) => { const [f, zurueck] = useErrorBoundary((e) => console.error(e)); return f ? html`<div class="innen" style="padding-top:80px"><div class="karte"><h2>Hier ist etwas schiefgegangen</h2><p class="leise">Deine Daten sind davon nicht betroffen. ${String(f.message || f)}</p><div class="reihe"><${Knopf} art="haupt-k" onClick=${zurueck}>Noch einmal versuchen<//><${Knopf} onClick=${() => location.reload()}>Seite neu laden<//></div></div></div>` : children; };
+/* Laufende Uhr und Radio bleiben in jedem Bereich sichtbar */
+function Laeuft({ w }) {
+  const u = useUhr(), r = useSpieler(), z = { lernen: ['schule', 'lernen'], ueben: ['musik', 'ueben'] }[u?.art], da = u && z && !(w.b === z[0] && w.u === z[1]);
+  if (!da && !r) return null;
+  return html`<div class="laeuft">${r && !(w.b === 'musik' && w.u === 'hoeren') && html`<div><button type="button" onClick=${() => gehe('musik', 'hoeren')}><${Icon} n="radio" g=${18} />${r.n.slice(0, 22)}</button><button type="button" aria-label="Radio anhalten oder weiter" onClick=${() => spiele(r)}><${Icon} n=${r.zustand === 'an' ? 'pause' : 'play'} g=${18} /></button><button type="button" aria-label="Radio beenden" onClick=${still}><${Icon} n="x" g=${18} /></button></div>`}${da && html`<div><button type="button" onClick=${() => gehe(...z)}><${Icon} n="timer" g=${18} />${dauer(u.arbeit ? u.rest : u.sek)}</button><button type="button" aria-label=${u.laeuft ? 'Uhr anhalten' : 'Uhr weiter'} onClick=${u.laeuft ? halt : weiter}><${Icon} n=${u.laeuft ? 'pause' : 'play'} g=${18} /></button></div>`}</div>`;
+}
+const module = {};
+function App() {
+  useStore(); const [, s] = useState(0), [ohne, so] = useState(() => { try { return !!localStorage.getItem('tagwerk.ohne'); } catch { return false; } }), mal = () => s((x) => x + 1);
+  useEffect(() => { const h = () => { mal(); scrollTo(0, 0); }, k = beiKonto(() => { mal(); setTimeout(einrichten, 600); }); addEventListener('hashchange', h); return () => { removeEventListener('hashchange', h); k(); }; }, []);
+  const w = weg(), th = wert('modus', 'auto');
+  useEffect(() => { th === 'auto' ? delete document.documentElement.dataset.theme : (document.documentElement.dataset.theme = th); }, [th]);
+  const M = module[w.b]; useEffect(() => { if (!M) laden[w.b]().then((m) => { module[w.b] = m.default; mal(); }).catch(() => { module[w.b] = () => { throw new Error('Dieser Teil konnte nicht geladen werden. Prüfe dein Internet.'); }; mal(); }); }, [w.b]);
+  if (!konto() && !ohne) return html`<${Start} ohne=${() => { try { localStorage.setItem('tagwerk.ohne', '1'); } catch {} so(true); setTimeout(einrichten, 400); }} /><${Ebenen} />`;
+  return html`<div class=${w.b === 'einstellungen' ? 'neutral' : w.b}><nav class="leiste" aria-label="Bereiche"><div class="marke" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 44 44"><rect width="44" height="44" rx="13" fill="var(--tinte)" /><path d="M11 29a11 11 0 0 1 22 0" fill="none" stroke="var(--grund)" stroke-width="3.6" stroke-linecap="round" /><circle cx="29.500" cy="20" r="4.600" fill="#f0c95c" /></svg></div>${BEREICHE.map(([k, t, i]) => html`<button type="button" key=${k} class=${k} aria-current=${w.b === k ? 'page' : null} onClick=${() => gehe(k)}><${Icon} n=${i} />${t}</button>`)}</nav>
+    <main class="haupt"><${Sicherung} key=${w.b}>${M ? html`<${M} u=${w.u} r=${w.r} />` : html`<div class="kopf" style="min-height:220px"></div>`}<//></main><${Laeuft} w=${w} /><${Ebenen} /></div>`;
+}
+einrichtung();
+starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); if (konto() || localStorage.getItem('tagwerk.ohne')) setTimeout(einrichten, 700); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

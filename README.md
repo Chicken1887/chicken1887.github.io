@@ -1,9 +1,25 @@
-# Grundlage für ein neues Projekt
+# Tagwerk
 
-- `js/verbindung.js`: Konten, Speicher (Firebase) und KI (Cloudflare), fertig zum Einbinden
-- `firestore.rules`: Kopie der Regeln, die in Firebase eingetragen sind. Jeder kommt nur an seinen eigenen Bereich.
-- `cloudflare/worker.js`: Kopie des Codes, der bei Cloudflare läuft (Worker `edu-ki`)
+Persönliche Startseite mit fünf Bereichen: Heute, Schule, Musik, Sport und Social Media. Läuft auf GitHub Pages, ohne Build-Schritt.
 
-Nicht ändern, sonst muss etwas von Hand neu eingerichtet werden: Firebase-Projekt `edu-app-45a30`, Adresse des Workers und die Adresse dieser Seite. Der Worker nimmt nur Anfragen von `https://chicken1887.github.io` an.
+https://chicken1887.github.io
+
+## Aufbau
+
+| Pfad | Inhalt |
+| --- | --- |
+| `index.html`, `js/app.js` | Rahmen, Navigation, Anmeldung |
+| `js/bereiche/` | ein Modul pro Bereich, größere Werkzeuge in eigenen Dateien |
+| `js/kern/` | Speicher und Abgleich, Konto, KI, Datenquellen, Zeit, Klang, Bausteine |
+| `js/assistent.js`, `js/suche.js`, `js/einstellungen.js` | KI-Assistent, Suche, Einstellungen |
+| `cloudflare/worker.js` | Kopie des Codes, der bei Cloudflare im Worker `edu-ki` läuft |
+| `firestore.rules` | Kopie der Regeln, die in Firebase eingetragen sind |
+| `js/lib/` | mitgelieferte Bibliotheken (Preact, abcjs, Leaflet, jsPDF, PDF.js, Garmin FIT SDK) |
+
+## Regeln
+
+- Keine Schlüssel, Passwörter oder persönlichen Angaben in dieses Repository. Schlüssel liegen als Secrets im Worker, persönliche Daten im Konto.
+- Nicht ändern, sonst muss etwas von Hand neu eingerichtet werden: Firebase-Projekt `edu-app-45a30`, Adresse des Workers, Adresse dieser Seite.
+- Neue Datei angelegt? In `sw.js` eintragen und dort `V` erhöhen, damit die App offline startet.
 
 Das frühere Projekt „Edu“ steht im Verlauf bis Commit `6278fdf`.
