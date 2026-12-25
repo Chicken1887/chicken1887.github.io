@@ -24,7 +24,8 @@ export const Feld = ({ name, hinweis, breit, children }) => html`<label class=${
 export const Wahl = ({ optionen, ...p }) => html`<select ...${p}>${optionen.map((o) => { const [k, t] = Array.isArray(o) ? o : [o, o]; return html`<option key=${k} value=${k} selected=${String(p.value) === String(k)}>${t}</option>`; })}</select>`;
 export const Schalter = ({ an, tun, children }) => html`<label class="schalter"><input type="checkbox" checked=${!!an} onChange=${(e) => tun(e.target.checked)} /><i></i><span>${children}</span></label>`;
 export const Haken = ({ an, tun, name }) => html`<button type="button" class="haken" role="checkbox" aria-checked=${!!an} aria-label=${name} onClick=${(e) => { e.stopPropagation(); tun(!an); }}>${an && html`<${Icon} n="check" g=${18} />`}</button>`;
-export const Stand = ({ q }) => html`<span class="stand">${q.fehler ? html`<${Icon} n="triangle-alert" g=${14} />${q.fehler}` : q.laedt && !q.zeit ? 'Lädt …' : q.zeit ? `Stand ${new Date(q.zeit).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}${q.neu && html`<button type="button" aria-label="Aktualisieren" class=${q.laedt ? 'dreht' : ''} onClick=${q.neu}><${Icon} n="refresh-cw" g=${15} /></button>`}</span>`;
+export const standZeit = (z) => { const d = new Date(z); return d.toLocaleString('de-DE', { ...(d.toDateString() !== new Date().toDateString() && { weekday: 'short' }), hour: '2-digit', minute: '2-digit' }); };
+export const Stand = ({ q }) => html`<span class="stand">${q.fehler ? html`<${Icon} n="triangle-alert" g=${14} />${q.fehler}${q.d && q.zeit ? `, Stand ${standZeit(q.zeit)}` : ''}` : q.laedt && !q.zeit ? 'Lädt …' : q.zeit ? `Stand ${standZeit(q.zeit)}` : ''}${q.neu && html`<button type="button" aria-label="Aktualisieren" class=${q.laedt ? 'dreht' : ''} onClick=${q.neu}><${Icon} n="refresh-cw" g=${15} /></button>`}</span>`;
 
 /* ---------- Fenster und Meldungen ---------- */
 const ebenen = []; let neuZeichnen = () => {};
