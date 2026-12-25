@@ -13,7 +13,7 @@ import { useSpieler, spiele, still } from './kern/spieler.js';
 import { dauer } from './kern/zeit.js';
 import { useBericht, probleme, neue, alsGesehen, pruefen, pruefWache, naechste, ZEITEN } from './kern/pruefung.js';
 
-export const BEREICHE = [['heute', 'Heute', 'house'], ['schule', 'Schule', 'graduation-cap'], ['musik', 'Musik', 'music'], ['sport', 'Sport', 'dumbbell'], ['social', 'Social', 'clapperboard'], ['schach', 'Schach', 'chess-knight']];
+export const BEREICHE = [['heute', 'Heute', 'house'], ['schule', 'Schule', 'graduation-cap'], ['musik', 'Musik', 'music'], ['schach', 'Schach', 'chess-knight'], ['sport', 'Sport', 'dumbbell'], ['social', 'Social', 'clapperboard']];
 const laden = { heute: () => import('./bereiche/heute.js'), schule: () => import('./bereiche/schule.js'), musik: () => import('./bereiche/musik.js'), sport: () => import('./bereiche/sport.js'), social: () => import('./bereiche/social.js'), schach: () => import('./bereiche/schach.js'), einstellungen: () => import('./einstellungen.js') };
 
 /* ---------- Weg: #/schule/karten ---------- */
@@ -72,8 +72,9 @@ const Reiter = ({ b, l, u, name }) => {
   return html`<nav class="reiter" ref=${r} aria-label=${name}>${l.map(([k, t]) => html`<button type="button" key=${k} aria-current=${u === k ? 'page' : null} onClick=${() => gehe(b, k)}>${t}</button>`)}</nav>`;
 };
 const bName = (b, t) => wert('bereiche', { name: {} }).name?.[b] || t;
-/* Kopf eines Bereichs mit Reitern */
-export const Kopf = ({ b, titel, reiter, u, bild, children }) => { if (reiter) REITER[b] = reiter; const weg_ = wert('reiterAus', {})[b] || [], l = reiter?.filter(([k]) => !k || k === u || !weg_.includes(k)); return html`<header class="kopf"><div class="innen"><div class="oben"><h1>${BEREICHE.some((x) => x[0] === b && x[1] === titel) ? bName(b, titel) : titel}</h1><${Werkzeuge} b=${b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<${Reiter} b=${b} l=${l} u=${u} name=${titel} />`}</div></header>`; };
+/* Kopf eines Bereichs mit Reitern. Ein Reiter ist [Seite, Name] oder [Seite, Name, [[Seite, Name], …]] mit Unterseiten,
+   die als zweite Zeile erscheinen. allein: keine zweite Zeile, z. B. wenn ein einzelnes Stück offen ist */
+export const Kopf = ({ b, titel, reiter, u, bild, allein, children }) => { if (reiter) REITER[b] = reiter.flatMap(([k, t, s]) => s || [[k, t]]); const weg_ = wert('reiterAus', {})[b] || [], G = (reiter || []).map(([k, t, s]) => [t, (s || [[k, t]]).filter(([q]) => !q || q === u || !weg_.includes(q))]).filter((x) => x[1].length), da = G.find((x) => x[1].some(([q]) => q === u)); return html`<header class="kopf"><div class="innen"><div class="oben"><h1>${BEREICHE.some((x) => x[0] === b && x[1] === titel) ? bName(b, titel) : titel}</h1><${Werkzeuge} b=${b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<${Reiter} b=${b} l=${G.map(([t, s]) => [s[0][0], t])} u=${da?.[1][0][0]} name=${titel} />`}</div></header>${!allein && da?.[1].length > 1 && html`<div class="innen unterl"><${Segment} class="unter" name="Seite" wert=${u} tun=${(k) => gehe(b, k)} optionen=${da[1]} /></div>`}`; };
 
 const Sicherung = ({ children }) => { const [f, zurueck] = useErrorBoundary((e) => console.error(e)); return f ? html`<div class="innen" style="padding-top:80px"><div class="karte"><h2>Hier ist etwas schiefgegangen</h2><p class="leise">Deine Daten sind davon nicht betroffen. ${String(f.message || f)}</p><div class="reihe"><${Knopf} art="haupt-k" onClick=${zurueck}>Noch einmal versuchen<//><${Knopf} onClick=${() => location.reload()}>Seite neu laden<//></div></div></div>` : children; };
 /* Laufende Uhr und Radio bleiben in jedem Bereich sichtbar */
@@ -83,6 +84,8 @@ function Laeuft({ w }) {
   return html`<div class="laeuft">${r && !(w.b === 'musik' && w.u === 'hoeren') && html`<div><button type="button" onClick=${() => gehe('musik', 'hoeren')}><${Icon} n="radio" g=${18} />${r.n.slice(0, 22)}</button><button type="button" aria-label="Radio anhalten oder weiter" onClick=${() => spiele(r)}><${Icon} n=${r.zustand === 'an' ? 'pause' : 'play'} g=${18} /></button><button type="button" aria-label="Radio beenden" onClick=${still}><${Icon} n="x" g=${18} /></button></div>`}${da && html`<div><button type="button" onClick=${() => gehe(...z)}><${Icon} n="timer" g=${18} />${dauer(u.arbeit ? u.rest : u.sek)}</button><button type="button" aria-label=${u.laeuft ? 'Uhr anhalten' : 'Uhr weiter'} onClick=${u.laeuft ? halt : weiter}><${Icon} n=${u.laeuft ? 'pause' : 'play'} g=${18} /></button></div>`}</div>`;
 }
 const module = {};
+/* Die übrigen Bereiche laden, sobald die Seite steht und nichts zu tun ist. Der Wechsel ist dann sofort da */
+const vorladen = async () => { const ruhe = () => new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(r, { timeout: 4000 }) : setTimeout(r, 400))), aus = wert('bereiche', { aus: [] }).aus || []; for (const [k] of BEREICHE) if (!module[k] && !aus.includes(k)) { await ruhe(); try { const m = await laden[k](); module[k] ||= m.default; } catch {} } };
 function App() {
   useStore(); const [, s] = useState(0), [ohne, so] = useState(() => { try { return !!localStorage.getItem('tagwerk.ohne'); } catch { return false; } }), mal = () => s((x) => x + 1);
   useEffect(() => { const h = () => { mal(); scrollTo(0, 0); }, k = beiKonto(() => { mal(); setTimeout(einrichten, 600); }); addEventListener('hashchange', h); return () => { removeEventListener('hashchange', h); k(); }; }, []);
@@ -94,5 +97,12 @@ function App() {
     <main class="haupt"><${Sicherung} key=${w.b}>${M ? html`<${M} u=${w.u} r=${w.r} />` : html`<div class="kopf" style="min-height:220px"></div>`}<//></main><${Laeuft} w=${w} /><${Ebenen} /></div>`;
 }
 einrichtung();
-starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); pruefWache(); setTimeout(() => konto() && import('./bereiche/vorschlag.js').then((m) => m.nachsenden()).catch(() => {}), 20000); if (konto() || localStorage.getItem('tagwerk.ohne')) setTimeout(einrichten, 700); });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); pruefWache(); setTimeout(vorladen, 1500); setTimeout(() => konto() && import('./bereiche/vorschlag.js').then((m) => m.nachsenden()).catch(() => {}), 20000); if (konto() || localStorage.getItem('tagwerk.ohne')) setTimeout(einrichten, 700); });
+/* Die Seite startet immer aus dem Speicher des Geräts. Ob es etwas Neues gibt, wird im Hintergrund geprüft */
+const SW = navigator.serviceWorker;
+if (SW && (location.protocol === 'https:' || localStorage.getItem('tagwerk.sw'))) {
+  let hatte = !!SW.controller, tippte = false, sah = Date.now(); for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => (tippte = true), { once: true });
+  const neueFassung = () => { if (!tippte && performance.now() < 9000) return location.reload(); toast('Es gibt eine neue Fassung der Seite.', { knopf: 'Neu laden', tun: () => location.reload(), ms: 15000 }); };
+  SW.addEventListener('controllerchange', () => { if (hatte) neueFassung(); hatte = true; }); SW.addEventListener('message', (e) => e.data === 'neu' && neueFassung());
+  SW.register('sw.js').then((r) => { const frag = () => { sah = Date.now(); r.active?.postMessage('pruefen'); }; let alt = 0; try { alt = +localStorage.getItem('tagwerk.geprueft') || 0; if (Date.now() - alt > 36e5) { localStorage.setItem('tagwerk.geprueft', Date.now()); setTimeout(frag, 12000); } } catch {} document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - sah > 18e5) { sah = Date.now(); r.update().catch(() => {}); } }); }).catch(() => {});
+}

@@ -1,6 +1,6 @@
 # Tagwerk: Anleitung für Claude
 
-Persönliche Startseite mit sechs Bereichen: Heute, Schule, Musik, Sport, Social Media, Schach.
+Persönliche Startseite mit sechs Bereichen: Heute, Schule, Musik, Schach, Sport, Social Media (in dieser Reihenfolge). Ziel: digital arbeiten.
 Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `main` von selbst, meist in ein bis zwei Minuten.
 
 ## Zusammenarbeit
@@ -15,7 +15,7 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 
 1. **Das Repo ist öffentlich.** Keine Schlüssel, Passwörter, Namen, Adressen, Konto-IDs oder anderen persönlichen Angaben, auch nicht in Tests oder Commit-Nachrichten. Schlüssel liegen als Secrets im Worker, persönliche Daten im Konto.
 2. **Nicht ändern**, sonst muss vieles neu eingerichtet werden: Firebase-Projekt `edu-app-45a30`, Adresse des Workers, Adresse der Seite.
-3. **`sw.js` bei jeder Änderung an der Seite:** `V` um eins erhöhen. Neue Dateien zusätzlich in `KERN` eintragen, sonst fehlen sie offline.
+3. **`sw.js` bei jeder Änderung an der Seite:** `V` um eins erhöhen. Neue Dateien zusätzlich in `KERN` eintragen, sonst fehlen sie offline. Die Seite startet immer aus dem Speicher, ohne auf das Netz zu warten. Ohne neue Nummer kommt eine Änderung erst bis zu einer Stunde später an.
 4. **Gespeicherte Daten nie unbrauchbar machen.** Sammlungen und Felder nicht umbenennen oder anders deuten. Neue Felder müssen fehlen dürfen. Die Zahl hinter einer Sammlung in `S` (`js/kern/store.js`) nie ändern.
 5. **Kein Build-Schritt**, kein npm, kein Framework außer dem mitgelieferten Preact. Neue Bibliotheken nur, wenn nötig, dann mit Lizenz in `js/lib/`.
 6. **Nur kostenlose Dienste.**
@@ -53,7 +53,7 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 ## Oberfläche
 
 - Zuerst fürs iPhone (390 px breit), dann iPad. Hell und dunkel müssen beide lesbar sein.
-- **Wenig auf einmal zeigen.** Höchstens fünf bis sechs Reiter pro Bereich. Neues lieber in eine bestehende Oberkategorie, mit `Segment` als Unterpunkt oder in `<details>` eingeklappt. Funktionen beim Aufräumen nicht streichen.
+- **Wenig auf einmal zeigen.** Höchstens vier Reiter pro Bereich. Neue Seiten kommen als Unterseite in einen bestehenden Reiter (`reiter` von `Kopf`: `[Seite, Name, [[Seite, Name], …]]`) oder in `<details>`. Karten, die nur auf eine Seite verweisen oder leer sind, weglassen. Funktionen beim Aufräumen nicht streichen.
 - Adressen wie `#/musik/noten` gleich lassen, auch wenn sich Reiter ändern.
 - Farben nur über die Variablen in `css/app.css` (`--a` kräftig, `--b` helle Fläche, `--fl` Karte, `--tinte` Text, `--leise` Nebentext).
 - Karten einer Übersicht werden am Titel erkannt. Ein neuer Titel setzt die Einstellung des Nutzers für diese Karte zurück.
@@ -67,6 +67,12 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 - ES-Module, `html`-Vorlagen von Preact, deutsche Namen, dichter Stil wie im Bestand. Kommentare nur, wo der Grund nicht offensichtlich ist.
 - Fehler als `throw { msg: 'Text für den Nutzer' }`, angezeigt mit `toast`.
 - Fremde Inhalte nie als HTML einsetzen.
+
+## Tempo
+
+- Was der Start braucht (`app.js`, `heute.js` und deren Importe), steht als `modulepreload` in `index.html`. Neue feste Importe dort ergänzen. Große Bibliotheken erst bei Bedarf mit `import()` oder `skript()` laden.
+- Anhänge (`dateien`) sind beim ersten Zeichnen noch nicht da, `hole('dateien', id)` kann kurz `null` sein.
+- Kein `backdrop-filter`, keine Dauer-Animationen.
 
 ## Testen
 

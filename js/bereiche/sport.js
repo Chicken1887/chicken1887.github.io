@@ -95,6 +95,6 @@ function Koerper({ kal }) {
 }
 export default function Sport({ u }) {
   const kal = useKalender(); useGarmin();
-  return html`<${Kopf} b="sport" titel="Sport" u=${u} bild=${!u && html`<${Feld_} kal=${kal} />`} reiter=${[['', 'Übersicht'], ['training', 'Training'], ['plan', 'Plan'], ['workouts', 'Workouts'], ['fussball', sportart()], ['koerper', 'Gesundheit']]} /><div class="innen inhalt">${!u ? html`<${Uebersicht} kal=${kal} />` : u === 'training' ? html`<${Training} />` : u === 'plan' ? html`<${Plan} kal=${kal} />` : u === 'workouts' ? html`<${Workouts} />` : u === 'fussball' ? (sportart() === 'Fußball' ? html`<${Fussball} kal=${kal} />` : html`<${MeinSport} />`) : html`<${Koerper} kal=${kal} />`}</div>`;
+  return html`<${Kopf} b="sport" titel="Sport" u=${u} bild=${!u && html`<${Feld_} kal=${kal} />`} reiter=${[['', 'Übersicht'], ['training', 'Training', [['training', 'Tagebuch'], ['plan', 'Plan'], ['workouts', 'Workouts']]], ['fussball', sportart()], ['koerper', 'Gesundheit']]} /><div class="innen inhalt">${!u ? html`<${Uebersicht} kal=${kal} />` : u === 'training' ? html`<${Training} />` : u === 'plan' ? html`<${Plan} kal=${kal} />` : u === 'workouts' ? html`<${Workouts} />` : u === 'fussball' ? (sportart() === 'Fußball' ? html`<${Fussball} kal=${kal} />` : html`<${MeinSport} />`) : html`<${Koerper} kal=${kal} />`}</div>`;
 }
 export { eigene, Ring, serie, minuten };

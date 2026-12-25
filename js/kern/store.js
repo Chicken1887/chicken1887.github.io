@@ -65,14 +65,16 @@ const mitDoc = (doc, l) => (Array.isArray(l) ? l.map((x) => ({ ...x, __d: doc })
 kanal && (kanal.onmessage = async (e) => { for (const d of e.data) if (teile(d)) mischen(mitDoc(d, await tu('docs', (s) => s.get(d), 'readonly').catch(() => null))); melden(); });
 
 export async function starten() {
-  idb = await oeffnen(); idbOk = !!idb;
+  idb = await oeffnen(); idbOk = !!idb; geladen = !idb;
   if (idb) {
-    const [ks, vs] = await Promise.all([tu('docs', (s) => s.getAllKeys(), 'readonly'), tu('docs', (s) => s.getAll(), 'readonly')]).catch(() => [[], []]);
-    (ks || []).forEach((d, i) => teile(d) && mischen(mitDoc(d, vs[i])));
+    /* Anhänge können viele Megabyte haben. Sie kommen erst, wenn die Seite schon steht */
+    const D = `${VOR}dateien-`, lade = async (r) => { const [ks, vs] = await Promise.all([tu('docs', (s) => s.getAllKeys(r), 'readonly'), tu('docs', (s) => s.getAll(r), 'readonly')]).catch(() => [[], []]); (ks || []).forEach((d, i) => teile(d) && mischen(mitDoc(d, vs[i]))); };
+    await Promise.all([lade(IDBKeyRange.upperBound(D, true)), lade(IDBKeyRange.lowerBound(`${D}\uffff`))]);
+    const rest = lade(IDBKeyRange.bound(D, `${D}\uffff`)).then(() => { geladen = true; melden(); bald(100); }); if (konto() && !ab.wem) await rest;
     navigator.storage?.persist?.().catch?.(() => {});
   }
   if (konto()) { await wechsel(konto()); bald(300); }
-  beiKonto(async (k) => { await wechsel(k); melden(); bald(100); });
+  beiKonto(async (k) => { while (!geladen) await new Promise((r) => setTimeout(r, 50)); await wechsel(k); melden(); bald(100); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) bald(200); else if (zuSpeichern.size) sichern(); });
   addEventListener('online', () => bald(200));
   setInterval(() => { if (!document.hidden) bald(0); }, 90000);
@@ -90,11 +92,11 @@ async function wechsel(k) {
 export async function leeren() { for (const m of db.values()) m.clear(); ab = { wem: '', srv: '', stand: {}, offen: {}, samml: SAMML }; merkAb(); zuSpeichern.clear(); await tu('docs', (s) => s.clear()).catch(() => {}); await tu('cache', (s) => s.delete(IDBKeyRange.bound('blatt:', 'blatt:\uffff'))).catch(() => {}); abgleich.alt = []; melden(); }
 export const offen = () => Object.keys(ab.offen).length;
 
-let abT = 0, laeuft = false, nochmal = false;
+let abT = 0, laeuft = false, nochmal = false, geladen = false;      // vor dem Laden aller Anhänge kein Abgleich, sonst gingen leere Dokumente ins Konto
 function bald(ms = 1800) { if (!konto()) return; clearTimeout(abT); abT = setTimeout(abgleichen, ms); }
 const zust = (z) => { if (abgleich.zustand !== z) { abgleich.zustand = z; melden(); } };
 export async function abgleichen() {
-  if (!konto() || ab.wem !== konto().uid) return;
+  if (!konto() || ab.wem !== konto().uid || !geladen) return;
   if (laeuft) { nochmal = true; return; }
   laeuft = true; nochmal = false; clearTimeout(abT); const wem = ab.wem;
   if (offen() || !ab.srv) zust('laeuft');
