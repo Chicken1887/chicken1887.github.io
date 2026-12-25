@@ -4,7 +4,7 @@ import { SPORTARTEN } from './plan.js';
 import { wert, setWert } from './store.js';
 
 /* Einstellungen einer Karte auf „Heute“. Ohne Eintrag gilt der Standard */
-export const STANDARD = { bus: { n: 3, sonst: 'naechste' }, wetter: { stunden: true, std: 24, satz: true, kleidung: true }, plan: { aus: [], sicht: 'tag' }, todos: { tage: 1, n: 6 }, news: { n: 4, bilder: true }, blick: { aus: [] } };
+export const STANDARD = { bus: { n: 3, sonst: 'naechste', gps: true }, wetter: { gps: true, stunden: true, std: 24, satz: true, kleidung: true }, plan: { aus: [], sicht: 'tag' }, todos: { tage: 1, n: 6 }, news: { n: 4, bilder: true }, blick: { aus: [] } };
 export const opt = (k) => ({ ...STANDARD[k], ...wert('kartenOpt', {})[k] });
 export const setOpt = (k, o) => { const a = wert('kartenOpt', {}); setWert('kartenOpt', { ...a, [k]: { ...a[k], ...o } }); };
 export const Zahnrad = ({ name, tun }) => html`<button type="button" class="zahnrad" aria-label=${`${name} anpassen`} title="Anpassen" onClick=${tun}><${Icon} n="sliders-horizontal" g=${18} /></button>`;
