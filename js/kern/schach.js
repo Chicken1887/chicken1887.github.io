@@ -28,10 +28,10 @@ export const steil = (elo) => 0.00368208 * Math.min(1.1, Math.max(0.65, 0.65 + (
 export const punkte = (cp, k = 0.00368208) => 1 / (1 + Math.exp(-k * Math.max(-MAX, Math.min(MAX, cp))));
 export const MATT = 100000;                              // Bewertungen ab 90000: Matt in (100000 - |x|) Zügen
 export const alsText = (cp) => (Math.abs(cp) > 90000 ? (Math.abs(cp) === MATT ? '#' : `${cp < 0 ? '-' : ''}M${MATT - Math.abs(cp)}`) : `${cp > 0 ? '+' : cp < 0 ? '−' : ''}${(Math.abs(cp) / 100).toFixed(1).replace('.', ',')}`);
-/* Genauigkeit: Chess.com hält die Formel geheim. Nachgemessen an echten Partien, die dort bewertet wurden (Dezember 2026, 120 zum Anpassen, 65 andere zur Probe):
-   Am besten passt der einfache Schnitt der Zugwerte von Lichess, gestreckt auf die Skala von Chess.com. Pro Partie bleiben im Schnitt etwa 3 Punkte Abstand */
-const genauZug = (v) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * v * 100) - 3.1669 + 1)), strecke = (m) => Math.max(0, Math.min(100, 2.11 * m - 108.6));
-export const FORMEL = 2;                                 // Fassung der Formel, steht als gf an jeder Partie. Ohne gf ist acc noch mit der alten gerechnet
+/* Genauigkeit: Chess.com hält die Formel geheim. Nachgemessen an echten Partien, die dort bewertet wurden (Dezember 2026, 163 Partien von Spielern zwischen 300 und 3300):
+   Am besten passt der einfache Schnitt der Zugwerte von Lichess, gestreckt auf die Skala von Chess.com. Pro Partie bleiben im Schnitt 3 bis 5 Punkte Abstand, mit der Formel von Lichess waren es 6 bis 8 */
+const genauZug = (v) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * v * 100) - 3.1669 + 1)), strecke = (m) => Math.max(0, Math.min(100, 2.01 * m - 100.3));
+export const FORMEL = 3;                                 // Fassung der Formel, steht als gf an jeder Partie. Ohne gf ist acc noch mit der alten gerechnet
 export function genauigkeit(ev) {
   const w = [15, ...ev.slice(1)].map((c) => punkte(c));
   return [0, 1].map((s) => { let n = 0, z = 0; for (let i = s; i < w.length - 1; i += 2) { z += genauZug(Math.max(0, s ? w[i + 1] - w[i] : w[i] - w[i + 1])); n++; } return n ? Math.round(strecke(z / n) * 10) / 10 : null; });
