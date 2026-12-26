@@ -2,3 +2,4 @@
 - chess.js: chess.js 1.4.0 von Jeff Hlywa, verkleinert. BSD-2-Clause, https://github.com/jhlywa/chess.js
 - eroeffnungen.json: erzeugt aus https://github.com/lichess-org/chess-openings (CC0)
 - figuren.js: Figuren von Colin M. L. Burnett (Cburnett), CC BY-SA 3.0, Fassung aus cm-chessboard von shaack
+- puzzle/<Wertung>.txt: 44 800 Aufgaben aus der Lichess-Sammlung (https://database.lichess.org/#puzzles, CC0), ausgewählt nach Beliebtheit, Zahl der Versuche und Sicherheit der Wertung. Je Zeile: Kennung, Wertung, Stellung (4 Teile), Züge (der erste gehört dem Gegner), Themen als Buchstaben (Bedeutung in js/kern/puzzle.js)
