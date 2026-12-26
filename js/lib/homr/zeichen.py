@@ -740,6 +740,8 @@ def deute(text):
                 if grenze == 0 and stueck != w:
                     continue
                 f = 0 if stueck == w else _abstand(stueck, w, grenze)
+                if f and w.startswith("decresc") and stueck[0] != "d":  # „e cresc.“ ist nicht „decresc.“
+                    continue
                 if f > grenze:
                     continue
                 p = best[i][0] + L - 1.9 * f - 0.9 + (0.25 * L if art == 1 else 0) - (0 if i in grenzen else 0.7) - (0 if i + l in grenzen else 0.7) - (1.2 if L <= 2 and not (i in grenzen and i + l in grenzen) else 0)

@@ -289,6 +289,7 @@ def finden(rgb, w, h):
     _B.zurueck, _B.debug, _B.blatt = e.to_input_image, e.debug, e.predictions.preprocessed
     _B.systeme = hm.group_staffs(e.predictions, e.staffs)
     _B.systeme = _sonst(lambda: repair_systems(e.debug, _B.systeme), _B.systeme)
+    _B.systeme = _sonst(lambda: _klavier(_B.systeme), _B.systeme)
     p = e.predictions
     _B.aufrecht = _aufrecht(_B.systeme, p.clefs_keys)
     _B.extra = _sonst(lambda: zeichen.suche(_B.blatt, _B.systeme, {"kopf": p.notehead, "hals": p.stems_rest, "schl": p.clefs_keys}, _wort), None) or [[] for _ in _B.systeme]
@@ -306,6 +307,13 @@ def _sonst(f, ersatz):
     except Exception as e:  # noqa: BLE001
         _B.fehler = [*getattr(_B, "fehler", []), f"{type(e).__name__}: {e}"[:160]]
         return ersatz
+
+
+def _klavier(systeme):
+    """Zwei Zeilen je System sind ein Klaviersystem, auch wenn die geschweifte Klammer abgeschnitten oder nicht erkannt ist"""
+    if not systeme or any(len(s.staffs) > 2 or (len(s.staffs) == 1 and not s.staffs[0].is_grandstaff) for s in systeme):
+        return systeme
+    return [type(s)([s.staffs[0].merge(s.staffs[1])], s.connections, s.certain) if len(s.staffs) == 2 and not any(z.is_grandstaff for z in s.staffs) else s for s in systeme]
 
 
 def _aufrecht(systeme, schl):
@@ -450,29 +458,35 @@ def _stimmen(systeme):
 
 
 def stueck(text):
-    """Systeme → Stück. Bringt ein System alles zu Fall, bleibt nur dieses eine weg"""
-    systeme = [s for s in json.loads(text) if any(z["z"] for z in s["zeilen"])]
-    if not systeme:
-        return "null"
-    try:
-        return json.dumps(_stueck(systeme))
-    except Exception:  # noqa: BLE001
-        pass
-    for s in systeme:
-        s["extra"] = []
-    gut, weg = [], []
-    for i, s in enumerate(systeme):
+    """Systeme → Stück. Bringt ein System alles zu Fall, bleiben zuerst nur seine Bildzeichen weg, dann nur dieses eine System.
+    ohneSysteme nennt alle, die ganz oder zum Teil fehlen, bau.sys zählt so, als wären sie da"""
+    alle = json.loads(text)
+    for i, s in enumerate(alle):
+        s["nr"] = i
+    systeme = [s for s in alle if any(z["z"] for z in s["zeilen"])]
+    luecken = {i for i, s in enumerate(alle) if not all(z["z"] for z in s["zeilen"])}
+
+    def geht(L):
         try:
-            _stueck(json.loads(json.dumps([*gut[-1:], s])))
-            gut.append(s)
+            return _stueck(json.loads(json.dumps(L)))
         except Exception:  # noqa: BLE001
-            weg.append(i)
-    try:
-        l = _stueck(json.loads(json.dumps(gut))) if gut else None
-    except Exception:  # noqa: BLE001
-        return "null"
-    if l and weg:
-        l["ohneSysteme"] = weg
+            return None
+
+    l = geht(systeme) if systeme else None
+    if systeme and not l:
+        gut = []
+        for s in systeme:
+            if not geht([s]) or (gut and not geht([gut[-1], s])):
+                s["extra"] = []
+            if geht([s]) and (not gut or geht([gut[-1], s])):
+                gut.append(s)
+            else:
+                luecken.add(s["nr"])
+        l = geht(gut) if gut else None
+        if gut and not l:
+            l = geht([{**s, "extra": []} for s in gut])
+    if l and luecken:
+        l["ohneSysteme"] = sorted(luecken)
     return json.dumps(l)
 
 
@@ -562,6 +576,8 @@ def _stueck(systeme):
     for b in bau:
         if "vz" in b:
             b["ton"] = DUR[b.pop("vz") + 7]
+    for b in bau:
+        b["sys"] = systeme[min(b["sys"], len(systeme) - 1)].get("nr", b["sys"])
     takt0 = bau[0].pop("ta", "4/4")
     noten = sum(len(e.get("n", [])) for s in aus for e in s["noten"])
     return {"ton": namen[k + 7], "takt": takt0, "tempo": tempo or 90, **({} if tempo else {"ohneTempo": 1}), "akk": {}, "stimmen": aus, "bau": bau, "pruef": pruef, "mess": {"noten": noten, "takte": 1 - len(pruef) / max(1, n), "n": n}}
@@ -794,7 +810,9 @@ def _boegen_bild(stimmen, bau, systeme, teile):
                 if best is None or p < best[0]:
                     best = (p, q, a, b, da, db)
             _, q, a, b, da, db = best
+            # Reicht ein Bogen bis an den Rand, geht er in der nächsten Zeile weiter, falls dort einer von links kommt
             vorn, hinten = x0 < links - 0.9 * u, x1 > rechts + 1.6 * u
+            knapp = not hinten and x1 > rechts + 0.5 * u and x1 > s.get("x1", 1) * 1e4 - 1.2 * u
             if vorn and db < 1.7:
                 p = next((o for o in offen if o[0] == z and o[1] == oben), None)
                 if p:
@@ -802,13 +820,17 @@ def _boegen_bild(stimmen, bau, systeme, teile):
                     if not (_gleich(p[2], b) and p[2].get("bogen")):
                         fund.append((z, p[2], b, (p[3], db, p[4], (x1 - links) / u, 1)))
             elif hinten and da < 1.7:
-                neu.append((z, oben, a, da, (rechts - x0) / u))
+                neu.append((z, oben, a, da, (rechts - x0) / u, None))
+            elif knapp and da < 1.7 and a is not b:
+                neu.append((z, oben, a, da, (rechts - x0) / u, (z, a, b, (da, db, (x1 - x0) / u, 0, 0))))
             elif da < 1.7 and db < 1.7 and a is not b and _haelt(q, a, b):
                 if "bogen" not in a and max(da, db) < 0.5:
                     a["bogen"] = 1
             elif da < 1.7 and db < 1.7 and a is not b:
                 fund.append((z, a, b, (da, db, (x1 - x0) / u, 0, 0)))
+        fund += [o[5] for o in offen if o[5] and not _haelt([e for q in stimmen for e in q["noten"] if e.get("n") and q["zeile"] == o[0]], *o[5][1:3])]
         offen = neu
+    fund += [o[5] for o in offen if o[5]]
     return fund
 
 
@@ -893,7 +915,8 @@ def _verbinde(stimmen, bild, homr):
     for k, _, a, b, g, _ in aus:
         if k == "bild" and max(g[:2]) > 0.5:  # Nur im Bild gesehen: Die Enden müssen genau auf Tönen liegen
             continue
-        if _gleich(a, b) and any(_haelt([e for e in s["noten"] if e.get("n")], a, b) for s in stimmen):
+        X, Y = ([(n["s"], n["o"]) for n in e.get("n", [])] for e in (a, b))
+        if (all(x in Y for x in X) or all(y in X for y in Y)) and any(_haelt([e for e in s["noten"] if e.get("n")], a, b) for s in stimmen):
             a["bogen"] = True
             continue
         a["ba"] = a.get("ba", 0) + 1

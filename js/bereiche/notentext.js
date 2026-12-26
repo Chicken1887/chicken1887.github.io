@@ -1,6 +1,6 @@
 /* Eingelesene Noten als Text für die KI und zurück. Ein Takt einer Stimme ist eine Zeile, zum Beispiel
    C4+E4:4{p,(,^"rit."} F#4:2{stac} r:2 — Töne mit Oktave, Länge in Sechzehnteln, in Klammern alles, was an der Note steht. SCHRIFT erklärt es der KI */
-import { geruest, klingt, midi, takteVon, fuege, taktLaenge } from './noten.js';
+import { geruest, klingt, midi, takteVon, fuege, taktLaenge, taktNr, TONARTEN } from './noten.js';
 const ST = 'CDEFGAB', ART = ['stac', 'stcm', 'akz', 'marc', 'ten', 'ferm', 'arp', 'tr', 'mord', 'prall', 'dopp', 'trem', 'atem'], DYN = ['pppp', 'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'ffff', 'sfz', 'sf', 'fz', 'fp', 'sfp', 'rf', 'rfz', 'sffz', 'ffz'], SCHL = ['treble', 'bass', 'alto', 'tenor', 'treble-8', 'treble+8', 'bass-8'];
 export const SCHRIFT = `Schreibweise: Jeder Takt einer Stimme ist eine Folge von Einträgen, durch Leerzeichen getrennt: TÖNE:LÄNGE{ZEICHEN}.
 TÖNE: englische Namen mit Vorzeichen und Oktave, C4 ist das eingestrichene C, Akkorde mit +, zum Beispiel Eb3+G3+Bb3. Vorzeichen stehen immer da, auch wenn sie aus der Tonart kommen: In D-Dur heißt der Ton F#4. ## und bb sind doppelt. r ist eine Pause, x eine Lücke ohne gedruckte Pause, R eine ganztaktige Pause.
@@ -33,9 +33,9 @@ export function namen(l) { const paar = l.stimmen.length === 2 && l.stimmen.ever
 const lang = (l) => Math.max(0, ...l.stimmen.map((s) => s.noten.reduce((x, e) => x + klingt(e), 0)));
 export const zerlegt = (l) => { const G = geruest(l, lang(l)); return { G, B: l.stimmen.map((s) => { const T = takteVon(s.noten, G); while (T.length < G.length) T.push([{ d: G[T.length].l, x: 1 }]); return T; }) }; };
 const BAU = { ta: 'Takt ab hier', ton: 'Tonart ab hier', li: 'links', re: 'rechts', v: 'Klammer', ve: 'Klammer endet' };
-/* von bis (ausgeschlossen) begrenzt auf einen Teil. Stimmen, die im Takt schweigen, fehlen */
+/* von bis (ausgeschlossen) begrenzt auf einen Teil. Stimmen, die im Takt schweigen, fehlen. Gezählt wird wie auf dem Blatt, ein Auftakt ist Takt 0. Der erste gezeigte Takt nennt, was gerade gilt */
 export function alsText(l, von = 0, bis = 1e9) {
-  const { G, B } = zerlegt(l), N = namen(l), o = []; let T = taktLaenge(l.takt); for (let t = 0; t < G.length && t < bis; t++) { const b = G[t].b; if (b.ta) T = taktLaenge(b.ta); if (t < von) continue; const z = Object.entries(BAU).filter(([k]) => b[k]).map(([k, n]) => `${n} ${b[k] === 1 ? '' : b[k]}`.trim()); if (G[t].l !== T) z.push(`Länge ${zahl(G[t].l)} statt ${zahl(T)}`); o.push(`Takt ${t + 1}${z.length ? ` [${z.join(', ')}]` : ''}`); B.forEach((q, i) => { const M = q[t] || []; if (M.some((e) => !e.x || e.ped || e.txt || e.txo || e.dyn || e.gab)) o.push(`${N[i]}| ${M.map(eintrag).join(' ')}`); }); } return o.join('\n');
+  const { G, B } = zerlegt(l), N = namen(l), o = []; let T = taktLaenge(l.takt), ta = l.takt, ton = l.ton; for (let t = 0; t < G.length && t < bis; t++) { const b = G[t].b; if (b.ta) T = taktLaenge(ta = b.ta); if (b.ton) ton = b.ton; if (t < von) continue; const z = [...(t === von && von ? [`es gilt ${ta}`, `Tonart ${ton}`] : []), ...Object.entries(BAU).filter(([k]) => b[k]).map(([k, n]) => `${n} ${b[k] === 1 ? '' : b[k]}`.trim())]; if (G[t].l !== T) z.push(`Länge ${zahl(G[t].l)} statt ${zahl(T)}`); o.push(`Takt ${taktNr(l, t)}${z.length ? ` [${z.join(', ')}]` : ''}`); B.forEach((q, i) => { const M = q[t] || []; if (M.some((e) => !e.x || e.ped || e.txt || e.txo || e.dyn || e.gab)) o.push(`${N[i]}| ${M.map(eintrag).join(' ')}`); }); } return o.join('\n');
 }
 /* Kurzer Fingerabdruck, um zu merken, ob sich ein Takt seit dem Auftrag geändert hat */
 export const abdruck = (s) => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.codePointAt(0), 16777619); return (h >>> 0).toString(36); };
@@ -55,3 +55,18 @@ export function setzeTakte(l, L) {
   }
   return { l: { ...l, ...(bau ? { bau } : {}), stimmen: S.map((s, i) => ({ ...s, noten: fuege(B[i]) })) }, alt };
 }
+/* Angaben der KI zum Taktgerüst prüfen. Deutsche Tonnamen wie H oder Es kommen vor */
+const TA = /^([1-9]|1\d|2\d)\/(1|2|4|8|16|32)$/, DT = { H: 'B', Hm: 'Bm', hm: 'Bm', h: 'Bm', Es: 'Eb', As: 'Ab', Des: 'Db', Ges: 'Gb', Ces: 'Cb', Fis: 'F#', Cis: 'C#' };
+export const tonartAus = (s) => { const t = String(s || '').trim(), k = DT[t] || t; return TONARTEN.some((x) => x[0] === k) ? k : ''; };
+export function bauAus(b) {
+  const o = {}; for (const [k, v] of Object.entries(b && typeof b === 'object' ? b : {})) {
+    if (!['ta', 'ton', 'li', 're', 'v', 've'].includes(k)) continue; if (v === null || v === '') { o[k] = null; continue; }
+    const w = k === 'ta' ? (TA.test(v) ? v : 0) : k === 'ton' ? tonartAus(v) : k === 'li' ? (v === '|:' ? v : 0) : k === 're' ? ([':|', '||', '|]'].includes(v) ? v : 0) : k === 'v' ? (/^\d(\s*[,.-]\s*\d)*\.?$/.test(String(v)) ? String(v) : 0) : v ? 1 : 0; if (!w) throw { msg: `„${k}: ${String(v).slice(0, 12)}“ gibt es nicht` }; o[k] = w;
+  } return o;
+}
+/* Ganze Takte einsetzen, die beim Einlesen fehlen. T: [{ neu: { R1: 'Text' }, lang }], sys: Notenzeile im Original */
+export function setzeEin(l, t, T, sys) {
+  const { G, B } = zerlegt(l), N = namen(l), norm = taktLaenge([...G.slice(0, t)].reverse().find((g) => g.b.ta)?.b.ta || l.takt), bau = l.bau ? l.bau.map((b) => ({ ...b })) : G.map((g) => ({ l: g.l })), L = T.map((x) => { const la = +x.lang || norm, fremd = Object.keys(x.neu || {}).find((k) => !N.includes(k)); if (fremd) throw { msg: `Die Stimme „${fremd}“ gibt es nicht` }; return { la, V: N.map((n) => (x.neu?.[n] ? taktAus(x.neu[n], la) : [{ d: la, x: 1 }])) }; });
+  if (!L.length || !(t >= 0 && t <= G.length)) throw { msg: 'Diese Stelle gibt es nicht' }; bau.splice(t, 0, ...L.map((x) => ({ l: x.la, ...(sys !== undefined ? { sys } : {}) }))); return { ...l, bau, stimmen: l.stimmen.map((s, i) => { const Q = [...B[i]]; Q.splice(t, 0, ...L.map((x) => x.V[i])); return { ...s, noten: fuege(Q) }; }) };
+}
+export function nimmRaus(l, t, n) { const { G, B } = zerlegt(l), bau = l.bau ? l.bau.map((b) => ({ ...b })) : G.map((g) => ({ l: g.l })); bau.splice(t, n); return { ...l, bau, stimmen: l.stimmen.map((s, i) => { const Q = [...B[i]]; Q.splice(t, n); return { ...s, noten: fuege(Q) }; }) }; }
