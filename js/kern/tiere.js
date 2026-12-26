@@ -1,11 +1,11 @@
-/* Eule, Schneemann und Katze gibt es je genau einmal. Jede ist immer in irgendeinem Bereich und zieht ab und zu weiter: nur Zierde, ohne Aufgabe und ohne Text. Sie stehen immer dort, wo weder Text noch Knopf ist, tun etwas für sich, reagieren auf Antippen und machen selten etwas zusammen. Zeichnungen in figuren.js */
+/* Eule, Schneemann und Katze gibt es je genau einmal. Jede ist immer in irgendeinem Bereich und zieht ab und zu weiter: nur Zierde, ohne Aufgabe und ohne Text. Sie stehen immer dort, wo weder Text noch Knopf ist, tun etwas für sich, reagieren auf Antippen und machen selten etwas zusammen. Sie schlafen zwei bis drei Stunden am Stück und kommen nur mit Schwerkraft von der Stelle. Zeichnungen in figuren.js */
 import { html, render } from './ui.js';
 import { wert } from './store.js';
-import { Figur, FIGUR, DING } from './figuren.js';
+import { Figur, Mini, FIGUR, DING } from './figuren.js';
 
 const zw = (a, b) => a + Math.random() * (b - a), eins = (l) => l[Math.floor(Math.random() * l.length)], warte = (ms) => new Promise((r) => setTimeout(r, ms)), misch = (l) => l.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 const ruhig = matchMedia('(prefers-reduced-motion:reduce)'), da = () => wert('spass', true) !== false;
-let buehne = null, F = [], nr = 0, ende = 0, naechster = 0, ganzeSeite = false, wo_ = {};
+let buehne = null, F = [];
 
 /* ---------- Bewegen. Jede Bewegung gehört zu einem Lauf der Figur. Beginnt ein neuer (Antippen, Seitenwechsel), brechen alle alten von selbst ab ---------- */
 const teil = (f, t) => !t ? f.fig : typeof t === 'string' ? f.el.querySelector('.t-' + t) : t;
@@ -21,7 +21,7 @@ const ort = (f, x, y) => { f.x = x; f.y = y; f.el.style.translate = `${x}px ${y}
 const schau = (f, links) => { f.links = links; f.fig.style.scale = links ? '-1 1' : ''; };
 /* Neuer Lauf: Figur bleibt, wo sie gerade ist, alles andere geht in die Ruhestellung */
 function neu(f) {
-  const [x] = getComputedStyle(f.el).translate.split(' ').map(parseFloat); f.lauf = {}; for (const w of [f.el]) for (const q of w.getAnimations({ subtree: true })) if (!(q instanceof CSSTransition)) q.cancel();
+  const [x] = getComputedStyle(f.el).translate.split(' ').map(parseFloat); f.lauf = {}; for (const w of [f.el]) for (const q of w.getAnimations({ subtree: true })) if (!(q instanceof CSSTransition || q instanceof CSSAnimation)) q.cancel();
   for (const d of f.dinge.splice(0)) d.remove(); f.fig.className = 'fig'; f.el.classList.remove('taucht', 'fliegt'); f.luft = false; ort(f, x || 0, boden(f));
 }
 const abbruch = (e) => e === 0 || e?.name === 'AbortError';
@@ -45,10 +45,10 @@ async function geh(f, x, ms) {
   if (f.art === 'katze') { miene(f, 'geht'); for (const [b, s] of [['b1', 1], ['b4', 1], ['b2', -1], ['b3', -1]]) dr(f, b, [-17 * s, 17 * s], T, o); sch(f, 'alles', [[0, 0], [0, -5]], T, o); dr(f, 'schwanz2', [-7, 9], T * 2, { iterations: n / 2, direction: 'alternate' }); }
   else if (f.art === 'eule') { dr(f, 'alles', [-6, 6], T, o); sch(f, 'fuss1', [[0, -9], [4, 0]], T, o); sch(f, 'fuss2', [[4, 0], [0, -9]], T, o); }
   else { a(f, 'alles', { translate: ['0 0', '0 -20px', '0 0'], scale: ['1.05 .94', '.98 1.03', '1.05 .94'] }, T, { iterations: n }); dr(f, 'arm1', [0, 14, 0], T, { iterations: n }); dr(f, 'arm2', [0, -14, 0], T, { iterations: n }); }
-  const von = f.x; ort(f, x, f.y); await sch(f, f.el, [[von, f.y], [x, f.y]], d, { easing: 'linear' }); f.fig.classList.remove('geht');
+  const von = f.x; if (f.art === 'schneemann') for (let i = 1; i <= n && i < 30; i++) spur(f, von + (x - von) * i / n, i * T); ort(f, x, f.y); await sch(f, f.el, [[von, f.y], [x, f.y]], d, { easing: 'linear' }); f.fig.classList.remove('geht');
 }
 async function flieg(f, x, y, hoch, ms) {
-  schau(f, x < f.x); f.luft = true; f.el.classList.add('fliegt'); fluegel(f, ms, 110); dr(f, 'alles', [0, 9, -5, 0], ms); const von = [f.x, f.y]; ort(f, x, y); await sch(f, f.el, bahn(von, [x, y], hoch), ms, { easing: 'ease-in-out' }); f.el.classList.remove('fliegt'); f.luft = y !== boden(f);
+  schau(f, x < f.x); f.luft = true; f.el.classList.add('fliegt'); fluegel(f, ms, 110); dr(f, 'alles', [0, 9, -5, 0], ms); const von = [f.x, f.y]; ort(f, x, y); await sch(f, f.el, bahn(von, [x, y], hoch), ms, { easing: 'ease-in-out' }); f.el.classList.remove('fliegt'); f.luft = Math.abs(y - boden(f)) > 2;
   await gr(f, 'alles', [[1, 1], [1.07, 0.9], [1, 1]], 260);
 }
 const hopp = (f, h, ms, o) => a(f, 'alles', { translate: ['0 0', '0 0', `0 ${-h}px`, '0 0', '0 0'], scale: ['1 1', '1.1 .86', '.95 1.07', '1.1 .88', '1 1'], offset: [0, 0.18, 0.5, 0.82, 1] }, ms, o);
@@ -119,7 +119,7 @@ export const REAGIERT = {
     pfoetchen: async (f) => { miene(f, 'lacht'); dr(f, 'kopf', [0, 7, 7, 0], 1300); await a(f, 'pfote', { rotate: ['0deg', '-96deg', '-104deg', '-96deg', '0deg'], scale: ['1', '1', '1.45', '1.2', '1'] }, 1300, { bei: [0, 0.3, 0.5, 0.7, 1] }); await pause(f, 200); },
   },
 };
-async function tippe(f) { if (f.tippt || !f.da) return; f.tippt = true; ende = Math.max(ende, Date.now() + 9000); try { if (ruhig.matches) { f.fig.classList.add('lacht'); await warte(1400); f.fig.classList.remove('lacht'); } else { const l = Object.keys(REAGIERT[f.art]).filter((x) => !f.war.includes(x)); const k = eins(l); f.war = [...f.war.slice(-2), k]; await tue(f, REAGIERT[f.art][k]); } } catch (e) { console.error(e); } finally { f.tippt = false; } }
+async function tippe(f) { if (f.tippt || !f.da) return; f.tippt = true; if (f.schlaf || f.regie) { f.el.querySelector('svg').animate({ translate: ['0 0', '0 -4px', '0 0'], scale: ['1', '1.04 .97', '1'] }, 420); f.tippt = false; return; } try { if (ruhig.matches) { f.fig.classList.add('lacht'); await warte(1400); f.fig.classList.remove('lacht'); } else { const l = Object.keys(REAGIERT[f.art]).filter((x) => !f.war.includes(x)); const k = eins(l); f.war = [...f.war.slice(-2), k]; await tue(f, REAGIERT[f.art][k]); } } catch (e) { console.error(e); } finally { f.tippt = false; } }
 
 /* ---------- Was sie selten zusammen machen: Schlüssel, wer nötig ist, Ablauf ---------- */
 const zu = (f, g) => schau(f, g.x < f.x), ueber = (f, g, u) => f.x < g.x ? g.x - f.b * u : g.x + g.b * u;
@@ -144,94 +144,243 @@ function hindernisse(ganz) {
 }
 const stoert = (L, x, y, b, h) => L.some((q) => q.left < x + b && q.right > x && q.top < y + h && q.bottom > y);
 const frei_ = (x, y, b, h) => y > 0 && !stoert(hindernisse(), x, y, b, h);
-const linie = (q) => { const r = q.k.getBoundingClientRect(); return q.art === 'oben' ? r.top + 1 : r.bottom - (q.art === 'titel' ? 5 : 1); };
+const linie = (q) => { if (q.art === 'grund') return grund(); if (q.art === 'ende') return document.documentElement.scrollHeight - scrollY - innerHeight + grund(); const r = q.k.getBoundingClientRect(); return q.art === 'oben' ? r.top + 1 : r.bottom - (q.art === 'titel' ? 5 : 1); };
 const boden = (f) => Math.round(linie(f.q) + scrollY - 325 * f.k);
-function plaetze(h, ganz) {
-  const L = hindernisse(ganz), W = document.documentElement.clientWidth, R = [];
-  const Q = [...[...document.querySelectorAll('main .karte')].flatMap((k) => [{ k, art: 'oben' }, { k, art: 'unten' }]), ...[...document.querySelectorAll('main .kopf h1')].map((k) => ({ k, art: 'titel' }))];
+function plaetze(h, ganz, mehr = []) {
+  const L = [...hindernisse(ganz), ...mehr], W = document.documentElement.clientWidth, R = [];
+  const Q = [...[...document.querySelectorAll('main .karte')].flatMap((k) => [{ k, art: 'oben' }, { k, art: 'unten' }]), ...[...document.querySelectorAll('main .kopf h1')].map((k) => ({ k, art: 'titel' })), ...[...document.querySelectorAll('main')].slice(0, 1).map((k) => ({ k, art: 'ende' }))];
   for (const q of Q) {
-    const r = (q.art === 'titel' ? q.k.parentElement : q.k).getBoundingClientRect(), y = linie(q); if (r.width < 150 || y - h + (ganz ? scrollY : 0) < 8 || (!ganz && y > innerHeight - 96)) continue;
+    const r = (q.art === 'titel' ? q.k.parentElement : q.k).getBoundingClientRect(), y = linie(q); if (r.width < 150 || y - h + (ganz ? scrollY : 0) < 8 || (!ganz && y > (q.art === 'ende' ? innerHeight : innerHeight - 96))) continue;
     /* An einer Karte am Bildschirmrand dürfen sie von draußen hereinlaufen */
-    const l = q.art === 'oben' && r.left < 40 ? -80 : r.left + 8, e = q.art === 'oben' && r.right > W - 40 ? W + 80 : r.right - 8, S = L.filter((o) => o.top < y - 1 && o.bottom > y - h - 2 && o.right > l && o.left < e).sort((a, b) => a.left - b.left);
+    const fest = q.art === 'oben' || q.art === 'ende', l = fest && r.left < 40 ? -80 : r.left + 8, e = fest && r.right > W - 40 ? W + 80 : r.right - 8, S = L.filter((o) => o.top < y - 1 && o.bottom > y - h - 2 && o.right > l && o.left < e).sort((a, b) => a.left - b.left);
     let x = l; for (const o of [...S, { left: e + 5, right: e + 5 }]) { if (o.left - 5 > x) R.push({ q, x0: x, x1: o.left - 5, W }); x = Math.max(x, o.right + 5); }
   }
   return R.map((p) => ({ ...p, i0: Math.max(p.x0, 6), i1: Math.min(p.x1, W - 6) }));
 }
 
-/* ---------- Kommen und gehen ---------- */
-function figur(art, q, h) { const el = document.createElement('div'), b = h * 240 / 330; el.className = 'tier ' + art; el.style.cssText = `width:${b}px;height:${h}px`; render(html`<div class="fig"><${Figur} art=${art} /></div>`, el); buehne.append(el); const f = { art, el, fig: el.firstChild, q, h, b, k: h / 330, dinge: [], war: [], lauf: {}, blink: Date.now() + zw(1500, 4000) }; el.addEventListener('click', () => tippe(f)); return f; }
-const fertig = (f) => { f.da = true; f.el.classList.add('da'); };
-async function komme(f, p) {
-  const W = p.W, links = p.x0 < -40, rechts = p.x1 > W + 40; ort(f, f.platz, boden(f));
-  if (ruhig.matches || p.sofort) return a(f, f.el, { opacity: [0, 1] }, 300);
-  if (f.art === 'eule' && Math.random() < 0.6 && frei_(f.x - 10, f.y - scrollY - f.h, f.b + 20, f.h * 1.6)) { const x = f.x, y = f.y; ort(f, x + zw(-1, 1) * f.b * 0.5, y - f.h); a(f, f.el, { opacity: [0, 1] }, 350); return flieg(f, x, y, 0, 1300); }
-  if ((links || rechts) && Math.random() < 0.5) { const l = links && (!rechts || f.platz < W / 2), x = f.platz, weg = l ? x : W - x; if (weg < f.b * 5) { ort(f, l ? -f.b - 6 : W + 6, f.y); return geh(f, x); } }
-  f.el.classList.add('taucht'); await sch(f, null, [[0, '104%'], [0, '52%'], [0, '52%'], [0, '-6%'], [0, 0]], 1500, { bei: [0, 0.3, 0.62, 0.9, 1] }); f.el.classList.remove('taucht');
+/* ---------- Gedächtnis: wer wo ist, wer bis wann wach ist und schläft, wann sich alle treffen. Nur auf dem Gerät ---------- */
+const ARTEN = Object.keys(FIGUR), ORTE = ['heute', 'schule', 'musik', 'schach', 'sport', 'social', 'ich'], hier = () => location.hash.split('/')[1] || 'heute', STD = 36e5;
+let W = null; const sichere = () => { try { localStorage.setItem('tagwerk.tiere', JSON.stringify(W)); } catch {} };
+const wecke = (a) => { const z = W.f[a]; z.wach = Date.now() + zw(1, 3) * STD; z.schlaf = z.wach + zw(2, 3) * STD; z.platz = null; };
+function lade() {
+  try { W = JSON.parse(localStorage.getItem('tagwerk.tiere')); } catch {}
+  if (!W?.f || ARTEN.some((a) => !ORTE.includes(W.f[a]?.ort) || !(W.f[a].schlaf > W.f[a].wach))) { const O = misch(ORTE); W = { f: {} }; ARTEN.forEach((a, i) => { W.f[a] = { ort: O[i] }; wecke(a); }); W.f[eins(ARTEN)].wach = Date.now(); }
 }
-async function gehe_(f, p) {
-  f.da = false; f.el.classList.remove('da'); if (ruhig.matches) return a(f, f.el, { opacity: [1, 0] }, 400, { fill: 'forwards' });
-  const W = p.W, l = p.x0 < -40 && f.x < f.b * 4, r = p.x1 > W + 40 && f.x > W - f.b * 5;
-  if (f.art === 'eule' && Math.random() < 0.6 && frei_(f.x - 10, f.y - scrollY - f.h, f.b + 20, f.h * 1.6)) { a(f, f.el, { opacity: [1, 1, 0] }, 1000, { fill: 'forwards' }); return flieg(f, f.x + zw(-1, 1) * f.b, f.y - f.h, 0, 1000); }
-  if (F.length === 1 && (l || r) && Math.random() < 0.6) return geh(f, l ? -f.b - 6 : W + 6);
-  f.el.classList.add('taucht'); await sch(f, null, [[0, 0], [0, '-7%'], [0, '104%']], 620, { fill: 'forwards' });
+const schlaeft = (a) => { const z = W.f[a], t = Date.now(); while (t >= z.schlaf) { z.wach = z.schlaf + zw(1.5, 4) * STD; z.schlaf = z.wach + zw(2, 3) * STD; z.platz = null; if (a === 'eule') z.ort = W.f.schneemann.ort; } return t >= z.wach; };
+/* Die Eule schläft immer auf dem Arm des Schneemanns und ist dann, wo er ist */
+const ortVon = (a) => a === 'eule' && schlaeft(a) ? W.f.schneemann.ort : W.f[a].ort;
+
+/* ---------- Wege. Boden sind die Oberkanten der Karten und der untere Bildschirmrand. Dazwischen gilt Schwerkraft: Die Katze springt oder klettert an der Kante hoch, der Schneemann lässt sich einen Berg schneien, die Eule fliegt ---------- */
+const breite = () => document.documentElement.clientWidth, SCHNELL = { eule: 40, schneemann: 52, katze: 85 };
+const grund = () => { const r = document.querySelector('nav.leiste')?.getBoundingClientRect(); return (r && r.width > r.height && r.top > innerHeight / 2 ? r.top : innerHeight) - 1; };
+/* Am Seitenende liegt der Boden fest über der Leiste und scrollt mit (ende), sonst ist er der Bildschirmrand (grund) */
+const GRUND = { art: 'grund' }, unten_ = () => { const k = document.querySelector('main'), q = { k, art: 'ende' }; return k && Math.abs(linie(q) - grund()) < 4 ? q : GRUND; }, STAND = ['oben', 'ende', 'grund'], lauf = (f, x) => geh(f, x, Math.abs(x - f.x) / SCHNELL[f.art] * 1000);
+const klemme = (x, l, r) => Math.max(l, Math.min(Math.max(l, r), x)), imBild = (f, x) => klemme(x, -f.b * 0.12, breite() - f.b * 0.88);
+function knoten() {
+  const G = grund(), R = [...document.querySelectorAll('main .karte')].map((k) => { const r = k.getBoundingClientRect(); return { q: { k, art: 'oben' }, l: r.left, r: r.right, y: r.top + 1 }; }).filter((n) => n.r - n.l >= 150 && n.y > 30 && n.y < G - 14);
+  return [...R, { q: unten_(), l: -90, r: breite() + 90, y: G }];
 }
-const raeume = () => { const L = F; F = []; for (const f of L) { f.lauf = {}; f.da = false; f.el.classList.remove('da'); f.dinge.forEach((d) => d.remove()); f.el.animate({ opacity: [1, 0] }, 160).finished.catch(() => {}).then(() => f.el.remove()); } };
-async function spiele(A, k) { const [w, fn] = SZENEN[k], S = A.find((f) => f.art === w) || A[0]; A.forEach(neu); const l = A.map((f) => f.lauf); try { await fn(S, A.filter((f) => f !== S), A); } catch (e) { if (!abbruch(e)) throw e; } A.forEach((f, i) => { if (f.lauf === l[i] && f.el.isConnected) neu(f); }); }
-/* arten: wer kommt. szene: Schlüssel aus SZENEN oder leer für Zufall */
-export async function besuch(arten, szene, sofort) {
-  start(); const ich = ++nr; raeume(); let p, h; const n = arten.length, abst = 1.12;
-  /* Zuerst im sichtbaren Teil, notfalls kleiner. Passt keine Gruppe hin, zieht jemand weiter, allein wartet jemand weiter unten auf der Seite */
-  for (const ganz of n > 1 ? [false] : [false, true]) for (const g of [zw(0.92, 1.1), 0.88, 0.78]) { if (p) break; h = (innerWidth < 640 ? 46 : 54) * g; const b = h * 240 / 330, noetig = b * (1 + (n - 1) * abst) + (n > 1 ? 8 : 4), P = plaetze(h, ganz).filter((q) => q.i1 - q.i0 >= noetig); if (P.length) { const T = P.filter((q) => q.q.art !== 'unten'); p = { ...eins(T.length && Math.random() < 0.75 ? T : P), sofort: sofort || ganz }; ganzeSeite = ganz; } }
-  if (!p && n > 1) { const [weg, ...rest] = misch(arten); wo_[weg] = eins(ORTE.filter((o) => o !== hier())); return besuch(rest, null, sofort); }
-  if (!p) return false;
-  const ok = () => { if (ich !== nr) throw 0; }, b = h * 240 / 330, breit = b * (1 + (n - 1) * abst), x = zw(p.i0, p.i1 - breit);
-  F = arten.map((art, i) => Object.assign(figur(art, p.q, h), { platz: x + i * b * abst, raum: [p.i0, p.i1 - b] })); const A = F; ende = Date.now() + zw(60000, 130000);
-  const alle = async (fn) => { await Promise.all(A.map((f, i) => f.tippt ? 0 : tue(f, fn, i))); while (A.some((f) => f.tippt)) await warte(150); ok(); };
-  const allein = (f) => tue(f, ruhe, zw(4500, 11000)).then(() => { if (f.tippt || ich !== nr || document.hidden || tippt()) return; const l = Object.keys(TUT[f.art]).filter((k) => k !== f.tat && (n === 1 || k !== 'umher') && (n === 1 || k !== 'wolle')), k = f.tat = eins(l); return tue(f, TUT[f.art][k]); });
-  const zusammen = () => { const L = Object.keys(SZENEN).filter((k) => SZENEN[k][0].split(' ').filter(Boolean).every((q) => arten.includes(q))); return spiele(A, szene || eins(L)); };
-  try {
-    await Promise.all(A.map((f, i) => warte(i * 420).then(() => { ok(); return tue(f, komme, p); }))); ok(); A.forEach(fertig);
-    if (ruhig.matches) { while (Date.now() < ende) { await warte(300); ok(); } } else {
-      if (!sofort) await alle((f, i) => pause(f, i * 120).then(() => winke[f.art](f)));
-      let mal = 0; while (Date.now() < ende) {
-        if (n > 1 && mal % 4 === (sofort ? 1 : 2) && !document.hidden && !tippt()) { await zusammen(); while (A.some((f) => f.tippt)) await warte(150); ok(); if (n > 1 && ende > Date.now()) for (const f of A) if (Math.abs(f.x - f.platz) > 3) f.platz = f.x; }
-        else { await Promise.all(A.map((f) => f.tippt ? 0 : allein(f))); while (A.some((f) => f.tippt)) await warte(150); ok(); } mal++;
-      }
-    }
-    A.forEach((f) => { f.da = false; }); await Promise.all(A.map((f, i) => warte(i * 260).then(() => { ok(); neu(f); return gehe_(f, p); })));
-  } catch (e) { if (!abbruch(e)) console.error(e); }
-  if (ich === nr) { raeume(); naechster = 0; } return true;
+function kante(f, A, B) {
+  const luecke = Math.max(A.l, B.l) - Math.min(A.r, B.r), hoch = A.y - B.y, K = f.art === 'katze'; if (luecke > 170) return null;
+  if (hoch < 5) return ['sprung', 1 - hoch / 300]; if (luecke >= 0 && hoch <= (K ? 150 : 34)) return ['sprung', 1 + hoch / 100];
+  return luecke > 50 ? null : [K ? 'klettern' : 'berg', 2 + hoch / (K ? 70 : 25)];
+}
+function route(f, ziel) {
+  const N = knoten(), i0 = N.findIndex((n) => n.q.k === f.q.k && n.q.art === f.q.art), i1 = N.findIndex((n) => n.q.k === ziel.k && n.q.art === ziel.art); if (i0 < 0 || i1 < 0) return null;
+  const D = N.map(() => Infinity), V = [], fertig_ = new Set(); D[i0] = 0;
+  for (;;) { let u = -1; D.forEach((d, i) => { if (!fertig_.has(i) && d < (u < 0 ? Infinity : D[u])) u = i; }); if (u < 0) return null; if (u === i1) break; fertig_.add(u); N.forEach((n, i) => { const k = i !== u && kante(f, N[u], n); if (k && D[u] + k[1] < D[i]) { D[i] = D[u] + k[1]; V[i] = u; } }); }
+  const w = [i1]; while (w[0] !== i0) w.unshift(V[w[0]]); return w.map((i) => N[i]);
+}
+/* Wurf mit echter Fallbeschleunigung: Punkte in gleichen Zeitabständen und die Dauer */
+function wurf([x, y], [u, v], auf, n = 16) { const g = 0.0016, o = Math.min(y, v) - auf, t1 = Math.sqrt(2 * (y - o) / g), T = t1 + Math.sqrt(2 * (v - o) / g); return [[...Array(n + 1)].map((_, i) => { const t = i / n * T; return [x + (u - x) * i / n, o + g / 2 * (t - t1) ** 2]; }), T]; }
+/* Schnee, den der Schneemann verliert, liegt 15 Sekunden */
+const flaeche = (name, x, y, g) => { const e = document.createElement('div'); e.className = 'tier spur'; e.style.cssText = `width:${g}px;height:${g}px;translate:${x - g / 2}px ${y - g / 2}px`; render(html`<svg viewBox="-50 -50 100 100">${DING[name]}</svg>`, e); buehne.prepend(e); return e; };
+const spur = (f, x, warte_ = 0) => { const e = flaeche('schnee', x + f.b * zw(0.35, 0.65), f.y + 325 * f.k, 100 * f.k * zw(0.8, 1.2)); e.animate({ opacity: [0, 1, 1, 0], offset: [0, 0.01, 0.8, 1] }, { duration: 15000, delay: warte_, fill: 'both' }).finished.catch(() => {}).then(() => e.remove()); };
+async function springe(f, x, q, y) {
+  const K = f.art === 'katze', von = [f.x, f.y]; schau(f, x < f.x); await gr(f, 'alles', [[1, 1], [1.1, 0.84]], 170, { fill: 'forwards' }); const z = y ?? boden({ q, k: f.k }), [P, T] = wurf(von, [x, z], K ? 24 : 13);
+  f.luft = true; if (K) miene(f, 'geht'); gr(f, 'alles', [[0.95, 1.07], [1, 1]], T, { fill: 'forwards' }); dr(f, 'alles', z > von[1] + 5 ? [K ? -14 : -5, K ? 20 : 6] : [K ? -30 : -7, K ? 8 : 3], T); if (!K) { dr(f, 'arm1', [0, 46, 30], T); dr(f, 'arm2', [0, -46, -30], T); }
+  f.q = q || f.q; ort(f, x, z); await sch(f, f.el, P, T, { easing: 'linear' }); f.fig.classList.remove('geht'); f.luft = !q; if (!q) return; if (!K) { spur(f, f.x - f.b * 0.3); spur(f, f.x + f.b * 0.3); }
+  await gr(f, 'alles', [[1.13, 0.82], [0.97, 1.04], [1, 1]], 280, { fill: 'forwards' });
+}
+/* Katze: krallt sich in die Seite der Karte und zieht sich Zug um Zug hoch. s: linke (-1) oder rechte Seite (1) */
+async function klettere(f, B, s) {
+  const o = { fill: 'forwards' }, u = 110 * f.k, r = B.q.k.getBoundingClientRect(), x = s < 0 ? Math.max(r.left, f.h * 0.56) - u : Math.min(r.right, breite() - f.h * 0.56) - (f.b - u), y0 = f.y, y1 = boden({ q: B.q, k: f.k }), oben = y1 + 24 * f.k; schau(f, s > 0); await gr(f, 'alles', [[1, 1], [1.08, 0.85], [1, 1]], 240);
+  f.luft = true; miene(f, 'geht'); miene(f, 'haengt'); dr(f, 'alles', [0, -90], 260, o); let y = y0 - 14; const von = [f.x, y0]; ort(f, x, y); await sch(f, f.el, [von, [x, y]], 260);
+  while (y > oben + 1) { const z = Math.max(oben, y - zw(17, 25)); for (const [b, w] of [['b1', 1], ['b4', -1], ['b2', -1], ['b3', 1]]) dr(f, b, [22 * w, -22 * w, 22 * w], 300); dr(f, 'schwanz2', [0, 14, 0], 300); const a0 = y; y = z; ort(f, x, z); await sch(f, f.el, [[x, a0], [x, a0 + 1.5], [x, z]], 300); }
+  const x1 = s < 0 ? r.left + f.b * 0.1 : r.right - f.b * 1.1; dr(f, 'alles', [-90, -58, 0], 520, o); f.q = B.q; ort(f, x1, y1); await sch(f, f.el, [[x, y], [x + (x1 - x) * 0.25, y1 - 7], [x1, y1]], 520); f.fig.classList.remove('geht', 'haengt'); f.luft = false;
+}
+/* Schneemann: Es schneit, der Berg unter ihm wächst, er hüpft mit nach oben. Nach etwa 30 Sekunden ist er geschmolzen */
+async function schneiteHoch(f, B) {
+  const y0 = f.y, y1 = boden({ q: B.q, k: f.k }), dy = y0 - y1, n = Math.max(2, Math.round(dy / 36)), w = f.b * 1.5 + Math.min(dy * 0.4, 100), e = document.createElement('div'); f.luft = true;
+  e.className = 'tier spur berg'; e.style.cssText = `width:${w}px;height:${dy + 3}px;translate:${f.x + f.b / 2 - w / 2}px ${y1 + 325 * f.k}px;scale:1 0`; render(html`<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M0 100C14 95 27 62 36 24 42-8 58-8 64 24 73 62 86 95 100 100Z" /></svg>`, e); buehne.prepend(e);
+  const weg_ = (ms) => { const q = e.animate({ scale: [getComputedStyle(e).scale, '1.15 0'], opacity: [1, 0.5] }, { duration: 8000, delay: ms, fill: 'forwards', easing: 'ease-in' }); q.finished.catch(() => {}).then(() => e.remove()); };
+  try { miene(f, 'lacht'); for (let i = 1; i <= n; i++) { streu(f, 'flocke', 4, { x: [-150, 150], y: -90, hin: 400, ms: 1000, dreh: 160, u: 1.6 }); dr(f, 'arm1', [0, 42, 0], 520); dr(f, 'arm2', [0, -42, 0], 520); e.style.scale = `1 ${i / n}`; const a0 = f.y, z = y0 - dy * i / n; ort(f, f.x, z); await sch(f, f.el, [[f.x, a0], [f.x, z - 11], [f.x, z]], 520); if (f.dinge.length > 24) f.dinge.splice(0, 12).forEach((d) => d.remove()); } } finally { weg_(22000); }
+}
+async function schritt(f, A, B) {
+  const [art] = kante(f, A, B), b = f.b, luecke = Math.max(A.l, B.l) - Math.min(A.r, B.r), neben = luecke >= 0 ? Math.sign(B.l + B.r - A.l - A.r) : 0;
+  if (art === 'sprung') {
+    if (neben) { await lauf(f, imBild(f, neben > 0 ? A.r - b * 0.85 : A.l - b * 0.15)); return springe(f, imBild(f, neben > 0 ? B.l + b * 0.1 : B.r - b * 1.1), B.q); }
+    const s = f.x + b / 2 - A.l < A.r - f.x - b / 2 ? -1 : 1, x = imBild(f, s < 0 ? A.l - b * 0.4 : A.r - b * 0.6); await lauf(f, x); return springe(f, imBild(f, klemme(x + s * b * 0.7, B.l, B.r - b)), B.q);
+  }
+  const s = neben ? -neben : f.x + b / 2 - B.l < B.r - f.x - b / 2 ? -1 : 1;
+  if (art === 'klettern') { await lauf(f, imBild(f, neben ? (neben > 0 ? A.r - b * 0.85 : A.l - b * 0.15) : s < 0 ? B.l - b * 0.5 : B.r - b * 0.5)); return klettere(f, B, s); }
+  await lauf(f, imBild(f, klemme(s < 0 ? B.l - b * 0.45 : B.r - b * 0.55, A.l - b * 0.2, A.r - b * 0.8))); await schneiteHoch(f, B); return springe(f, imBild(f, s < 0 ? B.l + b * 0.15 : B.r - b * 1.15), B.q);
+}
+const tauchAuf = async (f) => { f.el.classList.add('taucht'); await sch(f, null, [[0, '104%'], [0, '52%'], [0, '52%'], [0, '-6%'], [0, 0]], 1400, { bei: [0, 0.3, 0.6, 0.9, 1] }); f.el.classList.remove('taucht'); };
+const tauchAb = async (f) => { f.el.classList.add('taucht'); await sch(f, null, [[0, 0], [0, '-7%'], [0, '104%']], 620, { fill: 'forwards' }); };
+const fluege = (f, x, y) => { const w = Math.hypot(x - f.x, y - f.y); return flieg(f, x, y, 24 + w * 0.13, 650 + w * 3); };
+/* Zu einem Platz { q, x }. Neben Überschriften und in Karten ist kein Boden, dort tauchen Katze und Schneemann auf */
+async function geheZu(f, p) {
+  f.ziel = p; f.raum = p.i0 === undefined ? [p.x, p.x] : [p.i0, p.i1 - f.b]; f.el.classList.remove('da');
+  if (f.art === 'eule') { f.q = p.q; await fluege(f, p.x, boden(f)); }
+  else if (f.q.k === p.q.k && f.q.art === p.q.art && STAND.includes(p.q.art)) await lauf(f, p.x);
+  else { const w = STAND.includes(p.q.art) && STAND.includes(f.q.art) && route(f, p.q); if (w) { for (let i = 1; i < w.length; i++) { const N = knoten(), [A, B] = [w[i - 1], w[i]].map((n) => N.find((m) => m.q.k === n.q.k && m.q.art === n.q.art)); if (!A || !B) throw 0; await schritt(f, A, B); } await lauf(f, p.x); } else { await tauchAb(f); f.q = p.q; ort(f, p.x, boden(f)); await tauchAuf(f); } }
+  if (f.da) f.el.classList.add('da');
 }
 
-/* ---------- Wer wo ist: wo_ nennt zu jeder Figur ihren einen Bereich. Beim Lösen, Spielen und in geöffneten Sachen zeigen sie sich nicht ---------- */
-const ORTE = ['heute', 'schule', 'musik', 'schach', 'sport', 'social', 'ich'], hier = () => location.hash.split('/')[1] || 'heute';
-const wer = () => Object.keys(FIGUR).filter((a) => wo_[a] === hier());
-let umzug = 0;
-/* Eine Figur zieht um, öfter dorthin, wo du gerade bist oder wo schon jemand ist. Betrifft es diesen Bereich, geht der Besuch zu Ende und beginnt mit den Neuen */
-function zieh() {
-  umzug = Date.now() + zw(35000, 80000); const a = eins(Object.keys(FIGUR)), alt = wo_[a], z = Math.random(), b = alt !== hier() && z < 0.4 ? hier() : z < 0.55 ? eins(Object.values(wo_)) : eins(ORTE);
-  if (b === alt || !ORTE.includes(b)) return; wo_[a] = b; if (alt === hier() || b === hier()) ende = 0;
+/* ---------- Plätze suchen ---------- */
+const minis = () => [...document.querySelectorAll('.mini')].map((e) => { const r = e.getBoundingClientRect(); return { left: r.left - 3, right: r.right + 3, top: r.top, bottom: r.bottom - 3 }; });
+function suche(f, breit = f.b, ganz) {
+  const L = [...F.filter((g) => g !== f && !f.mit?.includes(g) && g.ziel?.q.k?.isConnected).map((g) => { const y = linie(g.ziel.q); return { left: g.ziel.x - 5, right: g.ziel.x + g.b + 5, top: y - g.h, bottom: y + 2 }; }), ...minis()], traegt = f.art === 'schneemann' && schlaeft('eule') ? f.b * 0.4 : 0;
+  const P = plaetze(f.h, ganz, L).filter((p) => p.i1 - p.i0 >= breit + traegt + 4), O = P.filter((p) => p.q.art === 'oben'), p = P.length && eins(O.length && Math.random() < 0.85 ? O : P); return p ? { ...p, x: zw(p.i0, p.i1 - breit - traegt), ganz } : ganz === undefined ? suche(f, breit, true) : null;
 }
+const karten = () => [...document.querySelectorAll('main .karte')];
+const merke = (q, x) => { const r = q.k.getBoundingClientRect(); return { s: location.hash, i: q.art === 'ende' ? 0 : karten().indexOf(q.k), art: q.art, rel: (x - r.left) / r.width }; };
+const erinnere = (m) => { const k = m && m.s === location.hash && m.i >= 0 && (m.art === 'ende' ? document.querySelector('main') : karten()[m.i]); if (!k) return null; const r = k.getBoundingClientRect(); return { q: { k, art: m.art }, x: r.left + r.width * m.rel }; };
+
+/* ---------- Leben einer Figur, solange die Seite offen ist ---------- */
+function figur(art, q, h) { const el = document.createElement('div'), b = h * 240 / 330; el.className = 'tier ' + art; el.style.cssText = `width:${b}px;height:${h}px`; render(html`<div class="fig"><${Figur} art=${art} /></div>`, el); buehne.append(el); const f = { art, el, fig: el.firstChild, q, h, b, k: h / 330, dinge: [], war: [], lauf: {}, blink: Date.now() + zw(1500, 4000), wandert: Date.now() + zw(20000, 60000) }; el.addEventListener('click', () => tippe(f)); return f; }
+const fertig = (f) => { f.da = true; f.el.classList.add('da'); };
+const weg = (f) => { F = F.filter((g) => g !== f); f.lauf = {}; f.da = false; f.dinge.forEach((d) => d.remove()); f.el.remove(); };
+const raeume = () => { const L = F; F = []; for (const f of L) { f.lauf = {}; f.da = false; f.el.classList.remove('da'); f.dinge.forEach((d) => d.remove()); f.el.animate({ opacity: [1, 0] }, 160).finished.catch(() => {}).then(() => f.el.remove()); } document.querySelectorAll('.spur,.mini').forEach((e) => e.remove()); };
+const erscheine = (f) => a(f, f.el, { opacity: [0, 1] }, 300);
+/* Kommt aus einem anderen Bereich herein */
+async function rein(f) {
+  const p = f.ziel, W_ = breite(), l = p.x + f.b / 2 < W_ / 2; if (!STAND.includes(p.q.art) && f.art !== 'eule') return tauchAuf(f);
+  if (f.vomAst) { const M = f.vomAst; f.vomAst = null; ort(f, M.x + (M.links ? -0.3 : 0.75) * M.b, M.y - f.h * 0.1); return geheZu(f, p); }
+  if (f.art === 'eule') ort(f, l ? -f.b - 6 : W_ + 6, boden(f) - zw(60, 140)); else { f.q = unten_(); ort(f, l ? -f.b - 4 : W_ + 4, boden(f)); } await geheZu(f, p); await winke[f.art](f);
+}
+async function raus(f) {
+  f.el.classList.remove('da'); f.da = false; const W_ = breite(), l = f.x + f.b / 2 < W_ / 2; if (ruhig.matches) return a(f, f.el, { opacity: [1, 0] }, 300, { fill: 'forwards' });
+  await winke[f.art](f); if (f.art === 'eule') return fluege(f, l ? -f.b - 8 : W_ + 8, f.y - zw(50, 130)); if (!STAND.includes(f.q.art)) return tauchAb(f); if (f.q.art !== 'oben') return lauf(f, l ? -f.b - 6 : W_ + 6);
+  const r = f.q.k.getBoundingClientRect(), s = r.left < 40 && (l || r.right <= W_ - 40) ? -1 : r.right > W_ - 40 ? 1 : 0;
+  if (s) { await lauf(f, s < 0 ? r.left - f.b * 0.4 : r.right - f.b * 0.6); return springe(f, s < 0 ? -f.b - 8 : W_ + 8, null, f.y + 120); }
+  await geheZu(f, { q: unten_(), x: imBild(f, l ? 100 : W_ - f.b) }); await lauf(f, W_ + 6);
+}
+const einschlafen = { katze: async (f) => { await TUT.katze.strecken(f); }, schneemann: async (f) => { miene(f, 'zu'); await a(f, 'kopf', { rotate: ['0deg', '5deg', '3deg', '6deg'], translate: ['0 0', '0 4px', '0 2px', '0 6px'] }, 2200); } };
+const setzUm = (f) => { const p = suche(f); if (!p) return; f.ziel = p; f.q = p.q; f.raum = [p.i0, p.i1 - f.b]; neu(f); ort(f, p.x, boden(f)); erscheine(f); };
+async function leben(f, sofort) {
+  const dran = () => F.includes(f), hierbleiben = () => ortVon(f.art) === hier();
+  await tue(f, sofort ? erscheine : rein); if (!dran()) return; fertig(f); f.warSchlaf = sofort;
+  while (dran()) {
+    if (f.regie || f.tippt || document.hidden || fenster()) { await warte(200); continue; }
+    if (!hierbleiben()) { await tue(f, raus); if (dran()) weg(f); return; }
+    if (schlaeft(f.art)) {
+      if (f.art === 'eule') { const M = F.find((g) => g.art === 'schneemann' && g.da && !g.regie && !g.luft); if (!M) { await warte(400); continue; } f.el.classList.remove('da'); if (!ruhig.matches) await tue(f, () => fluege(f, M.x + (M.links ? -0.55 : 0.75) * M.b, M.y - f.h * 0.1)); if (dran()) { M.el.classList.add('traegt'); weg(f); } return; }
+      if (!f.warSchlaf && !ruhig.matches) { await tue(f, einschlafen[f.art]); if (f.tippt || f.regie) continue; }
+      if (!dran()) return; neu(f); f.warSchlaf = f.schlaf = true; f.fig.classList.add('schlaeft'); if (f.q.k) { W.f[f.art].platz = merke(f.q, f.x); sichere(); }
+      while (dran() && schlaeft(f.art) && hierbleiben() && !f.regie && !f.neuPlatz) await warte(400); f.schlaf = false; if (!dran()) return;
+      if (f.neuPlatz) { f.neuPlatz = false; setzUm(f); } else if (!f.regie) { f.warSchlaf = false; await tue(f, f.art === 'katze' ? TUT.katze.strecken : ruhe, 2500); } continue;
+    }
+    if (f.neuPlatz || Date.now() > f.wandert) { f.neuPlatz = false; f.wandert = Date.now() + zw(45000, 110000); const p = suche(f); if (!p) { await warte(1500); continue; } if (ruhig.matches || p.ganz) { if (p.ganz && !f.muss) continue; f.muss = false; setzUm(f); } else { f.muss = false; await tue(f, geheZu, p); if (dran() && !f.regie) fertig(f); } continue; }
+    if (ruhig.matches || tippt()) { await warte(600); continue; }
+    await tue(f, ruhe, zw(4500, 11000)); if (!dran() || f.tippt || f.regie || f.neuPlatz || tippt() || !hierbleiben() || schlaeft(f.art)) continue;
+    const allein = !F.some((g) => g !== f && g.q.k === f.q.k), l = Object.keys(TUT[f.art]).filter((k) => k !== f.tat && (allein || !['umher', 'wolle'].includes(k))); f.tat = eins(l); await tue(f, TUT[f.art][f.tat]);
+  }
+}
+const spaeter = {};
+function hole(art, sofort, vomAst) {
+  if (Date.now() < spaeter[art]) return;
+  for (const g of [zw(0.95, 1.05), 0.88, 0.78, 0.64]) {
+    const h = (innerWidth < 640 ? 46 : 54) * g, m = { art, h, b: h * 240 / 330 }, p = (schlaeft(art) && erinnere(W.f[art].platz)) || suche(m); if (!p || (p.ganz && g > 0.78)) continue;
+    const f = figur(art, p.q, h); f.ziel = p; f.raum = p.i0 === undefined ? [p.x, p.x] : [p.i0, p.i1 - f.b]; f.vomAst = vomAst; ort(f, p.x, boden(f)); schau(f, !schlaeft(art) && Math.random() < 0.5); if (art === 'schneemann') f.el.classList.toggle('traegt', schlaeft('eule')); F.push(f); leben(f, sofort || p.ganz || ruhig.matches || schlaeft(art)).catch(console.error); return;
+  }
+  spaeter[art] = Date.now() + 1200;
+}
+
+/* ---------- Zusammen. Zu zweit kleine Szenen, zu dritt bauen sie einen Schneemann oder spielen Verstecken ---------- */
+let regie = false;
+async function fuehre(A, fn) {
+  regie = true; for (const f of A) { f.regie = true; if (f.schlaf) f.schlaf = false; neu(f); }
+  try { await fn(A); return true; } catch (e) { if (!abbruch(e)) console.error(e); return false; } finally { regie = false; for (const f of A) { f.regie = false; if (F.includes(f)) { neu(f); fertig(f); f.wandert = Date.now() + zw(8000, 30000); } } }
+}
+/* Alle auf eine Linie, nebeneinander mit Abstand. extra: Platz, der zwischen dem ersten und dem zweiten frei bleibt */
+async function sammle(A, extra = 0) {
+  const b = Math.max(...A.map((f) => f.b)), ab = b * 1.12, m = { art: 'alle', b, h: Math.max(...A.map((f) => f.h)), mit: A }, breit = ab * (A.length - 1) + b + extra, p = suche(m, breit, false); if (!p || !['oben', 'ende'].includes(p.q.art)) return null;
+  const L = extra ? A : [...A].sort((f, g) => f.x - g.x); await Promise.all(L.map((f, i) => { const x = p.x + i * ab + (i ? extra : 0); f.platz = x; return geheZu(f, { q: p.q, x }).then(() => { f.raum = [p.i0, p.i1 - f.b]; }); })); return p;
+}
+async function zuZweit(A) { if (!await sammle(A)) return; const arten = A.map((f) => f.art), L = Object.keys(SZENEN).filter((k) => SZENEN[k][0].split(' ').filter(Boolean).every((q) => arten.includes(q))), [w, fn] = SZENEN[eins(L)], S = A.find((f) => f.art === w) || A[0]; await fn(S, A.filter((f) => f !== S), A); }
+
+function mini(q, x, h, fertig_) { const e = document.createElement('div'), b = h * 0.8; e.className = 'tier mini'; e.style.cssText = `width:${b}px;height:${h}px`; render(html`<${Mini} />`, e); buehne.prepend(e); const m = { e, q, x, h, b, y: () => Math.round(linie(q) + scrollY - h * 146 / 150) }; e.style.translate = `${x}px ${m.y()}px`; e.mini = m; if (fertig_) e.classList.add('ganz'); return m; }
+const schmilz = (e) => { if (e.weg) return; e.weg = true; e.animate({ scale: ['1 1', '1.15 .6', '1.5 .08'], opacity: [1, 1, 0] }, { duration: 6000, easing: 'ease-in' }).finished.catch(() => {}).then(() => e.remove()); };
+async function bauen(A) {
+  const [K, M, E] = ['katze', 'schneemann', 'eule'].map((x) => A.find((f) => f.art === x)), h = M.h * 0.62, p = await sammle([K, M, E], h * 0.8); if (!p) return verstecken(A);
+  const o = { fill: 'forwards' }, m = mini(p.q, K.x + K.b * 1.06, h), t = (c) => m.e.querySelector('.m-' + c), zeig = (c, kf, ms, z = {}) => { t(c).classList.add('an'); return a(M, t(c), kf, ms, z); }, mitte = m.x + m.b / 2;
+  schau(K, false); schau(M, true); schau(E, true); [K, M, E].forEach((f) => miene(f, 'lacht', 900)); await Promise.all([hopp(K, 20, 520), hopp(M, 20, 520), hopp(E, 20, 520)]);
+  /* Es schneit, die Katze rollt daraus eine Kugel, der Schneemann setzt den Kopf darauf */
+  const schnei = (n) => streu(M, 'flocke', n, { x: [-60, 330], y: -90, hin: 400, ms: 1500, dreh: 160, u: 1.6 }); miene(M, 'weit', 1500); const w = { iterations: 3 }; dr(M, 'arm1', [0, 48, 0], 700, w); dr(M, 'arm2', [0, -48, 0], 700, w); schnei(9); await pause(M, 1500);
+  const x0 = K.x; await lauf(K, Math.max(p.i0, x0 - K.b * 0.35)); schau(K, false); schnei(6); const rollt = zeig('k1', { translate: ['-46px 0', '0 0'], scale: ['.25', '1'] }, 2400, { easing: 'linear' }); dr(M, t('r1'), [0, 330], 2400, { easing: 'linear' }); await Promise.all([rollt, geh(K, x0 + K.b * 0.12, 2400)]); await dr(K, 'pfote', [0, -70, 0, -70, 0], 700); miene(K, 'lacht', 1200);
+  schnei(5); dr(M, 'arm1', [0, 90, 60, 0], 1100); dr(M, 'alles', [0, 6, -7, 0], 1100); await pause(M, 380); await zeig('k2', { translate: ['60px 20px', '30px -50px', '0 0', '0 -7px', '0 0'], scale: ['.5', '1', '1', '1', '1'] }, 950); await lauf(K, x0); schau(K, false);
+  /* Die Eule holt Äste, die Katze gräbt eine Karotte aus */
+  const aeste = async () => { const ex = E.x, ey = E.y, W_ = breite(), r = E.x > W_ / 2, aussen = [r ? W_ + 8 : -E.b - 8, ey - 90]; for (const c of ['a2', 'a1']) { await fluege(E, ...aussen); const d = ding(E, 'zweig'), hin = [mitte - E.b / 2 + (c === 'a2' ? 1 : -1) * m.b * 0.3, m.y() - E.h * 0.95], ms = 900 + Math.abs(aussen[0] - hin[0]) * 3, tr = ([x, y]) => [x + E.b / 2, y + E.h * 0.97]; d.style.translate = tr(hin).map(px).join(' '); sch(E, d, bahn(aussen, hin, 20).map(tr), ms); E.x = aussen[0]; await flieg(E, ...hin, 20, ms); d.remove(); zeig(c, { rotate: [c === 'a1' ? '40deg' : '-40deg', c === 'a1' ? '-12deg' : '12deg', '0deg'] }, 420); fluegel(E, 300, 100); await pause(E, 200); } await fluege(E, ex, ey); schau(E, true); };
+  const karotte = async () => { await pause(K, 900); await tauchAb(K); await pause(K, 900); miene(K, 'geht'); schau(K, false); const d = ding(K, 'nase'), im = () => wo(K, 606, 236), z = im(); d.style.translate = z.map(px).join(' '); K.el.classList.add('taucht'); a(K, d, { opacity: [0, 0, 1] }, 700); await sch(K, null, [[0, '104%'], [0, '-8%'], [0, 0]], 700, o); K.el.classList.remove('taucht'); await pause(K, 500); await werfe(K, d, z, [mitte, m.y() + h * 0.37], 16, 480); d.remove(); K.fig.classList.remove('geht'); zeig('n', { scale: ['1.5', '1'] }, 260); miene(K, 'lacht'); await hopp(K, 16, 500); };
+  const gesicht = async () => { await pause(M, 1600); dr(M, 'arm1', [0, 70, 40, 70, 0], 1300); await pause(M, 500); await zeig('g', { opacity: [0, 1] }, 300); await pause(M, 900); dr(M, 'arm1', [0, 80, 0], 900); await zeig('s', { opacity: [0, 1], translate: ['0 -14px', '0 0'] }, 400); };
+  await Promise.all([aeste(), karotte(), gesicht()]); W.mini = { ...merke(p.q, m.x), h, bis: Date.now() + 3e5 }; sichere(); m.e.classList.add('ganz');
+  schau(K, false); schau(M, true); schau(E, true); await tanz([K, M, E]);
+}
+async function verstecken(A) {
+  const S = eins(A), V = misch(A.filter((f) => f !== S)); let zaehlt = true; miene(S, 'zu'); const zaehle = (async () => { let n = 0; while (zaehlt || n < 4) { n++; await a(S, 'kopf', { rotate: ['0deg', '6deg', '0deg'], translate: ['0 0', '0 5px', '0 0'] }, 800); } })();
+  const verst = Promise.all(V.map(async (v) => { const p = suche(v, v.b, false); if (p) await geheZu(v, p); v.el.classList.remove('da'); v.el.classList.add('taucht'); await sch(v, null, [[0, 0], [0, '-7%'], [0, '56%']], 600, { fill: 'forwards' }); })).finally(() => { zaehlt = false; }); await Promise.all([verst, zaehle]);
+  S.fig.classList.remove('zu'); miene(S, 'weit', 900); await dr(S, 'kopf', [0, -13, -13, 14, 14, 0], 1900);
+  for (const v of V) {
+    const N = v.q.k.getBoundingClientRect(), s = S.x < v.x ? -1 : 1, geht = (x) => x > Math.max(0, N.left - 8) && x + S.b < Math.min(breite(), N.right + 8), x = [v.x + s * v.b * 1.02, v.x - s * v.b * 1.02].find(geht) ?? imBild(S, v.x + s * v.b * 0.9);
+    await geheZu(S, { q: v.q, x }); zu(S, v); zu(v, S); await dr(S, 'alles', [0, 9, 9, 0], 900); miene(v, 'weit', 900); miene(S, 'lacht', 1500); hopp(S, 18, 520); await sch(v, null, [[0, '56%'], [0, '-14%'], [0, 0]], 520, { fill: 'forwards' }); v.el.classList.remove('taucht'); await pause(v, 500); miene(v, 'lacht', 1500); await Promise.all([hopp(S, 16, 480), hopp(v, 16, 480)]);
+  }
+  await Promise.all(A.map((f) => { miene(f, 'lacht'); return hopp(f, 24, 560, { iterations: 2 }); }));
+}
+
+/* ---------- Umziehen und Treffen. Zufällig sind höchstens zwei im selben Bereich, alle drei nur bei einem der ein bis drei Treffen am Tag ---------- */
+let umzug = 0, szene = 0, seit = 0, los_ = 0;
+function zieh() {
+  umzug = Date.now() + zw(35000, 80000); if (W.trio) return; const a = eins(ARTEN), alt = ortVon(a), z = Math.random(), b = alt !== hier() && z < 0.4 ? hier() : z < 0.55 ? eins(ARTEN.map(ortVon)) : eins(ORTE);
+  if (schlaeft(a) || b === alt || !ORTE.includes(b)) return; const D = ARTEN.map((q) => q === a || (a === 'schneemann' && q === 'eule' && schlaeft('eule')) ? b : ortVon(q)); if (D.every((q) => q === b)) return; W.f[a].ort = b; W.f[a].platz = null; sichere();
+}
+function treffen() {
+  const t = Date.now(), tag = new Date().toDateString(), T = W.trio;
+  if (W.tag !== tag) { W.tag = tag; const n = new Date().setHours(0, 0, 0, 0); W.treffen = [...Array(eins([1, 2, 3]))].map(() => n + zw(7, 21) * STD).sort((x, y) => x - y); sichere(); }
+  if (T?.fertig) { if (t > T.fertig && !regie) { const O = misch(ORTE.filter((q) => q !== T.ort)); if (Math.random() < 0.4) O.unshift(T.ort); misch(ARTEN).forEach((a, i) => { W.f[a].ort = O[i]; W.f[a].platz = null; }); W.trio = null; sichere(); } return; }
+  if (T && T.ort !== hier() && !regie && ORTE.includes(hier())) { T.ort = hier(); T.seit = t; for (const a of ARTEN) { W.f[a].ort = hier(); W.f[a].platz = null; } sichere(); return; }
+  /* Zu eng für drei: später noch einmal */
+  if (T && !regie && t - seit > 40000 && t - (T.seit ||= t) > 40000) { T.fertig = 1; W.treffen = [...(W.treffen || []), t + STD].sort((x, y) => x - y); return; }
+  if (T) { if (regie || F.length < 3 || F.some((f) => !f.da || f.tippt)) return; if (T.ort !== hier()) return; T.fertig = t + 18e4; los_ = t; sichere(); fuehre([...F], ruhig.matches ? async () => {} : T.spiel === 'bauen' ? bauen : verstecken).then((ok) => { if (!W.trio) return; W.trio.fertig = Date.now() + zw(40000, 90000); if (!ok && Date.now() - los_ < 25000) W.trio.fertig = 0; sichere(); }); return; }
+  if (!(W.treffen?.[0] <= t) || regie || t - seit < 20000 || !ORTE.includes(hier()) || (ARTEN.some((a) => schlaeft(a) && ortVon(a) === hier()) && t - W.treffen[0] < 1.5 * STD)) return;
+  W.treffen = W.treffen.slice(1).map((x) => Math.max(x, t + 1.5 * STD)); W.spiel = W.spiel === 'bauen' || (!W.spiel && Math.random() < 0.5) ? 'verstecken' : 'bauen'; W.trio = { ort: hier(), spiel: W.spiel }; for (const a of ARTEN) { if (schlaeft(a)) { if (a === 'eule') W.f.eule.ort = W.f.schneemann.ort; wecke(a); } W.f[a].ort = hier(); } sichere();
+}
+
+/* ---------- Takt. Beim Lösen, Spielen und in geöffneten Sachen zeigen sie sich nicht ---------- */
 const tippt = () => !!document.activeElement?.matches('input,textarea,select'), fenster = () => !!document.querySelector('dialog[open]');
 const erlaubt = () => { const [, , u = '', r] = location.hash.split('/'); return da() && !r && !/puzzle|training|gehoer|werkzeug|vergleich|karten/.test(u); };
-const komm = (sofort) => { naechster = Date.now() + 1200; const l = wer(); if (l.length) besuch(l, null, sofort).catch(console.error); };
+let gescrollt = 0, bereit = 0, gleich = 0, pruef = 0;
 function takt() {
-  const jetzt = Date.now(); if (!erlaubt()) { if (F.length) { nr++; raeume(); } return; }
-  if (document.hidden || fenster()) return;
-  if (jetzt > umzug && !tippt()) zieh();
-  if (!F.length) { if (jetzt > naechster) komm(false); return; }
-  if (!F[0].q.k.isConnected) { if (!wer().length) { nr++; raeume(); } return komm(true); }
-  for (const f of F) { if (!f.luft && f.da) { const y = boden(f); if (Math.abs(y - f.y) > 1) ort(f, f.x, y); } if (jetzt > f.blink && !ruhig.matches) { f.blink = jetzt + zw(2200, 5500); f.fig.classList.add('blink'); setTimeout(() => f.fig.classList.remove('blink'), 140); } }
-  if (jetzt < takt.pruef || F.some((f) => !f.da || f.tippt)) return; takt.pruef = jetzt + 900;
-  /* Rückt etwas an ihren Platz, machen sie ihn frei. Aus dem Bild gescrollt, kommen sie nach */
-  const L = hindernisse(); if (F.some((f) => stoert(L, f.x + 3, f.y - scrollY + 5, f.b - 6, f.h - 9))) return komm(true);
-  if (jetzt > gescrollt + 700 && F.every((f) => f.y - scrollY > innerHeight - 90 || f.y + f.h - scrollY < 20)) { const f = F[0]; if (plaetze(f.h * (ganzeSeite ? 0.78 : 1)).some((q) => q.i1 - q.i0 >= f.b + 4)) komm(false); }
+  const jetzt = Date.now(); if (!erlaubt()) { if (F.length || document.querySelector('.mini')) raeume(); return; }
+  if (document.hidden || fenster() || jetzt < bereit) return;
+  if (!tippt()) { if (jetzt > umzug) zieh(); treffen(); }
+  /* Wer hier sein soll, aber fehlt, kommt. Direkt nach dem Seitenwechsel sitzt er schon da */
+  const M = F.find((f) => f.art === 'schneemann'); for (const a of ARTEN) if (ortVon(a) === hier() && !F.some((f) => f.art === a) && !(a === 'eule' && schlaeft(a))) { const ast = a === 'eule' && M?.da && M.el.classList.contains('traegt'); if (ast) M.el.classList.remove('traegt'); hole(a, jetzt < gleich, ast ? M : null); }
+  const z = W.mini; if (z) { let e = document.querySelector('.mini'); if (jetzt > z.bis) { W.mini = null; sichere(); if (e) schmilz(e); } else if (!e) { const p = erinnere(z); if (p) mini(p.q, p.x, z.h, true); } }
+  for (const e of document.querySelectorAll('.mini')) { if (!e.mini.q.k.isConnected) e.remove(); else e.style.translate = `${e.mini.x}px ${e.mini.y()}px`; }
+  for (const f of F) { if (f.q.k && !f.q.k.isConnected) { f.muss = true; if (!f.regie && f.da && !f.tippt) setzUm(f); continue; } if (!f.luft && f.da && !f.regie) { const y = boden(f); if (Math.abs(y - f.y) > 1) ort(f, f.x, y); } if (jetzt > f.blink && !ruhig.matches && !f.schlaf) { f.blink = jetzt + zw(2200, 5500); f.fig.classList.add('blink'); setTimeout(() => f.fig.classList.remove('blink'), 140); } }
+  const A = F.filter((f) => f.da && !f.tippt && !f.schlaf && !f.luft); if (!regie && !W.trio && F.length === 2 && A.length === 2 && !ruhig.matches && !tippt() && !A.some((f) => schlaeft(f.art) || ortVon(f.art) !== hier())) { if (!szene) szene = jetzt + zw(6000, 25000); else if (jetzt > szene) { szene = jetzt + zw(60000, 120000); fuehre(A, zuZweit); return; } }
+  if (jetzt < pruef || regie) return; pruef = jetzt + 900;
+  /* Rückt etwas an ihren Platz, machen sie ihn frei. Aus dem Bild gescrollt, kommen sie nach. Wer schläft, bleibt liegen */
+  const L = hindernisse(), G = grund(); for (const f of F) { if (!f.da || f.tippt || f.luft || f.neuPlatz || !f.el.classList.contains('da') || f.y + f.h < scrollY - 40 && f.schlaf) continue;
+    if (stoert(L, f.x + 3, f.y - scrollY + 5, f.b - 6, f.h - 9)) { f.neuPlatz = f.muss = true; if (!f.schlaf) neu(f); }
+    else if (!f.schlaf && jetzt > gescrollt + 700 && (f.y - scrollY > G - 20 || f.y + f.h - scrollY < 20)) { const p = suche(f, f.b, false); if (p) { neu(f); if (ruhig.matches) setzUm(f); else { f.ziel = p; f.q = p.q; tue(f, rein).then(() => F.includes(f) && fertig(f)); } } } }
 }
-let gescrollt = 0; takt.pruef = 0;
 export function start() {
-  if (buehne) return; buehne = document.createElement('div'); buehne.className = 'tiere'; buehne.setAttribute('aria-hidden', 'true'); document.body.append(buehne); const O = misch(ORTE); Object.keys(FIGUR).forEach((a, i) => { wo_[a] = O[i]; }); umzug = Date.now() + zw(20000, 45000); setInterval(takt, 200);
+  if (buehne) return; buehne = document.createElement('div'); buehne.className = 'tiere'; buehne.setAttribute('aria-hidden', 'true'); document.body.append(buehne); lade(); schlaeft('eule'); if (W.trio && !W.trio.fertig && !ORTE.includes(hier())) W.trio = null; umzug = Date.now() + zw(20000, 45000); seit = Date.now(); gleich = seit + 1500; setInterval(takt, 200);
   addEventListener('scroll', () => { gescrollt = Date.now(); }, { passive: true });
-  /* Neue Seite: wer dort wohnt, sitzt schon da, sobald sie gezeichnet ist */
-  addEventListener('hashchange', () => { nr++; raeume(); naechster = Date.now() + 5000; clearTimeout(start.t); start.t = setTimeout(() => { if (!document.hidden && erlaubt() && !fenster()) komm(true); else naechster = 0; }, 350); });
+  /* Neue Seite: wer dort ist, sitzt schon da, sobald sie gezeichnet ist. Ein Treffen, das noch nicht losging, kommt mit */
+  addEventListener('hashchange', () => { raeume(); seit = Date.now(); szene = 0; bereit = seit + 350; gleich = seit + 1500; if (W.trio && !W.trio.fertig && ORTE.includes(hier())) { W.trio.ort = hier(); for (const a of ARTEN) W.f[a].ort = hier(); sichere(); } });
 }
-export const wohnt = () => ({ ...wo_ });
+export const stand = () => ({ W, F });

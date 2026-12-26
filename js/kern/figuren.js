@@ -35,7 +35,7 @@ const schneemann = () => html`${boden(348, 96)}${T('alles', 348, 341, html`
     <path class="mund" d="M324 169C331 177 345 176 353 165" /><ellipse class="oh voll" cx="339" cy="175" rx="7" ry="8" />
     ${T('nase', 338, 154, html`<path d="M325 154C325 147 333 143 339 145L354 148C358 151 354 154 350 156L339 164C332 166 325 161 325 154Z" fill="#dc9650" stroke-width="4" />`)}
     ${T('muetze', 332, 112, html`${T('bommel', 408, 88, html`<circle class="kalt" cx="425" cy="109" r="23" fill=${M} />`)}<path d="M276 84C300 50 320 23 346 21 374 22 398 46 419 88L404 95 388 86Z" fill="#8a4141" /><path class="ohne" d="M294 68C312 44 330 29 347 27 332 38 314 52 304 68Z" fill="#b0626a" /><path d="M346 45C366 56 382 72 390 88" stroke-width="4" /><path class="kalt" d="M266 151C252 145 253 118 262 105 276 78 310 69 334 70 366 72 392 90 399 118 403 126 401 132 397 131 380 109 350 108 330 110 300 114 276 126 266 151Z" fill=${M} />`)}`)}
-  <path d="M281 192C310 200 360 188 398 176 407 176 409 188 405 193 415 201 412 212 400 215 360 227 310 233 284 226 275 222 276 212 280 207 275 202 275 194 281 192Z" fill=${R} />${streifen('M297 199C294 207 296 215 294 223M322 199C320 208 324 216 322 225M345 197C344 206 350 212 351 221M371 190C370 198 376 204 377 213M391 184C392 192 398 198 400 206')}`)}`;
+  <path d="M281 192C310 200 360 188 398 176 407 176 409 188 405 193 415 201 412 212 400 215 360 227 310 233 284 226 275 222 276 212 280 207 275 202 275 194 281 192Z" fill=${R} />${streifen('M297 199C294 207 296 215 294 223M322 199C320 208 324 216 322 225M345 197C344 206 350 212 351 221M371 190C370 198 376 204 377 213M391 184C392 192 398 198 400 206')}${last()}`)}${zzz()}`;
 
 const katzenkopf = () => T('kopf', 548, 212, html`<path d="M486 212C477 204 475 197 480 194 472 190 469 184 472 181 477 178 480 175 480 172 473 168 476 163 482 164 490 154 498 142 506 137 503 118 514 98 528 87 541 96 547 109 552 119 571 117 588 124 600 135 612 132 630 130 638 131 643 134 640 160 622 185 624 195 622 203 616 215 590 224 520 224 486 212Z" fill="#dcae86" />
     <path class="ohne" d="M508 172C522 164 536 158 545 144 555 135 561 140 562 147 562 162 573 174 586 187 580 200 589 208 590 217 560 223 516 220 488 210 482 202 492 194 508 172Z" fill="#fbf0e6" />
@@ -60,7 +60,15 @@ const katze = () => html`${boden(566, 98)}${T('alles', 560, 341, html`<g class="
     <path d="M490 256C480 284 486 312 506 320L604 320C626 306 626 262 606 246 572 236 508 238 490 256Z" fill="#dcae86" /><path d="M516 250L518 268M538 246L539 266M560 246L560 262" stroke="#b98a66" stroke-width="8" /><path class="ohne" d="M520 317C545 306 580 306 604 317Z" fill="#fbf0e6" />
     ${T('bein b3', 502, 304, html`<path d="M490 292L514 296 512 330 492 330Z" fill="#dcae86" />${pfote(503, 334, 13)}`)}${T('bein b4', 590, 304, html`<path d="M578 296L602 296 600 330 580 330Z" fill="#dcae86" />${pfote(592, 334, 13)}`)}
     <g transform="translate(166 86) scale(.8)">${katzenschal(true)}${katzenkopf()}</g>
-  </g>`)}`;
+  </g>${katzeLiegt()}`)}`;
+
+/* Schlafende Katze: Kopf auf den Pfoten, Schwanz vor den Hinterbeinen */
+const katzeLiegt = () => html`<g class="liegt">${T('atem', 600, 341, html`<path d="M500 341C488 300 530 258 596 256 662 254 698 292 692 326 690 338 682 341 672 341Z" fill="#dcae86" /><path d="M592 262L596 282M618 260L619 280M643 268L638 286" stroke="#b98a66" stroke-width="8" /><path d="M632 336C614 312 630 284 662 288" />`)}
+  ${T('schweif', 684, 318, html`<path d="M690 300C706 332 690 345 660 345L596 345C580 344 580 326 597 326L650 326C664 326 668 318 670 308Z" fill="#dcae86" /><path d="M662 330L664 341M636 329L637 341" stroke="#b98a66" stroke-width="7" />`)}
+  ${pfote(476, 334, 18)}${pfote(512, 336, 18)}${T('liegk', 540, 320, html`<path d="M548 262C584 274 590 312 566 330" stroke="#46302b" stroke-width="34" /><path d="M548 262C584 274 590 312 566 330" stroke=${R} stroke-width="23" /><path d="M566 268L558 279M590 294L575 297" stroke=${S} stroke-width="7" /><g transform="translate(106 162) scale(.74)">${katzenkopf()}</g>`)}</g>`;
+/* Die Eule schläft auf dem Arm des Schneemanns: Sie ist ein Teil von ihm und macht jede Bewegung mit */
+const last = () => T('last', 470, 214, html`<path class="ast" d="M412 226L524 212M462 220L478 200M500 215L518 194" />${T('wiegt', 486, 214, html`<g transform="translate(423.500 45) scale(.5)" stroke-width="9">${eule()}</g>`)}`);
+const zzz = () => html`<g class="zzz">${[0, 1, 2].map((i) => html`<path class="z" style=${`animation-delay:${i * 1.6}s`} d="M352 168H368L352 186H368" />`)}</g>`;
 
 /* Zeichnung und linker Rand. Jede ist 240 breit und 330 hoch, oben beginnt sie bei y = 16 */
 export const FIGUR = { eule: [eule, -2], schneemann: [schneemann, 228], katze: [katze, 450] };
@@ -73,6 +81,17 @@ export const DING = {
   ball: html`<circle class="kalt" r="15" fill="#f6f2f4" />`,
   wolle: html`<circle r="25" fill="#7c3b3b" /><path d="M-20-6C-6-16 10-14 21-6M-23 8C-8-4 10-2 22 8M-8 22C-14 6-8-14 4-23" stroke="#b8765f" stroke-width="4" />`,
   nase: html`<path d="M-13 1C-13-7-5-11 1-9L16-6C20-3 16 0 12 2L1 10C-6 12-13 8-13 1Z" fill="#dc9650" stroke-width="4" />`,
+  schnee: html`<path class="schnee" d="M-42 3C-38-8-26-11-18-9-10-19 8-19 14-10 26-14 38-8 42 3Z" />`,
+  zweig: html`<path class="ast" d="M-26 6L24-6M4-1L16-20M-8 2L-14-12" />`,
   punkt: html`<circle r="5" fill="#b9cbe0" stroke="none" />`,
 };
 export const Figur = ({ art }) => { const [F, x] = FIGUR[art]; return html`<svg viewBox="0 0 240 330"><g transform=${`translate(${-x} -16)`}>${F()}</g></svg>`; };
+/* Der kleine Schneemann, den sie zusammen bauen. Teile erscheinen erst mit der Klasse an */
+const m = (c, x, y, k) => html`<g class=${'m-' + c} style=${`transform-origin:${x}px ${y}px`}>${k}</g>`;
+export const Mini = () => html`<svg viewBox="0 0 120 150" aria-hidden="true">
+  ${m('a1', 30, 98, html`<path class="ast" d="M32 100L8 78M16 85L6 92" />`)}${m('a2', 90, 98, html`<path class="ast" d="M88 100L112 76M104 84L115 90" />`)}
+  ${m('k1', 60, 146, html`<circle class="kalt" cx="60" cy="110" r="36" fill="#dedae4" /><circle class="ohne" cx="57" cy="107" r="29" fill="#faf5f2" />${m('r1 an', 60, 110, html`<path d="M44 92C52 86 62 88 66 92M70 124C76 122 80 116 80 112" stroke="#c9c6d4" stroke-width="4" />`)}`)}
+  ${m('k2', 60, 76, html`<circle class="kalt" cx="60" cy="52" r="25" fill="#dedae4" /><circle class="ohne" cx="58" cy="50" r="19.500" fill="#faf5f2" />`)}
+  ${m('g', 60, 50, html`<circle class="voll" cx="51" cy="46" r="4" /><circle class="voll" cx="70" cy="46" r="4" /><path d="M52 62C57 67 65 67 69 61" stroke="#2c211f" stroke-width="4" /><circle class="voll" cx="60" cy="100" r="4" /><circle class="voll" cx="60" cy="116" r="4" />`)}
+  ${m('s', 60, 76, html`<path d="M38 72C50 82 70 82 82 72L85 81C70 91 50 91 36 81Z" fill=${R} stroke-width="4" /><path d="M70 82L82 80 86 102 74 104Z" fill="#743737" stroke-width="4" />`)}
+  ${m('n', 58, 54, html`<path d="M56 51L82 56 56 59Z" fill="#dc9650" stroke-width="3.500" />`)}</svg>`;

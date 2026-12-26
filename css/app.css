@@ -374,3 +374,12 @@ textarea.ttipp,.ttipp{display:block;position:relative;z-index:1;width:100%;min-h
 .tier .t-boden{fill:light-dark(#8d8aa8,#000);stroke:none;opacity:.26;transition:opacity .2s,scale .2s}.tier.fliegt .t-boden{opacity:.1;scale:.7}
 .tier :is(.lider,.staunt,.froh,.oh,.gang){display:none}.tier :is(.zu,.blink):not(.lacht,.weit) .lider,.tier .weit :is(.staunt,.oh),.tier .lacht:not(.weit) .froh,.tier .geht .gang{display:inline}.tier :is(.zu,.blink,.weit,.lacht) .auf,.tier .weit .mund,.tier .geht .sitzt{display:none}
 .maus .tier.da:hover svg{rotate:4deg;translate:0 -2px}
+/* Schlafen: läuft über Stunden, deshalb in wenigen Stufen statt flüssig */
+.tier :is(.liegt,.t-last,.zzz){display:none}.tier .schlaeft .liegt,.tier.traegt .t-last,.schneemann .schlaeft .zzz{display:inline}.tier .schlaeft .sitzt,.tier.traegt .t-arm2,.t-last .t-boden{display:none}
+.tier :is(.schlaeft,.t-last,.liegt) :is(.auf,.staunt,.froh){display:none!important}.tier :is(.schlaeft,.t-last) .lider{display:inline!important}.schneemann .schlaeft .mund{display:none}.schneemann .schlaeft .oh{display:inline}
+.schlaeft .t-atem,.t-last .t-wiegt,.schneemann .schlaeft .t-rumpf{animation:atmet 2.2s steps(9) infinite alternate}.schlaeft .t-liegk{animation:nickt 2.2s steps(5) infinite alternate}.schneemann .schlaeft .t-kopf{animation:nickt 2.2s steps(6) infinite alternate}
+.tier .z{stroke:light-dark(#6f6a86,#d9d6ea);stroke-width:7;opacity:0;transform-box:fill-box;transform-origin:center;animation:zzz 4.8s steps(40) infinite}
+@keyframes atmet{from{scale:1 .97}to{scale:1.02 1.07}}@keyframes nickt{from{translate:0 3px}to{translate:0 -5px}}@keyframes zzz{0%{opacity:0;translate:0 0;scale:.5}15%{opacity:1}75%{opacity:1}100%{opacity:0;translate:74px -185px;scale:1.9}}
+.spur,.mini{pointer-events:none}.tier :is(.schnee,.berg path),.tier.berg path{fill:light-dark(#e6edf8,#c3cedf);stroke:light-dark(#b4c2d8,#8c9ab0);stroke-width:3}.haengt .t-boden{visibility:hidden}.tier.berg{opacity:.62;transform-origin:50% 100%;transition:scale .42s}.tier.berg path{vector-effect:non-scaling-stroke;stroke-width:1}
+.mini{transform-origin:50% 97%}.mini svg{stroke-width:5}.mini .ast{stroke-width:6}.mini [class^=m-]{opacity:0}.mini :is(.an,.ganz [class^=m-]),.mini.ganz [class^=m-]{opacity:1}
+@media(prefers-reduced-motion:reduce){.tier *{animation:none!important}.schneemann .schlaeft .z:nth-child(2){opacity:1;translate:50px -110px;scale:1.4}}
