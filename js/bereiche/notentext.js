@@ -40,13 +40,15 @@ export function alsText(l, von = 0, bis = 1e9) {
 /* Kurzer Fingerabdruck, um zu merken, ob sich ein Takt seit dem Auftrag geändert hat */
 export const abdruck = (s) => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.codePointAt(0), 16777619); return (h >>> 0).toString(36); };
 export const taktText = (Z, vi, t) => (Z.B[vi]?.[t] || []).map(eintrag).join(' ');
+/* Eine weitere Stimme in einer vorhandenen Zeile anlegen, zum Beispiel R2. Ändert N, S und B, gibt ihre Nummer zurück */
+function stimmeDazu(k, N, S, B, laengen) { const m = k.match(/^([RLZ]\d*)([1-4a-d])$/), vor = m ? N.findIndex((n) => n.startsWith(m[1]) && n.length === k.length) : -1; if (vor < 0 || S.length > 7) throw { msg: `Die Stimme „${k}“ gibt es nicht` }; N.push(k); S.push({ name: `${S[vor].name || 'Stimme'}, 2. Stimme`, instr: S[vor].instr || 0, schl: S[vor].schl, zeile: S[vor].zeile ?? vor, noten: [] }); if (S[vor].zeile === undefined) S.forEach((s, j) => { s.zeile ??= j; }); B.push(laengen.map((d) => [{ d, x: 1 }])); return S.length - 1; }
 /* L: [{ t Takt ab 0, neu: { R1: 'Text' }, bau: { … }, lang }]. Gibt { l, alt: [{ neu, bau, lang }] } zurück, alt macht jede Änderung wieder rückgängig. Wirft bei der ersten falschen */
 export function setzeTakte(l, L) {
   const Z = zerlegt(l), S = l.stimmen.map((s) => ({ ...s })), B = Z.B.map((q) => [...q]), alt = [], N = namen(l); let bau = l.bau ? l.bau.map((b) => ({ ...b })) : null; const sichern = () => (bau ||= Z.G.map((g, i) => ({ ...(i === 0 || g.b.ta ? {} : {}), l: g.l })));
   for (const { t, neu = {}, bau: b, lang: la } of L) {
     if (!(t >= 0 && t < Z.G.length)) throw { msg: 'Diesen Takt gibt es nicht' }; const T = la || (bau?.[t]?.l ?? Z.G[t].l), a = { t, neu: {} };
     for (const [k, w] of Object.entries(neu)) {
-      let i = N.indexOf(k); if (i < 0) { const m = k.match(/^([RLZ]\d*)([1-4a-d])$/), vor = m && N.findIndex((n) => n.startsWith(m[1])); if (!m || vor < 0 || S.length > 7) throw { msg: `Die Stimme „${k}“ gibt es nicht` }; i = S.length; N.push(k); S.push({ name: `${S[vor].name || 'Stimme'}, 2. Stimme`, instr: S[vor].instr || 0, schl: S[vor].schl, zeile: S[vor].zeile ?? vor, noten: [] }); if (S[vor].zeile === undefined) S.forEach((s, j) => { s.zeile ??= j; }); B.push(Z.G.map((g, q) => [{ d: bau?.[q]?.l ?? g.l, x: 1 }])); }
+      let i = N.indexOf(k); if (i < 0) i = stimmeDazu(k, N, S, B, Z.G.map((g, q) => bau?.[q]?.l ?? g.l));
       a.neu[k] = B[i][t].map(eintrag).join(' ') || `x:${zahl(T)}`; B[i][t] = taktAus(w, T);
     }
     if (la && Math.abs(la - (bau?.[t]?.l ?? Z.G[t].l)) > 1e-6) { sichern(); a.lang = bau[t].l; bau[t].l = la; B.forEach((q, i) => { if (N[i] in neu) return; if (q[t].every((e) => e.x)) q[t] = [{ d: la, x: 1 }]; else throw { msg: 'Bei einer neuen Taktlänge fehlen die übrigen Stimmen' }; }); }
@@ -66,7 +68,8 @@ export function bauAus(b) {
 }
 /* Ganze Takte einsetzen, die beim Einlesen fehlen. T: [{ neu: { R1: 'Text' }, lang }], sys: Notenzeile im Original */
 export function setzeEin(l, t, T, sys) {
-  const { G, B } = zerlegt(l), N = namen(l), norm = taktLaenge([...G.slice(0, t)].reverse().find((g) => g.b.ta)?.b.ta || l.takt), bau = l.bau ? l.bau.map((b) => ({ ...b })) : G.map((g) => ({ l: g.l })), L = T.map((x) => { const la = +x.lang || norm, fremd = Object.keys(x.neu || {}).find((k) => !N.includes(k)); if (fremd) throw { msg: `Die Stimme „${fremd}“ gibt es nicht` }; return { la, V: N.map((n) => (x.neu?.[n] ? taktAus(x.neu[n], la) : [{ d: la, x: 1 }])) }; });
-  if (!L.length || !(t >= 0 && t <= G.length)) throw { msg: 'Diese Stelle gibt es nicht' }; bau.splice(t, 0, ...L.map((x) => ({ l: x.la, ...(sys !== undefined ? { sys } : {}) }))); return { ...l, bau, stimmen: l.stimmen.map((s, i) => { const Q = [...B[i]]; Q.splice(t, 0, ...L.map((x) => x.V[i])); return { ...s, noten: fuege(Q) }; }) };
+  const { G, B } = zerlegt(l), N = namen(l), S = l.stimmen.map((s) => ({ ...s })); for (const x of T) for (const k of Object.keys(x.neu || {})) if (!N.includes(k)) stimmeDazu(k, N, S, B, G.map((g) => g.l));
+  const norm = taktLaenge([...G.slice(0, t)].reverse().find((g) => g.b.ta)?.b.ta || l.takt), bau = l.bau ? l.bau.map((b) => ({ ...b })) : G.map((g) => ({ l: g.l })), L = T.map((x) => { const la = +x.lang || norm; return { la, V: N.map((n) => (x.neu?.[n] ? taktAus(x.neu[n], la) : [{ d: la, x: 1 }])) }; });
+  if (!L.length || !(t >= 0 && t <= G.length)) throw { msg: 'Diese Stelle gibt es nicht' }; bau.splice(t, 0, ...L.map((x) => ({ l: x.la, ...(sys !== undefined ? { sys } : {}) }))); return { ...l, bau, stimmen: S.map((s, i) => { const Q = [...B[i]]; Q.splice(t, 0, ...L.map((x) => x.V[i])); return { ...s, noten: fuege(Q) }; }) };
 }
 export function nimmRaus(l, t, n) { const { G, B } = zerlegt(l), bau = l.bau ? l.bau.map((b) => ({ ...b })) : G.map((g) => ({ l: g.l })); bau.splice(t, n); return { ...l, bau, stimmen: l.stimmen.map((s, i) => { const Q = [...B[i]]; Q.splice(t, n); return { ...s, noten: fuege(Q) }; }) }; }
