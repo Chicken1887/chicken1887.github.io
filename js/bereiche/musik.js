@@ -9,7 +9,6 @@ import { useQuelle, radio, itunes } from '../kern/quellen.js';
 import { spiele, useSpieler } from '../kern/spieler.js';
 import { KiHilfe, kontext } from '../assistent.js';
 import { Kopf } from '../app.js';
-import { Katze } from '../kern/spass.js';
 import { Metronom, Stimmgeraet, Aufnahme } from './metronom.js';
 import { YtKarte, Player, ytId } from './video.js';
 import Training from './gehoer.js';
@@ -96,5 +95,5 @@ const Werkzeug = () => html`<div class="raster"><${Karte} titel="Metronom" i="ti
 /* Wenige Reiter oben, die einzelnen Seiten darunter. Die Adressen der Seiten bleiben gleich, damit alte Links gehen */
 const REITERM = [['', 'Übersicht'], ['noten', 'Noten', [['noten', 'Meine Noten'], ['blaetter', 'Suchen']]], ['ueben', 'Üben', [['ueben', 'Planen'], ['vergleich', 'Können messen'], ['werkzeug', 'Metronom']]], ['theorie', 'Theorie', [['theorie', 'Theorie'], ['gehoer', 'Gehör'], ['hoeren', 'Hören']]]];
 export default function Musik({ u, r }) {
-  return html`<${Kopf} b="musik" titel="Musik" u=${u} allein=${u === 'noten' && r[0]} reiter=${REITERM} /><div class="innen inhalt">${!u ? html`<${Uebersicht} /><${Katze} />` : u === 'ueben' ? html`<${Ueben} />` : u === 'vergleich' ? html`<${Vergleich} r=${r} />` : u === 'blaetter' ? html`<${Blaetter} />` : u === 'werkzeug' ? html`<${Werkzeug} />` : u === 'gehoer' ? html`<${Training} />` : u === 'theorie' ? html`<${Theorie} />` : u === 'noten' ? html`<${Komponist} r=${r} />` : html`<${Hoeren} />`}</div>`;
+  return html`<${Kopf} b="musik" titel="Musik" u=${u} allein=${u === 'noten' && r[0]} reiter=${REITERM} /><div class="innen inhalt">${!u ? html`<${Uebersicht} />` : u === 'ueben' ? html`<${Ueben} />` : u === 'vergleich' ? html`<${Vergleich} r=${r} />` : u === 'blaetter' ? html`<${Blaetter} />` : u === 'werkzeug' ? html`<${Werkzeug} />` : u === 'gehoer' ? html`<${Training} />` : u === 'theorie' ? html`<${Theorie} />` : u === 'noten' ? html`<${Komponist} r=${r} />` : html`<${Hoeren} />`}</div>`;
 }

@@ -1,6 +1,7 @@
 /* Noten einlesen als Auftrag im Hintergrund: läuft weiter, während man in Tagwerk etwas anderes macht. Gelesene Seiten bleiben gespeichert,
    nach einer Unterbrechung geht es dort weiter. Hier steht nur der Ablauf, gelesen wird in js/lib/homr */
 import { useState, useEffect, toast } from './ui.js';
+import { bringe } from './spass.js';
 import { cacheHole, cacheSetze, cacheWeg } from './store.js';
 import { konto } from './konto.js';
 import { kiJson } from './ki.js';
@@ -85,7 +86,7 @@ export async function starte(dateien, { stueck = '', blatt = '', mitKi = true } 
     const L = A.map((g, i) => ({ g, i })).filter(({ g }) => (g.start && (!g.titel || (!g.tempo && !S[g.s].text.length))) || (!g.start && g.punkte >= 2 && g.unsicher && g.text >= 4));
     if (mitKi && konto() && L.length) try { sag({ t: 'Liest Titel und Tempo …', p: 0.92, rest: 0 }); for (const x of L.slice(0, 40)) { const { c } = await seite(Q[x.g.s], 1500); x.bild = streifen(c, Math.max(x.g.von, x.g.y0 - 0.22), x.g.y0 + 0.01, 900); } await titelLesen(L.slice(0, 40), ok); for (const x of L) { if (x.titel) { x.g.start = true; x.g.titel ||= x.titel; x.g.wer ||= x.wer; } if (x.tempo) x.g.tempo ||= x.tempo; } } catch { toast('Titel und Tempo konnte die KI gerade nicht lesen. Du kannst sie eintippen.', { art: 'warn', ms: 6000 }); }
     if (!ok()) return; const O = await bilden(Q, S, A, [], ok); if (!O || !ok()) return; sag({ stand: 'fertig', Q, S, A, O, p: 1, t: '', kopf: [`${name}, ${Q0} Seiten`, navigator.userAgent] }); wach(false); leserWeg();
-    if (!document.querySelector('dialog[open] .einlesen')) toast('Die Noten sind fertig gelesen. Du findest sie bei Musik unter Noten.', { ms: 9000 });
+    if (!document.querySelector('dialog[open] .einlesen')) bringe('Die Noten sind fertig gelesen. Du findest sie bei Musik unter Noten.', { ms: 9000 });
   } catch (x) { if (ich !== nr) return; console.warn('Noten einlesen', x); const [grund, rat] = deutung(x); logt('Ende', String(x?.roh || x?.message || x?.msg || x)); nr++; leserWeg(); wach(false); await cacheWeg('notenauftrag');
     sag({ stand: 'fehler', grund, rat, dateien, wahl: { stueck, blatt, mitKi }, log: [`${name}, ${Q0} Seiten, ${dateien.map((f) => `${f.type || 'ohne Typ'} ${Math.round(f.size / 1024)} KB`).join(', ')}`, navigator.userAgent, ...log].join('\n') }); if (!document.querySelector('dialog[open] .einlesen')) toast(`${name}: ${grund}`, { art: 'warn', ms: 9000 }); }
 }

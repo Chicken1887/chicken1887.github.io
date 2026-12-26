@@ -1,6 +1,7 @@
 /* Claude Pro: große Aufgaben über das eigene Claude-Abo, die Antwort kommt nach einigen Minuten. Läuft nur über den eigenen Worker „claude-pro“, nie über „edu-ki“.
    Feste Regeln: Voreingestellt ist immer die Edu-KI, nichts wechselt von selbst hierher oder zurück. Einzige Ausnahme auf Wunsch: Eingelesene Noten prüft Claude von selbst (js/bereiche/feinarbeit.js, abschaltbar), und beim Verbessern von Noten ist es vorgewählt. Solange der Worker das eigene Konto nicht bestätigt hat, bleibt alles unsichtbar. Nie in die Seite der Freunde übernehmen */
 import { html, Icon, Knopf, toast, pl, useState, useEffect } from './ui.js';
+import { bringe } from './spass.js';
 import { konto, token } from './konto.js';
 import { wert, setWert, setze } from './store.js';
 
@@ -44,7 +45,7 @@ async function holen() {
     for (const x of L) {
       const a = da.get(x.id); if (a?.zustand === 'laeuft' && Date.now() - x.zeit < GEDULD) continue;
       if (a?.zustand !== 'fertig') { merke(x.id, { f: a ? 'Es kam keine Antwort zurück. Sieh in Claude nach, woran es lag.' : 'Der Auftrag ist nicht mehr da. Vielleicht hat ihn ein anderes Gerät abgeholt.' }); continue; }
-      try { const m = await FERTIG[x.art](x, a.antwort, a.fertig - a.zeit); proWeg(x.id); toast(m.text, { ...m, ms: 12000 }); } catch (e) { merke(x.id, { f: e?.msg || 'Die Antwort war nicht zu gebrauchen.' }); }
+      try { const m = await FERTIG[x.art](x, a.antwort, a.fertig - a.zeit); proWeg(x.id); bringe(m.text, { ...m, ms: 12000 }); } catch (e) { merke(x.id, { f: e?.msg || 'Die Antwort war nicht zu gebrauchen.' }); }
     }
   } catch {} finally { laeuft = false; melde(); }
 }

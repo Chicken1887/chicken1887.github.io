@@ -1,5 +1,6 @@
 /* Bereich Schach: Partien von Chess.com auswählen, analysieren, einzeln und zusammen auswerten, aus eigenen Fehlern üben */
 import { html, Icon, Knopf, Karte, Leer, Segment, Sicher, Schalter, useBreite, dialog, toast, cx, pl, zahl, useState, useEffect, useMemo, useRef } from '../kern/ui.js';
+import { bringe } from '../kern/spass.js';
 import { liste, hole, setze, aendere, loesche, wert, setWert, cacheHole, cacheSetze } from '../kern/store.js';
 import { Raster } from '../kern/anpassen.js';
 import { heute, plus, fmt, iso } from '../kern/zeit.js';
@@ -30,7 +31,7 @@ export async function analysiere(L) {
   try {
     await buchLaden(); M = motoren(); const tiefe = STUFEN[wert('schachstufe', 'normal')][1];
     for (; lauf.i < lauf.l.length; lauf.i++) { const p = lauf.l[lauf.i]; lauf.teil = 0; melde(); let t = 0; const E = await rechne(p, tiefe, M, (f) => { lauf.teil = f; if (Date.now() - t > 250) { t = Date.now(); melde(); } }, lauf.ab.signal), r = einordnen(p, E), { zuege, uhr, ...rest } = p; setze('partien', { ...rest, m: zuege.join(' '), uhr: uhr.map((x) => Math.round(x)).join(' '), ...r, ev: r.ev.join(' '), ph: phasen(zuege), d: tiefe }); lauf.fertig++; }
-    toast(`${pl(lauf.fertig, 'Partie', 'Partien')} analysiert`, { knopf: 'Ansehen', tun: () => gehe('schach', lauf.fertig === 1 ? 'partie' : 'statistik', ...(lauf.fertig === 1 ? [L[0].id] : [])) });
+    bringe(`${pl(lauf.fertig, 'Partie', 'Partien')} analysiert`, { knopf: 'Ansehen', tun: () => gehe('schach', lauf.fertig === 1 ? 'partie' : 'statistik', ...(lauf.fertig === 1 ? [L[0].id] : [])) });
   } catch (e) { if (!e?.ab) toast(e?.msg || 'Die Analyse ist abgebrochen.', { art: 'warn', ms: 6000 }); }
   M.forEach((m) => m.weg()); lauf.an = false; wach(false); melde();
 }
