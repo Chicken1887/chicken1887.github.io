@@ -8,6 +8,7 @@ import { lage, form, schlafplan, useGarmin, useBericht } from '../kern/gesund.js
 import { worker } from '../kern/ki.js';
 import { KiHilfe, Leser } from '../assistent.js';
 import { Kopf } from '../app.js';
+import { Eule } from '../kern/spass.js';
 import { opt, setOpt, Zahnrad, Auswahl, KartenWahl, AnpassenKnopf } from '../kern/anpassen.js';
 import { standortAn, useStandort, useWetterOrt, ortWaehlen, useNahe, nahLinie } from '../kern/standort.js';
 import { Weiter } from './weiter.js';
@@ -227,7 +228,7 @@ export default function Heute({ u }) {
   const l = o.filter((k) => !aus.includes(k) && !LEER[k]?.() && !(k === 'bus' && !an && opt('bus').sonst === 'weg'));
   if (an && l.includes('bus')) l.unshift(...l.splice(l.indexOf('bus'), 1));      // im eigenen Zeitfenster steht der Bus ganz oben
   return html`<${Kopf} b="heute" titel=${u ? 'Heute' : fmt(heute(), { weekday: 'long', day: 'numeric', month: 'long' })} u=${u} reiter=${[['', 'Übersicht'], ['kalender', 'Kalender'], ['bus', 'Unterwegs', [['bus', 'Bus'], ['wetter', 'Wetter']]], ['news', 'News']]}>${!u && html`<div class="jetztb"><${Jetzt} kal=${kal} d=${d} /></div>${wert('himmel', true) && html`<${Tagesleiste} kal=${kal} w=${w.d} d=${d} />`}`}<//>
-    <div class="innen inhalt">${!u && html`<div class="spalten">${l.map((k) => { const K = KARTEN[k][1]; return html`<div key=${k}>${zeig[k] ? zeig[k]() : html`<${K} kal=${kal} d=${d} />`}</div>`; })}</div>`}${!u && html`<${AnpassenKnopf} tun=${() => dialog('Startseite anpassen', SeiteOpt)} />`}
+    <div class="innen inhalt">${!u && html`<div class="spalten">${l.map((k) => { const K = KARTEN[k][1]; return html`<div key=${k}>${zeig[k] ? zeig[k]() : html`<${K} kal=${kal} d=${d} />`}</div>`; })}</div>`}${!u && (d.getHours() >= 22 || d.getHours() < 5) && html`<${Eule} />`}${!u && html`<${AnpassenKnopf} tun=${() => dialog('Startseite anpassen', SeiteOpt)} />`}
     ${u === 'kalender' && html`<${Kalender} kal=${kal} d=${d} />`}${u === 'bus' && html`<${Bus} d=${d} kal=${kal} />`}${u === 'wetter' && html`<${Wetter} q=${w} />`}${u === 'news' && html`<${News} />`}</div>`;
 }
 export { Schalter, Wahl, Feld, stunden, fachFarbe, serie, bfvId, datum, iso, TAGE, FARBEN };
