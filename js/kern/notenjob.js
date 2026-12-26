@@ -14,7 +14,7 @@ export function useAuftrag() { const [, s] = useState(0); useEffect(() => { cons
 export async function weg() { nr++; const S = J?.schl || []; J = null; hoerer.forEach((f) => f()); leserWeg(); wach(false); await cacheWeg('notenauftrag'); for (const k of S) await cacheWeg(k); }
 /* Wurde die Seite mitten im Lesen geschlossen? Dann liegt der Auftrag noch da */
 export const unterbrochen = async () => (J ? null : (await cacheHole('notenauftrag')) || null);
-const RECHNER = 'homr2b';      // ändert sich, wenn der Leser anders liest, dann gelten alte Seiten nicht mehr
+const RECHNER = 'homr3';      // ändert sich, wenn der Leser anders liest, dann gelten alte Seiten nicht mehr
 
 /* Titel aus Seitenbildern liest nur eine KI mit Augen. Sie bekommt dafür den Streifen über dem ersten System */
 async function titelLesen(L, ok) {

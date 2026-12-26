@@ -1,9 +1,29 @@
 /* Klang: Klaviertöne (Samples, sonst einfacher Synthesizer), Klicks und Hinweistöne */
-let ac = null, aus = null;
-export function audio() {
-  if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); aus = ac.createDynamicsCompressor(); aus.connect(ac.destination); if (navigator.audioSession) try { navigator.audioSession.type = 'playback'; } catch {} }
-  if (ac.state !== 'running') ac.resume(); return ac;
+let ac = null, aus = null, ende = null, mess = null, gebaut = 0, uhr = null, stumm = null;
+/* Alles läuft durch ende. Zweiter Weg (nur auf diesem Gerät gemerkt): Der Ton geht über ein Audio-Element wie bei einem Musikstück, das hilft, wenn der direkte Weg stumm bleibt */
+const WEG = 'tagwerk.tonweg'; export const tonweg = () => { try { return localStorage.getItem(WEG) === '2' ? 2 : 1; } catch { return 1; } };
+export function setTonweg(n) { try { n === 2 ? localStorage.setItem(WEG, '2') : localStorage.removeItem(WEG); } catch {} weg(); }
+function weg() { const c = ac; ac = null; uhr = null; if (stumm) { stumm.pause(); stumm.srcObject = null; stumm = null; } c?.close?.().catch(() => {}); }
+/* Safari hält die Tonausgabe an, wenn die App lange im Hintergrund war oder ein anderes Programm Ton abspielt. Manchmal wacht sie nie mehr auf: „interrupted“, oder sie meldet „running“ und die Uhr steht. Dann hilft nur eine neue */
+function tot() {
+  if (!ac) return false; if (ac.state === 'closed') return true; if (performance.now() - gebaut < 2500) return false; if (ac.state === 'interrupted') return true; if (ac.state !== 'running') { uhr = null; return false; }
+  const t = performance.now(), z = ac.currentTime; if (!uhr || t - uhr[0] > 6e4) { uhr = [t, z]; return false; } if (t - uhr[0] < 400) return false; const steht = z - uhr[1] < 0.02; uhr = [t, z]; return steht;
 }
+function bau() {
+  if (navigator.audioSession) try { navigator.audioSession.type = 'playback'; } catch {}      // sonst schweigt Safari im Lautlos-Modus
+  ac = new (window.AudioContext || window.webkitAudioContext)(); gebaut = performance.now(); uhr = null; ende = ac.createGain(); mess = ac.createAnalyser(); mess.fftSize = 2048; ende.connect(mess); aus = ac.createDynamicsCompressor(); aus.connect(ende); ac.onstatechange = () => { uhr = null; };
+  if (tonweg() === 2 && ac.createMediaStreamDestination) { const m = ac.createMediaStreamDestination(); ende.connect(m); stumm = new Audio(); stumm.srcObject = m.stream; stumm.setAttribute('playsinline', ''); } else ende.connect(ac.destination);
+}
+export function audio() {
+  if (tot()) weg(); if (!ac) bau();
+  if (ac.state !== 'running') ac.resume()?.catch?.(() => {}); if (stumm?.paused) stumm.play()?.catch?.(() => {}); return ac;
+}
+/* Wohin Klänge gehen: im laufenden Betrieb durch ende, beim Ausrechnen einer Datei direkt */
+export const ziel = (c) => (c === ac ? ende : c.destination);
+/* Wartet, bis die Tonausgabe wirklich läuft. Tut sie das nicht, ist beim nächsten Tippen eine neue da */
+export async function laeuft(c, ms = 1500) { const t0 = performance.now(), z0 = c.currentTime; while (performance.now() - t0 < ms) { if (c.state === 'running' && c.currentTime > z0 + 0.005) return true; await new Promise((r) => setTimeout(r, 40)); } if (c === ac) weg(); return false; }
+/* Wie laut es gerade ist, 0 bis 1. Zeigt, ob Tagwerk Ton abgibt, auch wenn man nichts hört */
+export function pegel() { if (!mess) return 0; const d = new Float32Array(mess.fftSize); mess.getFloatTimeDomainData(d); return d.reduce((a, x) => Math.max(a, Math.abs(x)), 0); }
 export const ausgang = () => (audio(), aus);
 export const hz = (m, a = 440) => a * 2 ** ((m - 69) / 12);
 const EN = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];

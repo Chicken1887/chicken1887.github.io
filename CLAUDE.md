@@ -50,10 +50,10 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/kern/puzzle.js`, `js/bereiche/puzzle.js` | Puzzles und Puzzle Rush: Auswahl, Wertung nach Glicko, Startwert aus Chess.com, Umrechnung der Lichess-Wertungen auf deren Skala (`um`) (Sammlung `puzzle` mit `stand`, `weg`, `rush`). Aufgaben liegen in `js/lib/schach/puzzle/` je 100 Wertungspunkte und haben im Service Worker einen eigenen Speicher (`P`), dort nur bei neuen Aufgaben erhöhen |
 | `js/kern/icons.js` | alle Symbole. Ein fehlender Name meldet einen Fehler in der Konsole |
 | `js/kern/notenjob.js`, `notenpdf.js` | Noten einlesen als Auftrag im Hintergrund, PDF in Stücke trennen |
-| `js/lib/homr/` | der Notenleser: läuft ganz auf dem Gerät im Web Worker (Python mit homr und kleine neuronale Netze). Vor Änderungen `LIESMICH.md` dort lesen |
-| `js/bereiche/noten.js` | Notenmodell, ABC-Text, Abspielen. Oben steht, welche Felder eine Note haben kann (Bögen, Dynamik, Pedal, Taktgerüst `bau`) |
+| `js/lib/homr/` | der Notenleser: läuft ganz auf dem Gerät im Web Worker (Python mit homr und kleine neuronale Netze). Vor Änderungen `LIESMICH.md` dort lesen. Bilder bereitet `_aufbereiten` in `tagwerk.py` auf, dort zählt nur, was gemessen besser gelesen wird |
+| `js/bereiche/noten.js` | Notenmodell, ABC-Text, Abspielen. Oben steht, welche Felder eine Note haben kann (Bögen, Dynamik, Pedal, Taktgerüst `bau`). Gezeichnet wird immer mit `zeichne`, es fängt Fehler von abcjs ab. `js/lib/abcjs.js` ist an einer Stelle geändert |
 | `js/bereiche/vortrag.js` | rechnet aus den Noten, was gespielt wird: Dynamik, Tempo, Wörter wie „rit.“, Bögen, Verzierungen, Pedal, Wiederholungen. Hier neue Vortragsangaben ergänzen (`REGELN`) |
-| `js/kern/fluegel.js`, `klavier/` | drei Klaviere aus Aufnahmen, Abspielen, WAV und MIDI. `js/bereiche/spielen.js` verbindet beides mit dem Notenbild |
+| `js/kern/fluegel.js`, `klavier/` | drei Klaviere aus Aufnahmen, Abspielen, WAV und MIDI. `js/bereiche/spielen.js` verbindet beides mit dem Notenbild. Die Tonausgabe steckt in `js/kern/ton.js`: Safari lässt sie manchmal hängen, deshalb immer `audio()`, `ziel()` und `laeuft()` benutzen, nie einen eigenen AudioContext |
 | `js/bereiche/feinarbeit.js`, `notentext.js` | Claude prüft eingelesene Noten und nimmt Hinweise an (Feld `befund` am Lied), Noten als Text und zurück. Taktnummern gehen immer durch `taktNr`, ein Auftakt ist Takt 0 |
 | `js/bereiche/kinoten.js` | Komponieren mit KI, Begleitstile |
 | `js/kern/anpassen.js` | Karten der Übersichten ausblenden und sortieren |

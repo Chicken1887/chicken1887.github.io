@@ -325,6 +325,14 @@ def einrasten(kopf, staff, zeichen):
 GRUND = {"G": 4 * 7 + 4, "F": 3 * 7 + 3, "C": 4 * 7}  # Ton auf der Schlüssellinie, als Stufe gezählt
 
 
+def _kreuzform(feld):
+    """Ein Doppelkreuz hat vier dunkle Ecken und dazwischen offene Seiten. Unscharfe Notenköpfe sehen den Schablonen sonst zu ähnlich"""
+    q = cv2.resize(feld, (20, 20), interpolation=cv2.INTER_AREA).astype(np.float32)
+    ecken = min(q[a : a + 4, b : b + 4].mean() for a in (3, 13) for b in (3, 13))
+    offen = min(q[2:6, 9:11].mean() + q[14:18, 9:11].mean(), q[9:11, 2:6].mean() + q[9:11, 14:18].mean()) / 2
+    return (ecken - offen) / max(30, np.percentile(q, 95) - np.percentile(q, 5))
+
+
 def doppelkreuze(grau, staff, zeichen):
     """Der Notenleser hält Doppelkreuze oft für aufgelöste Noten. Hier wird das kleine x vor dem Notenkopf gesucht"""
     u = einheit(staff)
@@ -360,10 +368,14 @@ def doppelkreuze(grau, staff, zeichen):
                 t = cv2.resize(sch, None, fx=f * u / 16, fy=f * u / 16, interpolation=cv2.INTER_AREA)
                 if t.shape[0] < feld.shape[0] and t.shape[1] < feld.shape[1]:
                     m = cv2.matchTemplate(feld, t, cv2.TM_CCOEFF_NORMED)
-                    _, w, _, (px, py) = cv2.minMaxLoc(m)
-                    mx, my = a + px + t.shape[1] / 2, o + py + t.shape[0] / 2
-                    if w > best:
-                        best, ort = float(w), ((x - mx) / u, (my - y) / u)
+                    for _ in range(3):  # der Notenkopf daneben passt manchmal besser als das Kreuz
+                        _, w, _, (px, py) = cv2.minMaxLoc(m)
+                        if w <= max(best, 0.76):
+                            break
+                        if _kreuzform(feld[py : py + t.shape[0], px : px + t.shape[1]]) > 0.05:
+                            best, ort = float(w), ((x - a - px - t.shape[1] / 2) / u, (o + py + t.shape[0] / 2 - y) / u)
+                            break
+                        m[:, max(0, px - int(0.6 * u)) : px + int(0.6 * u) + 1] = -1
         if best > 0.76 and -1.2 < ort[0] < 2.8 and abs(ort[1]) < 0.22:
             e.lift = "##"
             ende = next((k for k in alle if k > i), len(zeichen))

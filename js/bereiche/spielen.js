@@ -1,7 +1,8 @@
 /* Ein Lied abspielen: rechnet den Vortrag, spielt ihn auf dem gewählten Klavier und meldet, welche Noten gerade klingen. Dazu die Einstellungen für Klang und Vortrag */
-import { html, Knopf, Segment, Schalter, useState } from '../kern/ui.js';
+import { html, Knopf, Segment, Schalter, dialog, useState } from '../kern/ui.js';
 import { wert, setWert } from '../kern/store.js';
 import { vortrag } from './vortrag.js';
+import { audio, akkord, laeuft, pegel, tonweg, setTonweg } from '../kern/ton.js';
 import { spiele, alsWav, alsMidi, KLAVIERE } from '../kern/fluegel.js';
 export const klavierVon = (l) => l.spiel?.klavier || wert('klavier', 'konzert');
 const instr = (l) => l.stimmen.map((s) => s.instr || 0);
@@ -21,4 +22,12 @@ export function KlangDialog({ zu, l, ok }) {
     <h4>Dynamik</h4><${Segment} name="Dynamik" wert=${nah(s.dynamik, [0.55, 1, 1.4])} tun=${(dynamik) => t({ dynamik })} optionen=${[[0.55, 'flacher'], [1, 'wie notiert'], [1.4, 'deutlicher']]} /><h4>Lauter ist</h4><${Segment} name="Lauter ist" wert=${nah(s.balance, [-0.6, 0, 0.6])} tun=${(balance) => t({ balance })} optionen=${[[-0.6, 'links'], [0, 'ausgewogen'], [0.6, 'rechts']]} /><h4>Pedal</h4><${Segment} name="Pedal" wert=${s.pedal} tun=${(pedal) => t({ pedal })} optionen=${[['noten', 'wie notiert'], ['auto', 'von selbst'], ['aus', 'ohne']]} />
     <p class="leise klein">${mitPedal ? '„Von selbst“ ergänzt Pedal nur dort, wo keins notiert ist.' : 'In diesen Noten steht kein Pedal. Mit „von selbst“ wechselt es bei jeder neuen Harmonie.'}</p><${Schalter} an=${s.frei > 0} tun=${(x) => t({ frei: x ? 0.35 : 0 })}>Kleine Ungleichheiten wie bei einem Menschen<//><p class="leise klein">Die Klavierklänge werden einmal geladen, je Klavier rund 5 MB, danach gehen sie ohne Internet.</p></div>
     <div class="finfuss"><${Knopf} art="haupt-k" onClick=${() => { const { klavier, ...r } = s; setWert('klavier', k); ok(r); zu(); }}>Übernehmen<//></div>`;
+}
+/* Hilfe, wenn nichts zu hören ist: Testton, dazu die Messung, ob Tagwerk überhaupt Ton abgibt */
+export const tonHilfe = () => dialog('Kein Ton?', TonHilfe, { class: 'musik' });
+function TonHilfe() {
+  const [r, s] = useState(''), [z, sz] = useState(tonweg() === 2);
+  const test = async () => { s('…'); let c = audio(); if (!(await laeuft(c)) && !(await laeuft(audio()))) return s('aus'); akkord([60, 64, 67, 72], { arpeggio: 0.18, sek: 1.2, laut: 1 }); let p = 0; for (let i = 0; i < 20; i++) { await new Promise((ok) => setTimeout(ok, 50)); p = Math.max(p, pegel()); } s(p > 0.005 ? 'an' : 'leer'); };
+  return html`<div class="stapel"><p>Der Testton zeigt, ob Tagwerk Ton abgibt.</p><div class="reihe"><${Knopf} art="haupt-k" i="play" disabled=${r === '…'} onClick=${test}>Testton spielen<//></div><div role="status">${r === 'an' ? html`<p><b>Tagwerk gibt Ton ab.</b> Hörst du nichts, liegt es am Gerät:</p><ol class="text"><li>Lautstärke mit den Tasten am Gerät hochstellen, während der Ton läuft.</li><li>Kontrollzentrum öffnen (von oben rechts wischen). Ist die Glocke durchgestrichen, tippe darauf.</li><li>Dort auch prüfen, wohin der Ton geht: Er kann noch an Kopfhörer oder einen Lautsprecher gehen.</li></ol>` : r === 'aus' || r === 'leer' ? html`<p><b>Die Tonausgabe springt nicht an.</b> Schließ Tagwerk ganz (vom unteren Rand nach oben wischen, dann Tagwerk nach oben schieben) und öffne es neu.</p>` : ''}</div>
+    <${Schalter} an=${z} tun=${(x) => { setTonweg(x ? 2 : 1); sz(x); s(''); }}>Anderen Tonweg benutzen<//><p class="leise klein">Hilft das alles nicht, schalte das ein und spiel den Testton noch einmal. Es gilt nur für dieses Gerät.</p></div>`;
 }

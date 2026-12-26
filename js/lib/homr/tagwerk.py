@@ -254,9 +254,37 @@ def _einsaetze(gruppen):
 tokens._set_start_times = _einsaetze
 
 
+def _aufbereiten(bild):
+    """Vor dem Lesen: Papier gleichmäßig weiß, Tinte schwarz, Körnung glatt. Dünne Notenlinien müssen dabei stehen bleiben,
+    deshalb wird nur gestreckt und nie hart in Schwarz und Weiß getrennt. Gemessen an künstlich verschlechterten Blättern"""
+    g = cv2.cvtColor(bild, cv2.COLOR_BGR2GRAY)
+    h, w = g.shape
+    klahe = cv2.createCLAHE(clipLimit=1.0, tileGridSize=(8, 8))
+    if min(h, w) < 200:
+        return klahe.apply(g)
+    # So hell wäre die Seite ohne Noten, mit allen Schatten
+    k = cv2.resize(g, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
+    papier = cv2.medianBlur(cv2.dilate(k, np.ones((9, 9), np.uint8)), 31)
+    papier = np.maximum(papier, 0.35 * float(np.median(papier))).astype(np.float32)  # der dunkle Tisch neben dem Blatt soll dunkel bleiben
+    p = cv2.resize(cv2.GaussianBlur(papier, (0, 0), 8), (w, h), interpolation=cv2.INTER_LINEAR)
+    q = np.clip(g.astype(np.float32) / np.maximum(p, 8), 0, 1.1)
+    tinte = float(np.percentile(q, 1.0))
+    r = q - cv2.GaussianBlur(q, (0, 0), 1.5)
+    koernung = 1.48 * float(np.median(np.abs(r - np.median(r)))) / max(0.05, 1 - tinte)
+    if koernung > 0.02:
+        q = cv2.GaussianBlur(q, (0, 0), min(0.9, 0.45 + 5 * koernung))
+        tinte = float(np.percentile(q, 1.0))
+    mitte = float(np.median(q))
+    weiss = mitte - 1.48 * float(np.median(np.abs(q - mitte))) - 0.02 * (mitte - tinte)
+    if weiss - tinte < 0.04:  # fast leere Seite
+        return klahe.apply(g)
+    return klahe.apply((np.clip((q - tinte) / (weiss - tinte), 0, 1) ** 1.4 * 255).astype(np.uint8))
+
+
 def einrichten(r, s):
     global rechner, sag
     rechner, sag = r, s
+    hm.color_adjust.apply_clahe = _aufbereiten
     inference_segnet._segnet_inference = _Segnet()
     inference_segnet.inference = _bild_teilen
     staff_parsing_tromr.inference = _Leser()

@@ -1,18 +1,23 @@
 /* Drei Klaviere aus echten Aufnahmen, je Klavier eine Datei in klavier/ (Herkunft und Lizenzen: klavier/LIESMICH.md). Nach dem ersten Laden gehen sie auch ohne Internet.
    spiele(vortrag) spielt, was js/bereiche/vortrag.js ausrechnet */
-import { audio, hz } from './ton.js';
+import { audio, hz, ziel, laeuft } from './ton.js';
 export const KLAVIERE = [['konzert', 'Konzertflügel', 'Steinway im Saal, voll und lang klingend'], ['jazz', 'Jazz-Flügel', 'Yamaha C5, nah und klar'], ['klavier', 'Klavier', 'Kawai im Wohnzimmer, warm und kurz']];
 /* hall: Anteil, saal: Länge in Sekunden, hell: Höhen in dB, tief: Bass in dB, los: Ausklingen beim Loslassen */
 const ART = { konzert: { hall: 0.3, saal: 2.6, hell: 0, tief: 1, los: 0.09, laut: 1 }, jazz: { hall: 0.09, saal: 0.9, hell: 2.5, tief: -1.5, los: 0.06, laut: 1 }, klavier: { hall: 0.07, saal: 0.45, hell: -1.5, tief: 0, los: 0.075, laut: 1.05 } };
 const SPEICHER = 'klavier-1', K = new Map(), HALL = new Map();
 export const leihe = (n) => (ART[n] ? n : 'konzert');
 /* Alle Töne eines Klaviers liegen in einer Datei: Kopf mit [Ton, Schicht, Start, Länge, Lautstärke], dahinter MP3-Stücke. Entpackt wird nur, was ein Stück braucht */
-async function hole(name) {
+const KEIN = 'Der Klavierklang ließ sich nicht laden. Prüf die Internetverbindung.';
+async function vomNetz(u, sag) {
+  const r = await fetch(u, { cache: 'no-cache', signal: AbortSignal.timeout(120000) }); if (!r.ok) throw { msg: KEIN }; const ges = +r.headers.get('content-length') || 5e6, T = [], l = r.body.getReader(); let n = 0; for (;;) { const { done, value } = await l.read(); if (done) break; T.push(value); n += value.length; sag?.(Math.min(0.7, (0.7 * n) / ges)); } return new Blob(T).arrayBuffer();
+}
+function lies(b) { const n = new DataView(b).getUint32(4, true), T = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 8, n))).t, S = [], ab = 8 + n; if (T.some((t) => ab + t[2] + t[3] > b.byteLength)) throw new Error('unvollständig'); T.forEach((t) => (S[t[1]] ||= []).push(t)); return { b, ab, S, P: new Map() }; }
+async function hole(name, sag) {
   if (K.has(name)) return K.get(name); const p = (async () => {
-    const u = new URL(`../../klavier/${name}.bin`, import.meta.url).href, c = await caches.open(SPEICHER).catch(() => null), da = c && (await c.match(u)); let b;
-    if (da) b = await da.arrayBuffer(); else { const r = await fetch(u); if (!r.ok) throw { msg: 'Der Klavierklang ließ sich nicht laden. Prüf die Internetverbindung.' }; b = await r.arrayBuffer(); if (c) c.put(u, new Response(b.slice(0), { headers: { 'content-type': 'application/octet-stream' } })).catch(() => {}); }
-    const n = new DataView(b).getUint32(4, true), T = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 8, n))).t, S = []; T.forEach((t) => (S[t[1]] ||= []).push(t)); return { b, ab: 8 + n, S, P: new Map() };
-  })().catch((e) => { K.delete(name); throw e?.msg ? e : { msg: 'Der Klavierklang ließ sich nicht laden. Prüf die Internetverbindung.' }; }); K.set(name, p); return p;
+    const u = new URL(`../../klavier/${name}.bin`, import.meta.url).href, c = await caches.open(SPEICHER).catch(() => null), da = c && (await c.match(u).catch(() => null));
+    if (da) try { return lies(await da.arrayBuffer()); } catch (e) { console.warn('Klavier', name, e); await c.delete(u).catch(() => {}); }      // halb geladen gespeichert: noch einmal holen
+    const b = await vomNetz(u, sag), k = lies(b); if (c) c.put(u, new Response(b.slice(0), { headers: { 'content-type': 'application/octet-stream' } })).catch(() => {}); return k;
+  })().catch((e) => { K.delete(name); console.warn('Klavier', name, e); throw e?.msg ? e : { msg: KEIN }; }); K.set(name, p); return p;
 }
 const schicht = (k, v) => (k.S.length > 2 ? (v < 0.42 ? 0 : v < 0.7 ? 1 : 2) : v < 0.6 ? 0 : 1);
 function wahl(k, m, v) { let s = schicht(k, v), t; for (; s >= 0; s--) { t = k.S[s].reduce((a, b) => (Math.abs(b[0] - m) < Math.abs(a[0] - m) ? b : a)); if (Math.abs(t[0] - m) <= 4 || !s) break; } return t; }
@@ -27,7 +32,7 @@ function saal(c, sek) { const id = `${sek}|${c.sampleRate}`; if (HALL.has(id)) r
 function weg(c, name) {
   const a = ART[name], ein = c.createGain(), t = c.createBiquadFilter(), h = c.createBiquadFilter(), aus = c.createGain(), lim = c.createDynamicsCompressor(), con = c.createConvolver(), w = c.createGain();
   t.type = 'lowshelf'; t.frequency.value = 160; t.gain.value = a.tief; h.type = 'highshelf'; h.frequency.value = 3200; h.gain.value = a.hell; con.buffer = saal(c, a.saal); w.gain.value = a.hall * 2.2; aus.gain.value = a.laut; lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 14; lim.attack.value = 0.001; lim.release.value = 0.12;
-  ein.connect(t); t.connect(h); h.connect(aus); h.connect(con); con.connect(w); w.connect(aus); aus.connect(lim); lim.connect(c.destination); return { ein, aus, los: a.los, zu: () => { try { aus.disconnect(); lim.disconnect(); con.disconnect(); } catch {} } };
+  ein.connect(t); t.connect(h); h.connect(aus); h.connect(con); con.connect(w); w.connect(aus); aus.connect(lim); lim.connect(ziel(c)); return { ein, aus, los: a.los, zu: () => { try { aus.disconnect(); lim.disconnect(); con.disconnect(); } catch {} } };
 }
 const DB = (v) => -44 + 28 * v;      // wie laut ein Ton sein soll. pp und ff liegen gut 16 dB auseinander, das hört man auch am iPad noch
 function ton(c, w, s, n, t, dauer) {
@@ -36,14 +41,14 @@ function ton(c, w, s, n, t, dauer) {
 }
 /* Alle nötigen Töne bereitlegen. instr: Stimme → Instrument (0 Klavier). Fehlt ein fremdes Instrument, spielt das Klavier mit */
 async function bereit(name, N, instr, sag) {
-  const k = await hole(name), A = new Map(), F = new Map(); for (const n of N) { const i = instr[n.vi] || 0; if (GM[i]) F.set(`${i}|${n.m}`, [i, n.m]); else { const t = wahl(k, n.m, n.v); A.set(t[2], t); } } const L = [...[...A.values()].map((t) => () => dekodiere(k, t)), ...[...F.values()].map(([i, m]) => async () => { await fremd(i, m); if (!G.get(`${GM[i]}/${m}`)) await dekodiere(k, wahl(k, m, 0.55)); })]; let da = 0; const ges = L.length; await Promise.all(Array.from({ length: 6 }, async () => { for (let f; (f = L.shift());) { await f(); sag?.(++da / ges); } }));
+  const k = await hole(name, sag), A = new Map(), F = new Map(); for (const n of N) { const i = instr[n.vi] || 0; if (GM[i]) F.set(`${i}|${n.m}`, [i, n.m]); else { const t = wahl(k, n.m, n.v); A.set(t[2], t); } } const L = [...[...A.values()].map((t) => () => dekodiere(k, t)), ...[...F.values()].map(([i, m]) => async () => { await fremd(i, m); if (!G.get(`${GM[i]}/${m}`)) await dekodiere(k, wahl(k, m, 0.55)); })]; let da = 0; const ges = L.length; await Promise.all(Array.from({ length: 6 }, async () => { for (let f; (f = L.shift());) { await f(); sag?.(++da / ges); } }));
   /* Töne, die lange keiner brauchte, geben ihren Speicher frei */
   if (k.P.size > 150) for (const id of k.P.keys()) if (!A.has(id) && k.P.size > 110) k.P.delete(id);
   return (n) => { const i = instr[n.vi] || 0; if (GM[i]) { const s = G.get(`${GM[i]}/${n.m}`); if (s?.b) return s; } const s = k.P.get(wahl(k, n.m, GM[i] ? 0.55 : n.v)[2]); return s?.b ? s : null; };
 }
 /* V: Ergebnis von vortrag(). ab: Sekunde, bei der es losgeht. bei(marken) je Einsatz, bei(null) am Ende. Zurück: { stopp, zeit } */
 export async function spiele(V, { klavier = 'konzert', instr = [], ab = 0, bei, sag, gilt = () => true } = {}) {
-  const c = audio(), name = leihe(klavier), N = V.noten.filter((n) => n.t >= ab - 0.02), such = await bereit(name, N, instr, sag); if (!gilt()) return null; if (c.state !== 'running') await c.resume().catch(() => {});
+  let c = audio(); const name = leihe(klavier), N = V.noten.filter((n) => n.t >= ab - 0.02), such = await bereit(name, N, instr, sag); if (!gilt()) return null; if (!(await laeuft(c)) && !(await laeuft(c = audio()))) throw { msg: 'Der Ton ist nicht angesprungen. Tippe noch einmal auf Abspielen.', ton: 1 }; if (!gilt()) return null;
   const w = weg(c, name), t0 = c.currentTime + 0.12 - ab, lebt = new Set(); let i = 0, m = V.marken.findIndex((x) => x[0] >= ab - 0.02), an = true; if (m < 0) m = V.marken.length;
   const plane = () => { const bis = c.currentTime + 1.4; for (; i < N.length && t0 + N[i].t < bis; i++) { const n = N[i], s = such(n); if (s) lebt.add(ton(c, w, s, n, Math.max(c.currentTime, t0 + n.t), n.d)); } for (const x of lebt) if (x.ende < c.currentTime) lebt.delete(x); }; plane();
   const uhr = setInterval(plane, 200), stopp = () => { if (!an) return; an = false; clearInterval(uhr); cancelAnimationFrame(bild); const z = c.currentTime; for (const x of lebt) try { x.g.gain.cancelScheduledValues(z); x.g.gain.setTargetAtTime(0, z, 0.05); x.q.stop(z + 0.4); } catch {} setTimeout(w.zu, 1500); };
