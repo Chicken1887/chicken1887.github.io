@@ -84,6 +84,8 @@ function Laeuft({ w }) {
   if (!da && !r) return null;
   return html`<div class="laeuft">${r && !(w.b === 'musik' && w.u === 'hoeren') && html`<div><button type="button" onClick=${() => gehe('musik', 'hoeren')}><${Icon} n="radio" g=${18} />${r.n.slice(0, 22)}</button><button type="button" aria-label="Radio anhalten oder weiter" onClick=${() => spiele(r)}><${Icon} n=${r.zustand === 'an' ? 'pause' : 'play'} g=${18} /></button><button type="button" aria-label="Radio beenden" onClick=${still}><${Icon} n="x" g=${18} /></button></div>`}${da && html`<div><button type="button" onClick=${() => gehe(...z)}><${Icon} n="timer" g=${18} />${dauer(u.arbeit ? u.rest : u.sek)}</button><button type="button" aria-label=${u.laeuft ? 'Uhr anhalten' : 'Uhr weiter'} onClick=${u.laeuft ? halt : weiter}><${Icon} n=${u.laeuft ? 'pause' : 'play'} g=${18} /></button></div>`}</div>`;
 }
+/* Hover-Effekte nur, solange Maus oder Touchpad benutzt wird. Beim Tippen bleibt so nichts hängen */
+for (const x of ['pointerover', 'pointerdown']) addEventListener(x, (e) => document.documentElement.classList.toggle('maus', e.pointerType === 'mouse'), { passive: true });
 const module = {};
 /* Die übrigen Bereiche laden, sobald die Seite steht und nichts zu tun ist. Der Wechsel ist dann sofort da */
 const vorladen = async () => { const ruhe = () => new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(r, { timeout: 4000 }) : setTimeout(r, 400))), aus = wert('bereiche', { aus: [] }).aus || []; for (const [k] of BEREICHE) if (!module[k] && !aus.includes(k)) { await ruhe(); try { const m = await laden[k](); module[k] ||= m.default; } catch {} } };

@@ -358,7 +358,8 @@ textarea.ttipp,.ttipp{display:block;position:relative;z-index:1;width:100%;min-h
 @media(min-width:640px){.karte>.knopf,.verb>.stapel>.knopf{justify-self:start}}
 @media(max-width:399px){.verbk{display:grid;justify-items:start}}
 .segment button:focus-visible,.verb>summary:focus-visible{outline-offset:-3px}input:focus-visible,select:focus-visible,textarea:focus-visible{outline-width:2px;outline-offset:0}
-@media(hover:hover){
+/* .maus setzt app.js, weil das iPad auch mit Touchpad kein (hover:hover) meldet */
+:where(.maus){
  .knopf:not(:disabled):hover,button.chip:hover{box-shadow:inset 0 0 0 99px color-mix(in srgb,currentColor 7%,transparent)}.knopf.haupt-k:not(:disabled):hover,.knopf[aria-pressed=true]:hover,.chip[aria-pressed=true]:hover{box-shadow:inset 0 0 0 99px color-mix(in srgb,currentColor 16%,transparent)}
  .reiter button:hover,nav.leiste button:hover,button.ktitel:hover .ic:last-child,.verb>summary:hover::before{color:var(--tinte)}
  .werkzeug button:not(.ki):hover,.stand button:hover{background:color-mix(in srgb,var(--tinte) 7%,transparent)}.werkzeug .ki:hover,button.zeile:hover{opacity:.8}
