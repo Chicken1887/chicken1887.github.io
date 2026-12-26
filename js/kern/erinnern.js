@@ -2,7 +2,7 @@
 import { liste, wert, setWert, beiAenderung, cacheHole } from './store.js';
 import { heute, plus, datum, minuten, abstand } from './zeit.js';
 import { terminAm, fach } from './plan.js';
-import { bringe } from './spass.js';
+import { toast } from './ui.js';
 import { konto } from './konto.js';
 import { workerRuf, workerStand } from './ki.js';
 
@@ -23,7 +23,7 @@ const gezeigt = new Set();
 export function wache() {
   setInterval(() => {
     if (!wert('erinnern', true)) return;
-    for (const e of faellig(1)) if (e.um <= Date.now() && !gezeigt.has(e.id)) { gezeigt.add(e.id); bringe(`${e.titel}${e.text ? ` · ${e.text}` : ''}`, { ms: 12000 }); if (!wert('push') && globalThis.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification(e.titel, { body: e.text, tag: e.id, icon: 'icons/icon-192.png' })).catch(() => {}); }
+    for (const e of faellig(1)) if (e.um <= Date.now() && !gezeigt.has(e.id)) { gezeigt.add(e.id); toast(`${e.titel}${e.text ? ` · ${e.text}` : ''}`, { ms: 12000 }); if (!wert('push') && globalThis.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification(e.titel, { body: e.text, tag: e.id, icon: 'icons/icon-192.png' })).catch(() => {}); }
   }, 20000);
   let t = 0, alt = ''; beiAenderung(() => { clearTimeout(t); t = setTimeout(async () => { if (!pushAn()) return; const n = JSON.stringify(plan()); if (n !== alt) { alt = n; pushPlan().catch(() => {}); } }, 8000); });
   setTimeout(() => pushAn() && pushPlan().catch(() => {}), 15000);

@@ -1,6 +1,5 @@
 /* Tests: aus Fotos alter Tests, Unterrichtsmaterial und der eigenen Einschätzung einen neuen Test machen. Gespeichert wird nur der fertige Test */
 import { html, Icon, Knopf, Karte, Leer, Segment, Feld, Wahl, toast, cx, pl, waehlen, bildKlein, pdfText, useState, useEffect } from '../kern/ui.js';
-import { bringe } from '../kern/spass.js';
 import { liste, hole, setze, aendere, wert, setWert } from '../kern/store.js';
 import { entferne, useAuswahl, AuswahlKnopf, AuswahlLeiste } from '../kern/weg.js';
 import { faecher, fach, fachAus, fachFarbe } from '../kern/plan.js';
@@ -37,7 +36,7 @@ async function erstellen(o) {
     let f = F || fachAus(t.fachName) || (!t.fachName && fachAus(t.t)) || null, neu = false; if (!f && t.fachName) { f = fachNeu(t.fachName); neu = true; }
     id = setze('tests', { ...t, fach: f?.id || '', neu: Date.now() }).id; entwurf = { ...frisch(), art: o.art, stufe: o.stufe };
     schritt('Löst den Test und schreibt den Erwartungshorizont'); try { await loesen(id, signal); } catch (e) { if (e.code !== 'abgebrochen') toast('Der Test ist fertig, die Lösungen fehlen noch. Du kannst sie im Test erstellen lassen.', { ms: 7000 }); }
-    lauf = null; melde(); if (neu) toast(`Fach „${f.name}“ neu angelegt`); if (/^#\/schule\/tests\/neu/.test(location.hash)) gehe('schule', 'tests', id); else bringe('Dein Test ist fertig.', { knopf: 'Öffnen', ms: 12000, tun: () => gehe('schule', 'tests', id) });
+    lauf = null; melde(); if (neu) toast(`Fach „${f.name}“ neu angelegt`); if (/^#\/schule\/tests\/neu/.test(location.hash)) gehe('schule', 'tests', id); else toast('Dein Test ist fertig.', { knopf: 'Öffnen', ms: 12000, tun: () => gehe('schule', 'tests', id) });
   } catch (e) { lauf = null; melde(); if (e.code !== 'abgebrochen') toast(e.msg || 'Das hat nicht geklappt. Versuch es noch einmal.', { art: 'warn', ms: 8000 }); }
 }
 async function loesen(id, signal) { const { json } = await kiJson(loesAuftrag(hole('tests', id)), { stufe: 'stark', max: 8000, frisch: true, form: loesOk, signal }), t = hole('tests', id); if (t) setze('tests', mitLoesung(t, json)); }
