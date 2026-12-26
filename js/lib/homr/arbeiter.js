@@ -3,7 +3,7 @@
 import { ortLaden } from './ort.js';
 const HIER = new URL('./', import.meta.url), SPEICHER = 'noten-1';
 /* Name, Größe in MB (für den Balken) */
-export const DATEIEN = [['python/pyodide.asm.wasm', 9.6], ['python/pyodide.asm.mjs', 1.3], ['python/python_stdlib.zip', 2.5], ['python/numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl', 3], ['python/opencv_python-4.11.0.86-cp314-cp314-pyemscripten_2026_0_wasm32.whl', 10.7], ['python/pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl', 1], ['python/pyodide.mjs', 0.1], ['python/pyodide-lock.json', 0.1], ['ort/ort-wasm-simd.wasm', 10.6], ['ort/ort-wasm-simd.js', 0.1], ['homr.zip', 0.2], ['tagwerk.py', 0.1], ['zeichen.py', 0.1], ['zeichen.npz', 0.1], ['modelle/segnet.bin', 28.7], ['modelle/encoder.bin', 26.4], ['modelle/decoder.bin', 47.2], ['modelle/relationen.bin', 0.8], ['modelle/stuecke.bin', 0.7], ['modelle/zahlen.bin', 7.1]];
+export const DATEIEN = [['python/pyodide.asm.wasm', 9.6], ['python/pyodide.asm.mjs', 1.3], ['python/python_stdlib.zip', 2.5], ['python/numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl', 3], ['python/opencv_python-4.11.0.86-cp314-cp314-pyemscripten_2026_0_wasm32.whl', 10.7], ['python/pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl', 1], ['python/pyodide.mjs', 0.1], ['python/pyodide-lock.json', 0.1], ['ort/ort-wasm-simd.wasm', 10.6], ['ort/ort-wasm-simd.js', 0.1], ['homr.zip', 0.2], ['tagwerk.py', 0.1], ['zeichen.py', 0.1], ['zeichen.npz', 0.1], ['modelle/segnet.bin', 28.7], ['modelle/encoder.bin', 26.4], ['modelle/decoder.bin', 47.2], ['modelle/relationen.bin', 0.8], ['modelle/stuecke.bin', 0.7], ['modelle/woerter.bin', 4.2], ['modelle/zahlen.bin', 7.1]];
 const netz = self.fetch.bind(self), melde = (art, ...w) => self.postMessage({ art, w });
 /* Die großen Dateien aus den Unterordnern einmal laden, dann bleiben sie im Speicher des Browsers und gehen auch ohne Internet. Die kleinen liegen im Speicher der Seite (sw.js) */
 async function hole(name, zaehle) {
@@ -61,7 +61,7 @@ let bereit; const start = () => (bereit ??= (async () => {
 })().catch((e) => { bereit = null; throw e; }));
 const tue = {
   async seite(d) {
-    await modelle('relationen', 'stuecke', 'segnet'); const n = tw.finden(new Uint8Array(d.rgba), d.w, d.h); frei('segnet'); if (!n) return [];
+    await modelle('relationen', 'stuecke', 'segnet', 'woerter'); const n = tw.finden(new Uint8Array(d.rgba), d.w, d.h); frei('segnet', 'woerter'); if (!n) return []; const auf = tw.aufrecht(); if (auf < 1.6 && !d.fest) return { auf };
     await modelle('zahlen', 'encoder', 'decoder'); for (let k = 0; k < n; k++) { melde('zeile', k, n); tw.zeile(k); } frei('encoder', 'decoder'); return JSON.parse(tw.fertig());
   },
   stueck: (d) => JSON.parse(tw.stueck(JSON.stringify(d.systeme))),

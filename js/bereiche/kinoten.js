@@ -4,7 +4,8 @@ import { uid } from '../kern/store.js';
 import { audio } from '../kern/ton.js';
 import { kiJson, alsJson } from '../kern/ki.js';
 import { usePro, proStart, ProWahl, ProFrage } from '../kern/claudepro.js';
-import { abcjs, zuAbc, midi, ausMidi, vz, klingt, taktLaenge, takteVon, geruest, fuege, anzahlTakte, ausschnitt, notenSpielen, TONARTEN } from './noten.js';
+import { abcjs, zuAbc, midi, ausMidi, vz, klingt, taktLaenge, takteVon, geruest, fuege, anzahlTakte, ausschnitt, TONARTEN } from './noten.js';
+import { liedSpielen } from './spielen.js';
 
 /* ---------- Noten als Text ---------- */
 const ST = 'CDEFGAB', ZEI = { 1: '#', '-1': 'b' };
@@ -128,9 +129,9 @@ export async function ergaenze(l, { art, wunsch, a, b, n, instr = 48 }, abbruch)
 
 /* ---------- Hörbare Vorschau ---------- */
 export function Hoerprobe({ l }) {
-  const r = useRef(), S = useRef({}), [an, sa] = useState(false), stopp = () => { S.current.stopp?.(); S.current.stopp = null; r.current?.querySelectorAll('.spielt').forEach((e) => e.classList.remove('spielt')); sa(false); };
-  useEffect(() => { let da = true; abcjs().then((A) => { if (!da || !r.current) return; const b = r.current.clientWidth; S.current.v = A.renderAbc(r.current, zuAbc({ ...l, t: '', wer: '' }, { proZeile: b > 620 ? 4 : b > 420 ? 3 : 2 }).abc.replace(/^Q:.*$/m, `Q:1/4=${l.tempo}`), { responsive: 'resize', staffwidth: Math.max(300, b - 8), paddingtop: 0, paddingbottom: 0, paddingleft: 0, paddingright: 0, add_classes: true, format: { gchordfont: 'Onest 15 bold' } })[0]; }).catch(() => {}); return () => { da = false; stopp(); }; }, [l]);
-  const los = async () => { if (an) return stopp(); sa(true); try { const c = audio(); S.current.stopp = await notenSpielen(S.current.v, { ton: c, swing: l.swing, beiNote: (e) => { r.current?.querySelectorAll('.spielt').forEach((q) => q.classList.remove('spielt')); if (!e) return stopp(); e.elements.flat().forEach((q) => q.classList?.add('spielt')); } }); } catch { toast('Zum Abspielen werden Klänge aus dem Internet geladen. Das hat gerade nicht geklappt.', { art: 'warn' }); stopp(); } };
+  const r = useRef(), S = useRef({}), [an, sa] = useState(false), stopp = () => { S.current.nr = (S.current.nr || 0) + 1; S.current.stopp?.(); S.current.stopp = null; r.current?.querySelectorAll('.spielt').forEach((e) => e.classList.remove('spielt')); sa(false); };
+  useEffect(() => { let da = true; abcjs().then((A) => { if (!da || !r.current) return; const b = r.current.clientWidth, o = S.current.o = zuAbc({ ...l, t: '', wer: '' }, { proZeile: b > 620 ? 4 : b > 420 ? 3 : 2 }); S.current.v = A.renderAbc(r.current, o.abc, { responsive: 'resize', staffwidth: Math.max(300, b - 8), paddingtop: 0, paddingbottom: 0, paddingleft: 0, paddingright: 0, add_classes: true, format: { gchordfont: 'Onest 15 bold' } })[0]; }).catch(() => {}); return () => { da = false; stopp(); }; }, [l]);
+  const los = async () => { if (an) return stopp(); sa(true); const nr = S.current.nr = (S.current.nr || 0) + 1; try { audio(); S.current.stopp = await liedSpielen(l, { gilt: () => S.current.nr === nr, v: S.current.v, o: S.current.o, beiNote: (e) => { r.current?.querySelectorAll('.spielt').forEach((q) => q.classList.remove('spielt')); if (!e) return stopp(); e.elements.flat().forEach((q) => q.classList?.add('spielt')); } }); } catch (e) { toast(e?.msg || 'Das Abspielen hat nicht geklappt.', { art: 'warn' }); stopp(); } };
   return html`<div class="noten vorsch probe" ref=${r}></div><div><${Knopf} i=${an ? 'square' : 'play'} onClick=${los}>${an ? 'Stopp' : 'Anhören'}<//></div>`;
 }
 

@@ -63,7 +63,8 @@ export async function ablegen(b, m) {
   if (b.length < SYNC) o.datei = setze('dateien', { n: m.t, typ: 'pdf', d: zu64(b) }).id; else { o.id = uid(); await cacheSetze('blatt:' + o.id, b); if (!(await cacheHole('blatt:' + o.id))) throw { msg: 'Auf diesem Gerät ist kein Platz für das PDF.' }; }
   return setze('blaetter', o);
 }
-const bytes = async (x) => { if (x.datei) { const d = hole('dateien', x.datei)?.d; return d ? Uint8Array.from(atob(d), (c) => c.charCodeAt(0)) : null; } const b = await cacheHole('blatt:' + x.id); return b ? new Uint8Array(b) : null; };
+/* Die Datei zu einem Blatt, null, wenn sie nur auf einem anderen Gerät liegt */
+export const bytes = async (x) => { if (x.datei) { const d = hole('dateien', x.datei)?.d; return d ? Uint8Array.from(atob(d), (c) => c.charCodeAt(0)) : null; } const b = await cacheHole('blatt:' + x.id); return b ? new Uint8Array(b) : null; };
 const dname = (t) => `${String(t).replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Noten'}.pdf`;
 
 /* Zeichnet nur die Seiten, die gerade zu sehen sind. So reicht der Speicher auch auf dem Handy */

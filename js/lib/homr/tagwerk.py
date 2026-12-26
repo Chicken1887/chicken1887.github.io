@@ -162,6 +162,64 @@ def _zeiten(gruppen, streng):
     return aus, ende
 
 
+def _loesen(gruppen, soll):
+    """Geht der Takt der Reihe nach nicht auf, hat eine Stimme meist eine Lücke ohne gedruckte Pause. Hier gilt: Jede Stimme spielt
+    ihre Töne nacheinander, die Reihenfolge im Bild bleibt, und alles passt in den Takt. Was dann noch offen ist, sagt die Lage im Bild"""
+    G = [(i, g.timed()) for i, g in enumerate(gruppen) if g.is_notes() and g.timed()]
+    if not G or soll <= 0:
+        return None
+    eps, n = Fraction(1, 64), len(G)
+    lang = [{s.position: max(tokens.length(q) for q in t if q.position == s.position) for s in t} for _, t in G]
+    frueh, ende = [Fraction(0)] * n, {}
+    for k in range(n):
+        frueh[k] = max([frueh[k - 1] + eps if k else Fraction(0), *(ende.get(v, Fraction(0)) for v in lang[k])])
+        for v, d in lang[k].items():
+            ende[v] = frueh[k] + d
+    spaet, dann = [soll] * n, {}
+    for k in range(n - 1, -1, -1):
+        spaet[k] = min([spaet[k + 1] - eps if k + 1 < n else soll, *(dann.get(v, soll) - d for v, d in lang[k].items())])
+        for v in lang[k]:
+            dann[v] = spaet[k]
+    if any(a > b for a, b in zip(frueh, spaet, strict=True)):
+        return None
+    X = []
+    for _, t in G:
+        x = [s.image_coordinates[0] for s in t if s.image_coordinates]
+        X.append(float(np.median(x)) if x else None)
+    zeit, ende = [None] * n, {}
+    for k in range(n):
+        lo = max([zeit[k - 1] + eps if k else Fraction(0), *(ende.get(v, Fraction(0)) for v in lang[k])])
+        hi = spaet[k]
+        if lo >= hi or k == 0:
+            zeit[k] = lo
+        else:
+            r = next((j for j in range(k + 1, n) if frueh[j] == spaet[j] and X[j] is not None), None)
+            links = next((j for j in range(k - 1, -1, -1) if X[j] is not None), None)
+            wunsch = None
+            if X[k] is not None and links is not None and r is not None and X[r] > X[links]:
+                wunsch = zeit[links] + (frueh[r] - zeit[links]) * Fraction((X[k] - X[links]) / (X[r] - X[links])).limit_denominator(96)
+            kand = {lo, hi}
+            for teiler in (4, 8, 16, 12, 24):
+                a = -(-lo * teiler // 1)
+                while Fraction(a, teiler) <= hi:
+                    kand.add(Fraction(a, teiler))
+                    a += 1
+            fein = lambda z: 0 if (z * 4).denominator == 1 else 1 if (z * 8).denominator == 1 else 2  # noqa: E731
+            zeit[k] = min(kand, key=lambda z: (abs(z - wunsch) if wunsch is not None else Fraction(0)) * 16 + Fraction(fein(z), 3) + (hi - z if wunsch is None else 0))
+        for v, d in lang[k].items():
+            ende[v] = zeit[k] + d
+    je = dict(zip([i for i, _ in G], zeit, strict=True))
+    aus, z = [], Fraction(0)
+    for i in range(len(gruppen)):
+        z = je.get(i, z)
+        aus.append(z)
+    # Was keine Töne trägt (Schlüssel, Dynamik), gehört zum nächsten Einsatz
+    for i in range(len(gruppen) - 1, -1, -1):
+        if i not in je:
+            aus[i] = next((je[j] for j in range(i + 1, len(gruppen)) if j in je), max(ende.values()))
+    return aus, soll
+
+
 def _einsaetze(gruppen):
     takte, takt = [], []
     for g in gruppen:
@@ -183,6 +241,10 @@ def _einsaetze(gruppen):
             lose = _zeiten(ohne, False)
             if lose[1] == soll:
                 zeiten, ende = lose
+            elif ende > soll:
+                neu = _loesen(ohne, soll)
+                if neu:
+                    zeiten, ende = neu
         for g, a in zip(ohne, zeiten, strict=True):
             g.start = a
         for g in t[len(ohne) :]:
@@ -225,21 +287,52 @@ def finden(rgb, w, h):
     finally:
         cv2.imread = lesen
     _B.zurueck, _B.debug, _B.blatt = e.to_input_image, e.debug, e.predictions.preprocessed
-    _B.systeme = repair_systems(e.debug, hm.group_staffs(e.predictions, e.staffs))
-    _B.extra = zeichen.suche(_B.blatt, _B.systeme)
+    _B.systeme = hm.group_staffs(e.predictions, e.staffs)
+    _B.systeme = _sonst(lambda: repair_systems(e.debug, _B.systeme), _B.systeme)
+    p = e.predictions
+    _B.aufrecht = _aufrecht(_B.systeme, p.clefs_keys)
+    _B.extra = _sonst(lambda: zeichen.suche(_B.blatt, _B.systeme, {"kopf": p.notehead, "hals": p.stems_rest, "schl": p.clefs_keys}, _wort), None) or [[] for _ in _B.systeme]
+    _B.maske = (p.notehead > 0).astype(np.uint8)
     _B.kopf = zeichen.ueberschriften(_B.blatt, _B.systeme)
     _B.regionen = StaffRegions(_B.systeme)
     _B.zeilen = [z for s in _B.systeme for z in s.staffs]
     return len(_B.zeilen)
 
 
+def _sonst(f, ersatz):
+    """Ein Fehler bei einem Zeichen oder einer Zeile soll nie das ganze Stück kosten"""
+    try:
+        return f()
+    except Exception as e:  # noqa: BLE001
+        _B.fehler = [*getattr(_B, "fehler", []), f"{type(e).__name__}: {e}"[:160]]
+        return ersatz
+
+
+def _aufrecht(systeme, schl):
+    """Wie viel Schlüssel am linken Rand steht, je System. Richtig herum sind es über 3, auf dem Kopf fast nichts"""
+    s = 0.0
+    for z in (z for y in systeme for z in y.staffs):
+        u, a = zeichen.einheit(z), int(z.min_x)
+        s += float((schl[int(max(0, min(p.y[0] for p in z.grid))) : int(max(p.y[-1] for p in z.grid)), int(max(0, a - 2 * u)) : int(a + 5 * u)] > 0).sum()) / u / u
+    return s / max(1, len(systeme))
+
+
+def aufrecht():
+    return getattr(_B, "aufrecht", 0.0)
+
+
 def zeile(k):
     """Eine Notenzeile lesen"""
+    _B.gelesen[k] = _sonst(lambda: _zeile_lesen(k), [])
+
+
+def _zeile_lesen(k):
     c, z = Config(), _B.zeilen[k]
     c.use_gpu_inference = c.use_coreml_encoder = False
     t = staff_parsing.parse_staff_image(_B.debug, k, z, _B.blatt, _B.regionen, c)
-    zeichen.doppelkreuze(_B.blatt, z, t)
-    _B.gelesen[k] = t
+    _sonst(lambda: zeichen.einrasten(_B.maske, z, t), 0)
+    _sonst(lambda: zeichen.doppelkreuze(_B.blatt, z, t), 0)
+    return t
 
 
 def fertig():
@@ -251,10 +344,39 @@ def fertig():
             zeilen.append({"doppel": bool(z.is_grandstaff), "z": [[e.rhythm, e.pitch, e.lift, e.articulation, e.slur, e.position, *_ort(e, _B.zurueck, w, h)] for e in _B.gelesen.get(k, [])]})
             k += 1
         rh = [e[0] for z in zeilen for e in z["z"]]
-        extra = [[a, round(_B.zurueck((x0, y))[0] / w, 4), round(_B.zurueck((x1, y))[0] / w, 4), zi, k2] for a, x0, x1, y, zi, k2 in _B.extra[i]]
+        extra = _extra_json(_B.extra[i], _B.zurueck, w, h)
         aus.append({**_lage(s.staffs, _B.zurueck, w, h), **_B.kopf[i], "n": sum(2 if z["doppel"] else 1 for z in zeilen), "zeilen": zeilen, "extra": extra, "ts": any(x.startswith("timeSignature") for x in rh[:12]), "fin": bool(rh) and next((x for x in reversed(rh) if "barline" in x or "repeat" in x), "") in ("bolddoublebarline", "repeatEnd")})
+    if aus and getattr(_B, "fehler", None):
+        aus[0]["fehler"] = _B.fehler
     _B.__dict__.clear()
     return json.dumps(aus)
+
+
+def _extra_json(E, zurueck, w, h):
+    """(art, x0, x1, y, Zeile, 0/1, …) in Anteilen der Seite: [art, x0, x1, Zeile, 0/1, …]"""
+    aus = []
+    for a, x0, x1, y, zi, k, *mehr in E:
+        if a == "bogen":
+            mehr = [round(zurueck((x0, mehr[0]))[1] / h, 4), round(zurueck((x1, mehr[1]))[1] / h, 4), mehr[2]]
+        aus.append([a, round(zurueck((x0, y))[0] / w, 4), round(zurueck((x1, y))[0] / w, 4), zi, k, *mehr])
+    return aus
+
+
+_ZEICHEN = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~°£€¥¢฿àâéèêëîïôùûüçÀÂÉÈÊËÎÏÔÙÛÜÇ"
+
+
+def _wort(bild):
+    """Ein Wort lesen (docTR crnn_mobilenet_v3_small). Zurück: Text und Sicherheit"""
+    f = min(32 / bild.shape[0], 128 / bild.shape[1])
+    b = cv2.resize(bild, (max(1, int(bild.shape[1] * f)), max(1, int(bild.shape[0] * f))), interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_CUBIC)
+    x = np.zeros((32, 128), np.float32)
+    x[: b.shape[0], : b.shape[1]] = b / 255
+    p = _lauf("woerter", {"input": np.stack([(x - m_) / s for m_, s in ((0.694, 0.299), (0.695, 0.296), (0.693, 0.301))])[None]})[0][0]
+    p = np.exp(p - p.max(-1, keepdims=True))
+    p /= p.sum(-1, keepdims=True)
+    k, n = p.argmax(-1), len(_ZEICHEN)
+    da = [i for i, z in enumerate(k) if z != n and (i == 0 or z != k[i - 1])]
+    return "".join(_ZEICHEN[k[i]] for i in da), float(np.mean([p[i, k[i]] for i in da])) if da else 0.0
 
 
 def _ort(e, zurueck, w, h):
@@ -265,7 +387,7 @@ def _ort(e, zurueck, w, h):
 def _lage(staffs, zurueck, w, h):
     P = [zurueck((x, y)) for s in staffs for p in (s.grid[0], s.grid[len(s.grid) // 2], s.grid[-1]) for x, y in ((p.x, p.y[0]), (p.x, p.y[-1]))]
     X, Y = [p[0] for p in P], [p[1] for p in P]
-    a, b = zurueck((0, 0)), zurueck((0, float(np.median([s.average_unit_size for s in staffs]))))
+    a, b = zurueck((0, 0)), zurueck((0, float(np.median([zeichen.einheit(s) for s in staffs]))))
     return {"x0": round(min(X) / w, 4), "x1": round(max(X) / w, 4), "y0": round(min(Y) / h, 4), "y1": round(max(Y) / h, 4), "sp": round(abs(b[1] - a[1]) / h, 5), "sx": round(abs(b[1] - a[1]) / w, 5)}
 
 
@@ -328,9 +450,33 @@ def _stimmen(systeme):
 
 
 def stueck(text):
+    """Systeme → Stück. Bringt ein System alles zu Fall, bleibt nur dieses eine weg"""
     systeme = [s for s in json.loads(text) if any(z["z"] for z in s["zeilen"])]
     if not systeme:
         return "null"
+    try:
+        return json.dumps(_stueck(systeme))
+    except Exception:  # noqa: BLE001
+        pass
+    for s in systeme:
+        s["extra"] = []
+    gut, weg = [], []
+    for i, s in enumerate(systeme):
+        try:
+            _stueck(json.loads(json.dumps([*gut[-1:], s])))
+            gut.append(s)
+        except Exception:  # noqa: BLE001
+            weg.append(i)
+    try:
+        l = _stueck(json.loads(json.dumps(gut))) if gut else None
+    except Exception:  # noqa: BLE001
+        return "null"
+    if l and weg:
+        l["ohneSysteme"] = weg
+    return json.dumps(l)
+
+
+def _stueck(systeme):
     P = []
     zeilen, teile = _stimmen(systeme)
     for i, z in enumerate(zeilen):
@@ -388,12 +534,14 @@ def stueck(text):
         b["l"] = _zahl(ende if ende > soll + 0.01 or (rand and ende) else soll)
         if not passt:
             pruef.append(i)
-    aus = []
+    aus, boegen = [], []
     for pi, p in enumerate(P):
         for zl in (1, 2) if p.has_two_staves else (1,):
-            aus.extend(_zeile(p, pi, zl, bau))
+            aus.extend(_zeile(p, pi, zl, bau, boegen))
     if teile:
         _extras(aus, bau, systeme, teile)
+    _verbinde(aus, _boegen_bild(aus, bau, systeme, teile) if teile else [], boegen)
+    tempo = _texte(aus, bau, systeme, teile, bau[0].get("ta", "4/4")) if teile else None
     # Zwei einzelne Zeilen mit Violin- und Bassschlüssel sind fast immer Klavier, auch wenn die Klammer fehlt
     if len(P) == 2 and {s["zeile"] for s in aus} == {0, 2} and aus[0]["schl"] == "treble" and next(s for s in aus if s["zeile"] == 2)["schl"] == "bass":
         for s in aus:
@@ -416,10 +564,10 @@ def stueck(text):
             b["ton"] = DUR[b.pop("vz") + 7]
     takt0 = bau[0].pop("ta", "4/4")
     noten = sum(len(e.get("n", [])) for s in aus for e in s["noten"])
-    return json.dumps({"ton": namen[k + 7], "takt": takt0, "tempo": 90, "akk": {}, "stimmen": aus, "bau": bau, "pruef": pruef, "mess": {"noten": noten, "takte": 1 - len(pruef) / max(1, n), "n": n}})
+    return {"ton": namen[k + 7], "takt": takt0, "tempo": tempo or 90, **({} if tempo else {"ohneTempo": 1}), "akk": {}, "stimmen": aus, "bau": bau, "pruef": pruef, "mess": {"noten": noten, "takte": 1 - len(pruef) / max(1, n), "n": n}}
 
 
-def _zeile(p, pi, zl, bau):
+def _zeile(p, pi, zl, bau, boegen):
     """Eine Notenzeile als eine oder mehrere Stimmen im Modell von Tagwerk"""
     f = 4 / p.divisions
     V, schl0, offen = {}, None, []
@@ -501,7 +649,7 @@ def _zeile(p, pi, zl, bau):
             for e in takt[v]:
                 e["_t"] = i
             V[v].extend(takt[v])
-    _boegen([V[v] for v in stimmen])
+    _boegen([V[v] for v in stimmen], pi * 2 + zl - 1, boegen)
     name = ["Rechte Hand", "Linke Hand"][zl - 1] if p.has_two_staves else f"Zeile {pi + 1}"
     aus = []
     for k, v in enumerate(stimmen):
@@ -536,7 +684,7 @@ def _extras(stimmen, bau, systeme, teile):
     an = {}
     for i, s in enumerate(systeme):
         u = s.get("sx", 0.008) * 1e4
-        L = sorted(s.get("extra", []), key=lambda q: q[1])
+        L = sorted((q[:5] for q in s.get("extra", []) if q[0] in ("<", ">", "ped", "stern", "wechsel")), key=lambda q: q[1])
         for j, (art, x0, x1, zi, k) in enumerate(L):
             if zi >= len(teile[i]):
                 continue
@@ -570,6 +718,108 @@ def _extras(stimmen, bau, systeme, teile):
                 ziel = min(alle, key=lambda e: abs(e["_x"] - (x0 + (0.9 * u if art == "ped" else 0))))
                 ziel.setdefault("ped", []).extend(["an"] if art == "ped" else ["aus", "an"])
                 an[z] = True
+
+
+def _texte(stimmen, bau, systeme, teile, takt0):
+    """Wörter und nachgelesene Dynamikzeichen an die Töne hängen, bei denen sie stehen"""
+    tempo = None
+    for i, s in enumerate(systeme):
+        u = s.get("sx", 0.008) * 1e4
+        for art, x0, x1, zi, k, *mehr in sorted((q for q in s.get("extra", []) if q[0] in ("text", "dyn")), key=lambda q: q[1]):
+            if zi >= len(teile[i]):
+                continue
+            z = teile[i][zi] * 2 + k
+            nah = {z, z ^ 1} if len({q["zeile"] for q in stimmen}) > 1 else {z}
+            alle = sorted((e for q in stimmen if q["zeile"] == z for e in q["noten"] if "_x" in e and bau[e["_t"]]["sys"] == i), key=lambda e: e["_x"])
+            beide = sorted((e for q in stimmen if q["zeile"] in nah for e in q["noten"] if "_x" in e and bau[e["_t"]]["sys"] == i), key=lambda e: e["_x"])
+            if not beide:
+                continue
+            a = x0 * 1e4
+            if art == "text" or not alle:  # Pausiert die eigene Hand, zeigt die andere, wo der Takt ist
+                b = next((e for e in beide if e["_x"] >= a - 0.8 * u), beide[-1])
+                erste = next(q for q in stimmen if q["zeile"] == z)["noten"]
+                im = [e for e in erste if e["_t"] == b["_t"]]
+                alle = [next((e for e in im if e["_p"] >= b["_p"] - 0.01), im[-1] if im else b)]
+            if art == "dyn":
+                m_, wert = a + 0.9 * u, mehr[0]
+                da = [e for q in stimmen if q["zeile"] in nah for e in q["noten"] if e.get("dyn") and "_x" in e and bau[e["_t"]]["sys"] == i and abs(e["_x"] - m_) < 3.2 * u]
+                ziel = min(da or alle, key=lambda e: abs(e.get("_x", m_) - m_))
+                if da and ziel["dyn"] == wert:
+                    continue
+                if da and len(wert) < len(ziel["dyn"]):
+                    continue
+                ziel["dyn"] = wert
+                continue
+            satz, seite, zahl = mehr
+            ziel = alle[0]
+            if zahl:
+                teiler = next((b["ta"] for b in reversed(bau[: ziel["_t"] + 1]) if "ta" in b), takt0)
+                o, n = (int(c) for c in teiler.split("/"))
+                zahl = round(zahl * (1.5 if n == 8 and o % 3 == 0 else 2 if n == 2 else 1))
+                if ziel["_t"] == 0:
+                    tempo = zahl
+                else:
+                    ziel["tp"] = zahl
+            if satz:
+                f = "txo" if seite > 0 else "txt"
+                if satz.lower() not in (ziel.get(f) or "").lower():
+                    ziel[f] = f"{ziel[f]} {satz}" if ziel.get(f) else satz
+    return tempo
+
+
+def _boegen_bild(stimmen, bau, systeme, teile):
+    """Bögen aus dem Bild: von welchem Ton zu welchem. Bögen über den Zeilenwechsel werden zusammengesetzt"""
+    fund, offen = [], []
+    for i, s in enumerate(systeme):
+        u, uy = s.get("sx", 0.008) * 1e4, s.get("sp", 0.006) * 1e4
+        neu = []
+        for art, x0, x1, zi, k, *mehr in sorted((q for q in s.get("extra", []) if q[0] == "bogen"), key=lambda q: q[1]):
+            if zi >= len(teile[i]):
+                continue
+            z = teile[i][zi] * 2 + k
+            y0, y1, oben = mehr
+            S = [[e for e in q["noten"] if e.get("n") and "_x" in e and bau[e["_t"]]["sys"] == i] for q in stimmen if q["zeile"] == z]
+            S = [q for q in S if q]
+            if not S:
+                continue
+            x0, x1 = x0 * 1e4, x1 * 1e4
+            alle = [e["_x"] for q in S for e in q]
+            links, rechts = min(alle), max(alle)
+            best = None
+            for vi, q in enumerate(S):
+                a = min(q, key=lambda e: abs(e["_x"] - x0))
+                b = min(q, key=lambda e: abs(e["_x"] - x1))
+                da, db = abs(a["_x"] - x0) / u, abs(b["_x"] - x1) / u
+                p = min(da, 3) + min(db, 3) + (0.25 * vi if oben else 0.25 * (len(S) - 1 - vi))
+                if best is None or p < best[0]:
+                    best = (p, q, a, b, da, db)
+            _, q, a, b, da, db = best
+            vorn, hinten = x0 < links - 0.9 * u, x1 > rechts + 1.6 * u
+            if vorn and db < 1.7:
+                p = next((o for o in offen if o[0] == z and o[1] == oben), None)
+                if p:
+                    offen.remove(p)
+                    if not (_gleich(p[2], b) and p[2].get("bogen")):
+                        fund.append((z, p[2], b, (p[3], db, p[4], (x1 - links) / u, 1)))
+            elif hinten and da < 1.7:
+                neu.append((z, oben, a, da, (rechts - x0) / u))
+            elif da < 1.7 and db < 1.7 and a is not b and _haelt(q, a, b):
+                if "bogen" not in a and max(da, db) < 0.5:
+                    a["bogen"] = 1
+            elif da < 1.7 and db < 1.7 and a is not b:
+                fund.append((z, a, b, (da, db, (x1 - x0) / u, 0, 0)))
+        offen = neu
+    return fund
+
+
+def _gleich(a, b):
+    return any(x == y for x in a.get("n", []) for y in b.get("n", []))
+
+
+def _haelt(q, a, b):
+    """Haltebogen: verbindet denselben Ton mit seinem Nachfolger"""
+    i = next((i for i, e in enumerate(q) if e is a), len(q))
+    return i + 1 < len(q) and q[i + 1] is b and _gleich(a, b)
 
 
 def _bei(ev, a):
@@ -606,7 +856,10 @@ def _ereignis(X, f):
         if "fermata" in x.direct:
             e["art"] = ["ferm"]
         return e
-    e["n"] = sorted((_ton(y.pitch) for y in X), key=lambda t: t["o"] * 7 + t["s"])
+    e["n"] = []
+    for t in sorted((_ton(y.pitch) for y in X), key=lambda t: t["o"] * 7 + t["s"]):
+        if t not in e["n"]:
+            e["n"].append(t)
     if any("start" in y.ties for y in X):
         e["bogen"] = True
     a = []
@@ -625,17 +878,44 @@ def _ereignis(X, f):
     return e
 
 
-def _boegen(S):
+def _verbinde(stimmen, bild, homr):
+    """Zwei unabhängige Meinungen zu jedem Bogen: das Bild und das neuronale Netz"""
+    aus, frei = [], list(homr)
+    for z, a, b, guete in bild:
+        gleich = next((h for h in frei if h[1] is a and h[2] is b), None)
+        halb = gleich or next((h for h in frei if h[0] == z and ((h[1] is a) != (h[2] is b)) and _ueber(h, a, b)), None)
+        if halb:
+            frei.remove(halb)
+        if halb and not gleich and not (max(guete[:2]) < 0.5 and (guete[4] or guete[2] > 14)):
+            a, b = halb[1:]
+        aus.append(("beide" if gleich else "halb" if halb else "bild", z, a, b, guete, halb))
+    aus += [("homr", z, a, b, 0, None) for z, a, b in frei]
+    for k, _, a, b, g, _ in aus:
+        if k == "bild" and max(g[:2]) > 0.5:  # Nur im Bild gesehen: Die Enden müssen genau auf Tönen liegen
+            continue
+        if _gleich(a, b) and any(_haelt([e for e in s["noten"] if e.get("n")], a, b) for s in stimmen):
+            a["bogen"] = True
+            continue
+        a["ba"] = a.get("ba", 0) + 1
+        b["bz"] = b.get("bz", 0) + 1
+
+
+def _ueber(h, a, b):
+    """Zwei Bögen meinen dasselbe Stück: Sie überdecken sich mindestens zur Hälfte"""
+    zeit = lambda e: e["_t"] * 100 + e["_p"]  # noqa: E731
+    x0, x1, y0, y1 = zeit(h[1]), zeit(h[2]), zeit(a), zeit(b)
+    return min(x1, y1) - max(x0, y0) > 0
+
+
+def _boegen(S, zeile, fund):
     """Bögen paaren. Endet einer in der anderen Stimme, endet er hier beim Ton zur selben Zeit"""
     L = sorted(((e["_t"], e["_p"], k, i, e) for k, s in enumerate(S) for i, e in enumerate(s)), key=lambda q: q[:4])
-    offen = None
+    offen = []
     for t, p, k, i, e in L:
         if e.pop("_z", 0) and offen:
-            k0, i0, e0 = offen
+            k0, i0, e0 = offen.pop(next((j for j in range(len(offen) - 1, -1, -1) if offen[j][0] == k), -1))
             ziel = e if k == k0 else next((x for x in reversed(S[k0][i0 + 1 :]) if (x["_t"], x["_p"]) <= (t, p + 0.01) and x.get("n")), None)
-            if ziel is not None and ziel is not e0 and t - e0["_t"] <= 4:
-                e0["ba"] = e0.get("ba", 0) + 1
-                ziel["bz"] = ziel.get("bz", 0) + 1
-            offen = None
+            if ziel is not None and ziel is not e0 and t - e0["_t"] <= 8:
+                fund.append((zeile, e0, ziel))
         if e.pop("_a", 0):
-            offen = (k, i, e)
+            offen = [*offen[-2:], (k, i, e)]

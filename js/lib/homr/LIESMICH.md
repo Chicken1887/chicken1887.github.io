@@ -7,16 +7,17 @@ Uses homr (https://github.com/liebharc/homr), licensed under AGPL-3.0
 | Datei | Inhalt | Lizenz |
 | --- | --- | --- |
 | `homr.zip` | homr 1.0.0 als Python-Quelltext, unverändert | AGPL-3.0 mit Zusatz, siehe `LICENSE` und `LICENSE_EXCEPTION.md` |
-| `arbeiter.js`, `ort.js`, `tagwerk.py`, `zeichen.py`, `zeichen.npz` | Verbindung zu Tagwerk, dazu Gabeln, Pedal und Doppelkreuze | AGPL-3.0 mit demselben Zusatz |
+| `arbeiter.js`, `ort.js`, `tagwerk.py`, `zeichen.py`, `zeichen.npz` | Verbindung zu Tagwerk, dazu Gabeln, Bögen, Pedal, Vortragsangaben und Doppelkreuze | AGPL-3.0 mit demselben Zusatz |
 | `modelle/` | homr model weights by the homr contributors, https://github.com/liebharc/homr. Geändert: in halber Genauigkeit gespeichert, `arbeiter.js` rechnet sie zurück | CC BY-SA 4.0 |
+| `modelle/woerter.bin` | Worterkennung `crnn_mobilenet_v3_small` aus docTR (https://github.com/mindee/doctr, Mindee). Geändert: in halber Genauigkeit gespeichert | Apache-2.0 |
 | `python/` | Pyodide 314.0.8, NumPy, OpenCV, Pillow | MPL-2.0, BSD-3-Clause, Apache-2.0, MIT-CMU |
 | `ort/` | onnxruntime-web 1.18.0, Fassung ohne Threads | MIT |
 
 ## Ablauf
 
-1. `finden`: Notenlinien und Systeme suchen, Zeilen geradeziehen (Modell `segnet`), Gabeln und Pedal mit `zeichen.py`.
+1. `finden`: Notenlinien und Systeme suchen, Zeilen geradeziehen (Modell `segnet`), Gabeln, Bögen, Pedal und Wörter mit `zeichen.py` (Modell `woerter`). Meldet `aufrecht()`, dass kein Schlüssel am Zeilenanfang steht, dreht `notenjob.js` die Seite.
 2. `zeile`: jede Notenzeile lesen (Modelle `encoder` und `decoder`), Zahlen im Takt mit `zahlen`.
-3. `stueck`: aus den Systemen ein Lied im Format von `js/bereiche/noten.js` bauen.
+3. `stueck`: aus den Systemen ein Lied im Format von `js/bereiche/noten.js` bauen. Bögen haben zwei Quellen, das Netz und das Bild, `_verbinde` legt sie zusammen. Geht ein Takt nicht auf, sucht `_loesen` nach Lücken ohne gedruckte Pause.
 
 ## Zu beachten
 

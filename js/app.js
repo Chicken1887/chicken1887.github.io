@@ -97,7 +97,7 @@ function App() {
     <main class="haupt"><${Sicherung} key=${w.b}>${M ? html`<${M} u=${w.u} r=${w.r} />` : html`<div class="kopf" style="min-height:220px"></div>`}<//></main><${Laeuft} w=${w} /><${Ebenen} /></div>`;
 }
 einrichtung();
-starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); pruefWache(); setTimeout(vorladen, 1500); setTimeout(() => konto() && wert('proAuftraege', []).length && import('./kern/claudepro.js').then((m) => m.proAnfang()).catch(() => {}), 2500); setTimeout(() => konto() && import('./bereiche/vorschlag.js').then((m) => m.nachsenden()).catch(() => {}), 20000); if (konto() || localStorage.getItem('tagwerk.ohne')) setTimeout(einrichten, 700); });
+starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); pruefWache(); setTimeout(vorladen, 1500); setTimeout(() => konto() && wert('proAuftraege', []).length && import('./kern/claudepro.js').then((m) => m.proAnfang()).catch(() => {}), 2500); setTimeout(() => konto() && wert('notenWarten', []).length && import('./bereiche/feinarbeit.js').then((m) => m.nachholen()).catch(() => {}), 9000); setTimeout(() => konto() && import('./bereiche/vorschlag.js').then((m) => m.nachsenden()).catch(() => {}), 20000); if (konto() || localStorage.getItem('tagwerk.ohne')) setTimeout(einrichten, 700); });
 /* Die Seite startet immer aus dem Speicher des Geräts. Ob es etwas Neues gibt, wird im Hintergrund geprüft */
 const SW = navigator.serviceWorker;
 if (SW && (location.protocol === 'https:' || localStorage.getItem('tagwerk.sw'))) {

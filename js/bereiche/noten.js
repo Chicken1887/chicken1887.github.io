@@ -17,14 +17,14 @@ const EINE = [16, 12, 8, 6, 4, 3, 2, 1.5, 1, 0.5], FEIN = [...EINE, 0.75, 0.25].
 export const klingt = (e) => (e.tup ? (e.d * e.tup[1]) / e.tup[0] : e.d * (e.tri ? 2 / 3 : 1));
 
 /* ---------- Eingelesene Noten tragen mehr als selbst geschriebene. Alles ist freiwillig und darf fehlen ----------
-   Ton-Eintrag: tup [3, 2] N-tole, vor [{ n, d }] Vorschläge, art ['stac', …], dyn 'mf', txt 'dolce', ba/bz Bögen auf und zu, gab ['<(' …] Gabeln,
-   ped ['an' | 'aus'], schl neuer Schlüssel ab hier, x unsichtbare Pause, g ganztaktige Pause
+   Ton-Eintrag: tup [3, 2] N-tole, vor [{ n, d }] Vorschläge, art ['stac', …], dyn 'mf', txt 'dolce' unter und txo 'rit.' über der Note, tp neues Tempo in Vierteln, ba/bz Bögen auf und zu, gab ['<(' …] Gabeln,
+   ped ['an' | 'aus'], schl neuer Schlüssel ab hier, x unsichtbare Pause, g ganztaktige Pause. Was davon wie klingt, steht in vortrag.js
    Stimme: zeile Nummer der Notenzeile, zwei Stimmen können sich eine teilen
-   Lied: bau [{ l Länge in 16teln, ta neuer Takt, ton neue Tonart, li/re Taktstrich links und rechts, v Klammer 1 oder 2, ve Klammer zu Ende, sys Zeile im Original }] */
+   Lied: bau [{ l Länge in 16teln, ta neuer Takt, ton neue Tonart, li/re Taktstrich links und rechts, v Klammer 1 oder 2, ve Klammer zu Ende, sys Zeile im Original }], spiel Einstellungen fürs Abspielen (vortrag.js), ki was eine KI geprüft hat (feinarbeit.js) */
 const ARTIK = { stac: '.', stcm: '!wedge!', akz: '!accent!', marc: '!marcato!', ten: '!tenuto!', atem: '!breath!', ferm: '!fermata!', arp: '!arpeggio!', tr: '!trill!', mord: '!mordent!', prall: '!uppermordent!', dopp: '!turn!', trem: '!//!' }, DYN = ['pppp', 'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sfz'], VOR = { '-2': '__', '-1': '_', 0: '=', 1: '^', 2: '^^' }, SCHL = { treble: 'treble', bass: 'bass', alto: 'alto', tenor: 'tenor' };
 const schl = (s) => (SCHL[s] ? s : s?.replace('+8', '+8') || 'treble');
 /* Beginn und Länge jedes Takts bis zur Stelle bis */
-export function geruest(l, bis = 0) { const G = []; let p = 0, i = 0, T = taktLaenge(l.takt); do { const b = l.bau?.[i]; if (b?.ta) T = taktLaenge(b.ta); const n = b?.l || T; G.push({ von: p, l: n, voll: T, b: b || {} }); p += n; i++; } while (p < bis - 1e-6); return G; }
+export function geruest(l, bis = 0) { const G = []; let p = 0, i = 0, T = taktLaenge(l.takt); do { const b = l.bau?.[i]; if (b?.ta) T = taktLaenge(b.ta); const n = b?.l || T; G.push({ von: p, l: n, voll: T, b: b || {} }); p += n; i++; } while (p < bis - 1e-2); return G; }
 const dauer = (N) => N.reduce((x, e) => x + klingt(e), 0), laenge = (l) => Math.max(0, ...l.stimmen.map((s) => dauer(s.noten)));
 /* Zusammengehörige N-tolen: Anfang → Zahl der Einträge */
 function gruppen(N) { const o = new Map(); for (let i = 0; i < N.length; i++) { const u = N[i].tup; if (!u) continue; let j = i, s = 0; for (; j < N.length && N[j].tup?.[0] === u[0] && N[j].tup[1] === u[1]; j++) { s += klingt(N[j]); if (j > i && Math.abs(s * 4 - Math.round(s * 4)) < 1e-3) { j++; break; } } o.set(i, [j - i, N.slice(i, j).every((e) => e.x)]); i = j - 1; } return o; }
@@ -54,7 +54,7 @@ export function zuAbc(l, { proZeile = 4, breit = 0 } = {}) {
         teile.forEach((d, q) => {
           const mehr = r - nimmt > 1e-6 || q < teile.length - 1; let v = erst ? vorne : '', x = '';
           if (vi === 0 && p < 1e-6 && q === 0 && l.akk?.[takt]) v += `"${l.akk[takt].replace(/"/g, '')}"`;
-          if (erst) { if (e.txt) v += `"_${String(e.txt).replace(/"/g, '')}"`; if (e.ped?.length) v += `"_${e.ped.map((z) => (z === 'an' ? 'Ped.' : '✱')).join(' ')}"`; if (e.dyn) v += DYN.includes(e.dyn) ? `!${e.dyn}!` : `"_${e.dyn}"`; for (const a of e.art || []) v += ARTIK[a] || ''; for (const g of e.gab || []) if (g.endsWith('(')) v += `!${g}!`; } if (!mehr) for (const g of e.gab || []) if (g.endsWith(')')) v += `!${g}!`;
+          if (erst) { if (e.tp) v = `[Q:1/4=${e.tp}]` + v; if (e.txo) v += `"^${String(e.txo).replace(/"/g, '')}"`; if (e.txt) v += `"_${String(e.txt).replace(/"/g, '')}"`; if (e.ped?.length) v += `"_${e.ped.map((z) => (z === 'an' ? 'Ped.' : '✱')).join(' ')}"`; if (e.dyn) v += DYN.includes(e.dyn) ? `!${e.dyn}!` : `"_${e.dyn}"`; for (const a of e.art || []) v += ARTIK[a] || ''; for (const g of e.gab || []) if (g.endsWith('(')) v += `!${g}!`; } if (!mehr) for (const g of e.gab || []) if (g.endsWith(')')) v += `!${g}!`;
           if (erst && e.ba) v += '('.repeat(e.ba);
           if (e.x) x = (e.tup && sicht ? 'z' : 'x') + LEN(d); else if (!e.n?.length) x = 'z' + LEN(d);      // eine Triole nur aus unsichtbaren Pausen kann abcjs nicht zeichnen
           else { const alle = mehr || H.alle, zu = alle ? null : H.zu; if (erst) x = bund(e.n, zu); else { const tn = stell(e.n).map((t) => hoehe(t) + (zu?.includes(midi(t)) ? '-' : '')); x = tn.length > 1 || zu?.length ? `[${tn.join('')}]` : tn[0]; e.n.forEach((t) => { if ((t.a || 0) !== (V[t.s] || 0) && p < 1e-6) akz[t.s + '.' + t.o] = V[t.s] || 0; }); } x += LEN(d) + (alle ? '-' : ''); }
@@ -69,7 +69,7 @@ export function zuAbc(l, { proZeile = 4, breit = 0 } = {}) {
     while (takte.length < voll) { neu(); takte.at(-1).push({ x: 'x' + LEN(T) }); } if (takte.length === 1 && !takte[0].length) takte[0].push({ x: 'x' + LEN(T) }); return takte;
   });
   /* Zeilen füllen: enge Takte brauchen mehr Platz */
-  const R = []; if (breit) { const w = G.map((_, t) => 34 + Math.max(...zeilen.map((z) => (z[t] || []).reduce((a, e) => a + (e.i === undefined ? 0 : 17 + 9 * (e.x.match(/[_^=]/g) ? 1 : 0) + (e.v?.includes('{') ? 14 : 0)), 0)), 40)); let a = 0, s = 70; w.forEach((x, t) => { if (t > a && s + x > breit) { R.push([a, t]); a = t; s = 60; } s += x; }); R.push([a, voll]); } else for (let z = 0; z < voll; z += proZeile) R.push([z, Math.min(voll, z + proZeile)]);
+  const R = []; if (breit) { const w = G.map((_, t) => 34 + Math.max(...zeilen.map((z) => (z[t] || []).reduce((a, e) => a + (e.i === undefined ? 0 : 17 + 9 * (e.x.match(/[_^=]/g) ? 1 : 0) + (e.v?.includes('{') ? 14 : 0) + Math.max(0, 5 * Math.max(0, ...[...(e.v || '').matchAll(/"[_^]([^"]*)"/g)].map((q) => q[1].length)) - 34) * 0.6), 0)), 40)); let a = 0, s = 70; w.forEach((x, t) => { if (t > a && s + x > breit) { R.push([a, t]); a = t; s = 60; } s += x; }); R.push([a, voll]); } else for (let z = 0; z < voll; z += proZeile) R.push([z, Math.min(voll, z + proZeile)]);
   const strich = (t) => { const a = G[t].b, b = G[t + 1]?.b || {}, w = a.re === ':|', li = b.li === '|:'; return (w && li ? ' ::' : w ? ' :|' : li ? ' |:' : t === voll - 1 ? ' |]' : a.re ? ` ${a.re}` : a.ve && !b.v ? ' ||' : ' |') + (b.v ? `[${b.v} ` : ' '); };
   for (const [a, b] of R) l.stimmen.forEach((_, vi) => { k += `[V:${vi + 1}] ${a ? '' : (G[0].b.li ? '|: ' : '') + (G[0].b.v ? `[${G[0].b.v} ` : '')}`; for (let t = a; t < b; t++) { for (const e of zeilen[vi][t]) { k += e.v || ''; const q = k.length; k += e.x; if (e.i !== undefined) { pos.push([q, k.length, vi, e.i]); const w = l.stimmen[vi].noten[e.i].ped; if (w && e.v?.includes('"_')) ped.push([q, w.at(-1), vi, w.length > 1]); } if (e.luecke) k += ' '; } k += strich(t); } k = k.trimEnd() + '\n'; });
   return { abc: k, pos, ped, takte: voll };
@@ -100,22 +100,10 @@ const gleich = (a, b) => a.n && b.n && a.n.map(midi).sort().join() === b.n.map(m
 /* T: Taktlänge oder das Gerüst aus geruest() */
 export function takteVon(noten, T0) {
   const B = [[]]; let p = 0, T = 0; const lang = () => { T = Array.isArray(T0) ? (T0[B.length - 1] || T0.at(-1)).l : T0; }; lang();
-  for (const e of noten) { let r = klingt(e), erst = true; if (e.tri || e.tup) { B.at(-1).push(e); p += r; if (p >= T - 1e-3) { B.push([]); p = 0; lang(); } continue; } while (r > 1e-6) { const d = Math.min(r, T - p), mehr = r - d > 1e-6; B.at(-1).push({ ...e, d, ...(mehr ? { _t: 1 } : {}), ...(erst ? {} : { _f: 1 }) }); erst = false; r -= d; p += d; if (p >= T - 1e-3) { B.push([]); p = 0; lang(); } } }
+  for (const e of noten) { let r = klingt(e), erst = true; if (e.tri || e.tup) { B.at(-1).push(e); p += r; if (p >= T - 1e-3) { B.push([]); p = 0; lang(); } continue; } while (r > 1e-3) { const d = Math.min(r, T - p), mehr = r - d > 1e-3; B.at(-1).push({ ...e, d, ...(mehr ? { _t: 1 } : {}), ...(erst ? {} : { _f: 1 }) }); erst = false; r -= d; p += d; if (p >= T - 1e-3) { B.push([]); p = 0; lang(); } } }
   if (!B.at(-1).length) B.pop(); return B;
 }
 export function fuege(B) { const o = []; for (const e0 of B.flat()) { const { _f, _t, ...e } = e0, l = o.at(-1); if (_f && l?._t && (gleich(l, e) || (!l.n && !e.n))) { l.d += e.d; if (_t) l._t = 1; else delete l._t; } else o.push(_t ? { ...e, _t } : e); } return o.map(({ _t, ...e }) => e); }
 export const anzahlTakte = (l) => geruest(l, laenge(l)).length;
 /* Nur die Takte a bis b (b ausgeschlossen), als eigenes kleines Lied */
 export const ausschnitt = (l, a, b) => { const T = geruest(l, laenge(l)); return { ...l, ...(l.bau ? { bau: l.bau.slice(a, b) } : {}), akk: Object.fromEntries(Object.entries(l.akk || {}).filter(([k]) => +k >= a && +k < b).map(([k, v]) => [k - a, v])), stimmen: l.stimmen.map((s) => ({ ...s, noten: fuege(takteVon(s.noten, T).slice(a, b)) })) }; };
-
-/* ---------- Abspielen ---------- */
-/* v: gezeichnetes Notenbild von abcjs, o: Ergebnis von zuAbc. tempo als Faktor, aus: stumme Stimmen, ab: Zeichen, bei dem es losgeht, beiNote(null) am Ende */
-export async function notenSpielen(v, { ton, tempo = 1, aus = [], swing, ab = 0, o, stimmen = [], beiNote }) {
-  const A = await abcjs(), y = new A.synth.CreateSynth(), bpm = v.getBpm() * tempo; let weg = false; A.synth.registerAudioContext(ton);
-  const tc = new A.TimingCallbacks(v, { qpm: bpm, eventCallback: (e) => { if (!weg) beiNote?.(e || null); } }), Z = tc.noteTimings || [], ms = Z.at(-1)?.milliseconds || 0, bei = (c) => (e) => e.startCharArray?.some((q, i) => q <= c && e.endCharArray[i] > c), von = ab && ms ? (Z.find(bei(ab))?.milliseconds || 0) / ms : 0, teil = (i) => (typeof stimmen[i]?.zeile === 'number' ? stimmen[i].zeile >> 1 : 0);
-  /* Pedal: Töne klingen weiter, bis es gelöst wird. Die Zeiten kommen aus der Spielreihenfolge, so stimmen auch Wiederholungen */
-  const pedal = (T) => { const ende = Math.max(0, ...T.flat().map((n) => n.end || 0)); if (!o?.ped?.length || !ms || !ende) return; const F = ende / ms, S = new Map(); for (const e of Z) for (const [c, art, vi, auch] of o.ped) if (bei(c)(e)) { const L = S.get(teil(vi)) || S.set(teil(vi), []).get(teil(vi)), t = e.milliseconds * F, l = L.at(-1); if (l && l[1] === null && (art === 'aus' || auch || art === 'an')) l[1] = t; if (art === 'an') L.push([t, null]); } T.forEach((N, i) => { for (const [a, b0] of S.get(teil(i)) || []) { const b = Math.min(b0 ?? ende, a + 6); for (const n of N) if (n.start >= a - 1e-3 && n.start < b - 1e-3 && n.end < b) { const w = N.find((q) => q !== n && q.pitch === n.pitch && q.start > n.start + 1e-3); n.end = Math.max(n.end, Math.min(b, w ? w.start : b)); } } }); };
-  await y.init({ visualObj: v, audioContext: ton, millisecondsPerMeasure: v.millisecondsPerMeasure(bpm), options: { chordsOff: true, qpm: bpm, sequenceCallback: (T) => { try { pedal(T); } catch {} }, ...(aus.length ? { voicesOff: aus } : {}), ...(swing ? { swing: 64 } : {}) } }); await y.prime(); if (weg) return;
-  y.start(); if (von > 0) y.seek(von); tc.start(von || undefined);
-  return () => { weg = true; try { y.stop(); tc.stop(); } catch {} };
-}

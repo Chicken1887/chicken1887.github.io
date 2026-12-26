@@ -42,6 +42,9 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/kern/notenjob.js`, `notenpdf.js` | Noten einlesen als Auftrag im Hintergrund, PDF in Stücke trennen |
 | `js/lib/homr/` | der Notenleser: läuft ganz auf dem Gerät im Web Worker (Python mit homr und kleine neuronale Netze). Vor Änderungen `LIESMICH.md` dort lesen |
 | `js/bereiche/noten.js` | Notenmodell, ABC-Text, Abspielen. Oben steht, welche Felder eine Note haben kann (Bögen, Dynamik, Pedal, Taktgerüst `bau`) |
+| `js/bereiche/vortrag.js` | rechnet aus den Noten, was gespielt wird: Dynamik, Tempo, Wörter wie „rit.“, Bögen, Verzierungen, Pedal, Wiederholungen. Hier neue Vortragsangaben ergänzen (`REGELN`) |
+| `js/kern/fluegel.js`, `klavier/` | drei Klaviere aus Aufnahmen, Abspielen, WAV und MIDI. `js/bereiche/spielen.js` verbindet beides mit dem Notenbild |
+| `js/bereiche/feinarbeit.js`, `notentext.js` | Claude prüft eingelesene Noten und nimmt Hinweise an, Noten als Text und zurück |
 | `js/bereiche/kinoten.js` | Komponieren mit KI, Begleitstile |
 | `js/kern/anpassen.js` | Karten der Übersichten ausblenden und sortieren |
 | `js/assistent.js`, `js/suche.js`, `js/einstellungen.js` | KI-Assistent mit Fragezeile (`Frag`) unter jedem Bereichskopf, Suche, Einstellungen |
@@ -75,7 +78,7 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 - **Gesundheit:** Garmin steht im Mittelpunkt. Gerechnet wird auf dem Gerät. An die KI gehen Werte nur nach Zustimmung (`wert('kiGesundheit')`), der Bericht entsteht einmal am Tag. Zusammenhänge nur zeigen, wenn sie den Zufallstest bestehen, und nie als Ursache ausgeben. Keine Diagnosen, Kalorien oder Gewichtsziele.
 - **Ich:** Sammlung `ich` enthält nur verschlüsselte Einträge (`iv`, `c`). Nichts daraus unverschlüsselt speichern, auch nicht im Assistenten, in der Suche oder im Protokoll. Nachrichten anderer nur zählen, nie speichern oder an die KI geben. KI-Aufrufe hier und mit Gesundheitswerten immer mit `privat: true` (nur Claude, Groq, Cloudflare). Jede Aussage braucht einen Beleg, keine Diagnosen.
 - **Claude:** läuft nur über den Worker (Secret `CLAUDE_KEY`, ab Version 7, nur für das eigene Konto). Die Anleitung dazu ist auf Wunsch aus den Einstellungen entfernt, dafür gibt es Claude Pro. Nicht wieder einbauen. Artifacts lassen sich hier nicht einbetten.
-- **Claude Pro:** Eigener Worker `claude-pro`, getrennt von `edu-ki`. Er startet eine geplante Aufgabe in Claude, die im privaten Repo `claude-pro` arbeitet und die Antwort zurückschickt. Drei Regeln gelten immer: Voreingestellt ist die Edu-KI und nichts wechselt automatisch zu Claude Pro. Sichtbar ist es nur, wenn der Worker das Konto bestätigt hat (`usePro()`). Nie in die Seite der Freunde übernehmen, dort auch nicht erwähnen. Neue Aufgabenarten: Eintrag in `FERTIG` und eine `ProWahl` mit `ProFrage` davor.
+- **Claude Pro:** Eigener Worker `claude-pro`, getrennt von `edu-ki`. Er startet eine geplante Aufgabe in Claude, die im privaten Repo `claude-pro` arbeitet und die Antwort zurückschickt. Drei Regeln gelten immer: Voreingestellt ist die Edu-KI und nichts wechselt automatisch zu Claude Pro. Einzige Ausnahme auf Wunsch des Nutzers sind eingelesene Noten: Neue Stücke prüft Claude von selbst (Schalter `notenPruefung`, höchstens ein Start je Einlesen), und beim Verbessern ist es vorgewählt. Sichtbar ist es nur, wenn der Worker das Konto bestätigt hat (`usePro()`). Nie in die Seite der Freunde übernehmen, dort auch nicht erwähnen. Neue Aufgabenarten: Eintrag in `FERTIG`, eine `ProWahl` mit `ProFrage` davor und ein Abschnitt in der `CLAUDE.md` des Repos `claude-pro`. Anlagen wie Bilder gehen ab Worker-Version 2 (`proStand().version`).
 - **Musik:** Schwerpunkt ist Digitalisieren, Komponieren und Planen. Geübt wird am echten Klavier. Keine Übungen, bei denen man nach Noten auf der Bildschirm-Klaviatur spielt.
 
 ## Code
@@ -105,7 +108,7 @@ Was eine Anmeldung oder den Worker braucht (IMSLP, Mutopia, YouTube-Suche, Untis
 
 - YouTube gibt den Ton nicht heraus, nur Einbetten geht.
 - IMSLP lässt Dateien nicht direkt laden. Der Nutzer lädt sie dort herunter und legt sie ein.
-- Stockfish, Tonerkennung und Notenleser rechnen auf dem Gerät. Die Seite muss dabei offen bleiben. Der Notenleser lädt einmalig rund 155 MB und kennt keine Fingersätze, keinen Liedtext und keine Handschrift.
+- Stockfish, Tonerkennung und Notenleser rechnen auf dem Gerät. Die Seite muss dabei offen bleiben. Der Notenleser lädt einmalig rund 160 MB und kennt keine Fingersätze, keinen Liedtext und keine Handschrift.
 - `/chicken1887.github.io-KI/` ist die getrennte Seite für Freunde und gehört nicht zu diesem Repo. Änderungen gelten nur für diese Seite hier, außer der Nutzer sagt ausdrücklich, dass beide bearbeitet werden sollen.
 
 Ändert sich etwas Grundsätzliches, halte diese Datei aktuell und kurz.

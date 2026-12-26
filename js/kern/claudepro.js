@@ -1,5 +1,5 @@
 /* Claude Pro: große Aufgaben über das eigene Claude-Abo, die Antwort kommt nach einigen Minuten. Läuft nur über den eigenen Worker „claude-pro“, nie über „edu-ki“.
-   Feste Regeln: Voreingestellt ist immer die Edu-KI, nichts wechselt von selbst hierher oder zurück. Solange der Worker das eigene Konto nicht bestätigt hat, bleibt alles unsichtbar. Nie in die Seite der Freunde übernehmen */
+   Feste Regeln: Voreingestellt ist immer die Edu-KI, nichts wechselt von selbst hierher oder zurück. Einzige Ausnahme auf Wunsch: Eingelesene Noten prüft Claude von selbst (js/bereiche/feinarbeit.js, abschaltbar), und beim Verbessern von Noten ist es vorgewählt. Solange der Worker das eigene Konto nicht bestätigt hat, bleibt alles unsichtbar. Nie in die Seite der Freunde übernehmen */
 import { html, Icon, Knopf, toast, pl, useState, useEffect } from './ui.js';
 import { konto, token } from './konto.js';
 import { wert, setWert, setze } from './store.js';
@@ -24,12 +24,14 @@ export function usePro() { const [, s] = useState(0); useEffect(() => { const f 
 /* ---------- Aufträge: starten, abholen, einsortieren. Sie stehen im Konto und kommen auf jedem eigenen Gerät an ---------- */
 export const auftraege = () => wert('proAuftraege', []);
 const merke = (id, teil) => setWert('proAuftraege', teil ? auftraege().map((x) => (x.id === id ? { ...x, ...teil } : x)) : auftraege().filter((x) => x.id !== id));
-export async function proStart({ art, t, text, p }) {
-  try { const r = await ruf('start', { art, text }); if (stand) stand = { ...stand, frei: r.frei }; setWert('proAuftraege', [...auftraege(), { id: r.id, art, t, p, zeit: Date.now(), sitzung: r.sitzung }]); wachePro(); return r; } finally { proPruefen(true); }
+/* anlagen: [{ name, daten }] Texte oder Bilder als data-Adresse. Sie brauchen den Worker ab Version 2 */
+export async function proStart({ art, t, text, p, anlagen = [] }) {
+  try { const ids = Array(anlagen.length), Q = anlagen.map((a, i) => [a, i]); await Promise.all(Array.from({ length: 4 }, async () => { for (let q; (q = Q.shift());) ids[q[1]] = (await ruf('anlage', { name: q[0].name, daten: q[0].daten.replace(/^data:[^,]*,/, '') }, 60000)).id; })); const r = await ruf('start', { art, text, ...(ids.length ? { anlagen: ids } : {}) }, 60000); if (stand) stand = { ...stand, frei: r.frei }; setWert('proAuftraege', [...auftraege(), { id: r.id, art, t, p, zeit: Date.now(), sitzung: r.sitzung }]); wachePro(); return r; } finally { proPruefen(true); }
 }
 export const proWeg = (id) => { merke(id); ruf('weg', { ids: [id] }).catch(() => {}); };
 const FERTIG = {
   stueck: async (x, text) => { const l = (await import('../bereiche/kinoten.js')).ausPro(text, x.p || {}), id = 'pro' + x.id; setze('lieder', { ...l, id }); return { text: `„${l.t}“ von Claude Pro ist fertig`, knopf: 'Ansehen', tun: () => gehe('musik', 'noten', id) }; },
+  noten: async (x, text) => (await import('../bereiche/feinarbeit.js')).ausClaude(x, text),
   test: async (x, text, dauer) => { if (!/tagwerk/i.test(text)) throw { msg: 'Es kam eine Antwort, aber nicht die erwartete.' }; setWert('proTest', { zeit: Date.now(), dauer }); return { text: `Claude Pro läuft. Die Antwort kam nach ${lang(dauer)}.` }; },
 };
 export const lang = (ms) => { const s = Math.round(ms / 1000); return s < 90 ? pl(s, 'Sekunde', 'Sekunden') : pl(Math.round(s / 60), 'Minute', 'Minuten'); };

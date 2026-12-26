@@ -14,8 +14,10 @@ export const leserDa = async () => { try { return !!(await (await caches.open('n
 /* ---------- Seiten ---------- */
 const pdfjs = async () => { const p = await import('../lib/pdf.mjs'); p.GlobalWorkerOptions.workerSrc = new URL('../lib/pdf.worker.mjs', import.meta.url).href; return p; };
 /* Tempo in Vierteln pro Minute, aus „♩ = 72“ oder einem Wort wie Andante */
-const WORT = [['prestissimo', 190], ['presto', 176], ['vivacissimo', 168], ['vivace', 152], ['allegretto', 112], ['allegro', 132], ['moderato', 104], ['andantino', 88], ['andante', 78], ['larghetto', 62], ['adagio', 68], ['largo', 50], ['lento', 54], ['grave', 42], ['sehr schnell', 160], ['schnell', 144], ['lebhaft', 132], ['bewegt', 116], ['mäßig', 96], ['sehr langsam', 46], ['langsam', 58], ['ruhig', 72]];
-export function tempoAus(t) { const m = String(t).match(/(\.|)\s*=\s*(?:ca?\.?\s*)?(\d{2,3})(?!\d)/), n = m && +m[2]; if (n >= 24 && n <= 300) return Math.round(m[1] ? n * 1.5 : n); const k = String(t).toLowerCase(); return WORT.find(([w]) => k.includes(w))?.[1] || 0; }
+const WORT = [['prestissimo', 190], ['presto', 176], ['vivacissimo', 168], ['vivace', 152], ['vivo', 150], ['allegretto', 112], ['allegro', 132], ['moderato', 104], ['andantino', 88], ['andante', 78], ['larghetto', 62], ['adagietto', 72], ['adagio', 68], ['largo', 50], ['lento', 54], ['grave', 42], ['sehr schnell', 160], ['schnell', 144], ['lebhaft', 132], ['bewegt', 116], ['mäßig', 96], ['sehr langsam', 46], ['langsam', 58], ['ruhig', 72]];
+/* Wörter, die nur am Anfang eines Stücks ein Tempo nahelegen */
+const ANFANG = [['con fuoco', 148], ['con brio', 144], ['agitato', 138], ['animato', 120], ['scherzando', 126], ['con moto', 104], ['giocoso', 120], ['grazioso', 104], ['maestoso', 84], ['tranquillo', 72], ['cantabile', 76], ['sostenuto', 66], ['dolente', 60]];
+export function tempoAus(t, anfang) { const m = String(t).match(/(\.|)\s*=\s*(?:ca?\.?\s*)?(\d{2,3})(?!\d)/), n = m && +m[2]; if (n >= 24 && n <= 300) return Math.round(m[1] ? n * 1.5 : n); const k = ` ${String(t).toLowerCase()} `; return (anfang ? [...WORT, ...ANFANG] : WORT).find(([w]) => new RegExp(`[^a-zäöü]${w}[^a-zäöü]`).test(k))?.[1] || 0; }
 const BUCH = /[A-Za-zÀ-ÖØ-öø-ÿ\u0100-\u0151\u0154-\u017f\u0400-\u04ff]/g, buch = (t) => (t.match(BUCH) || []).length;
 /* Textzeilen einer Seite mit Lage und Größe als Anteil der Höhe. Notenschriften liefern einzelne Zeichen und fallen heraus */
 async function zeilenVon(s, v) {
@@ -29,17 +31,27 @@ export async function quelle(dateien) {
   const Q = [];
   for (const f of dateien) {
     if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) {
-      const b = new Uint8Array(await f.arrayBuffer()); let d; try { d = await (await pdfjs()).getDocument({ data: b.slice(), isEvalSupported: false }).promise; } catch (e) { throw { msg: e?.name === 'PasswordException' ? `„${f.name}“ ist mit einem Passwort geschützt.` : `„${f.name}“ ließ sich nicht öffnen.` }; }
+      const b = new Uint8Array(await f.arrayBuffer()); let d; try { d = await (await pdfjs()).getDocument({ data: b.slice(), isEvalSupported: false }).promise; } catch (e) { throw e?.name === 'PasswordException' ? { msg: `„${f.name}“ ist mit einem Passwort geschützt.`, rat: 'Öffne die PDF, tippe auf Teilen und Drucken und sichere sie von dort als neue PDF. Die hat kein Passwort mehr.' } : { msg: `„${f.name}“ ließ sich nicht öffnen. Die Datei ist wohl beschädigt oder nicht ganz geladen.`, rat: 'Lade sie noch einmal herunter oder nimm Bildschirmfotos der Seiten.', roh: String(e?.message || e) }; }
       const L = new Map(); try { const gehe = async (l) => { for (const o of l || []) { let z = o.dest; if (typeof z === 'string') z = await d.getDestination(z); if (z?.[0]) { const i = typeof z[0] === 'object' ? await d.getPageIndex(z[0]) : z[0]; if (!L.has(i)) L.set(i, []); L.get(i).push(o.title); } await gehe(o.items); } }; await gehe(await d.getOutline()); } catch {}
       for (let i = 0; i < d.numPages; i++) Q.push({ datei: f, b, i, d, lese: L.get(i) || [] });
     } else Q.push({ datei: f, i: 0 });
   }
   return Q;
 }
+/* Manche Formate wie HEIC öffnet Safari nur als normales Bild */
+async function alsBild(f) { const u = URL.createObjectURL(f), b = new Image(); try { b.src = u; await b.decode(); if (!b.naturalWidth) throw 0; return Object.assign(b, { width: b.naturalWidth, height: b.naturalHeight }); } catch { throw { msg: `„${f.name}“ ist kein lesbares Bild.`, rat: 'Öffne das Bild, mach ein Bildschirmfoto davon und lies das Bildschirmfoto ein.' }; } finally { setTimeout(() => URL.revokeObjectURL(u), 6e4); } }
+/* Liegt die Seite quer? Notenlinien sind die längsten geraden Striche. tinte: Anteil dunkler Punkte, fast 0 bei leeren Seiten */
+export function lage(c) {
+  const f = 1000 / Math.max(c.width, c.height), w = Math.max(1, Math.round(c.width * f)), h = Math.max(1, Math.round(c.height * f)), o = document.createElement('canvas'), x = o.getContext('2d', { willReadFrequently: true }); o.width = w; o.height = h; x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, G = new Uint8Array(w * h), H = new Uint32Array(256); let n = 0; for (let i = 0; i < G.length; i++) H[(G[i] = (d[4 * i] * 3 + d[4 * i + 1] * 6 + d[4 * i + 2]) / 10)]++; let hell = 255; for (let s = 0; hell > 0 && s < G.length * 0.4; hell--) s += H[hell];
+  const dunkel = (i) => G[i] < hell - 26, lauf = (a, b, da, db) => { let s = 0; for (let i = 0; i < a; i++) for (let j = 0, l = 0; j <= b; j++) if (j < b && dunkel(i * da + j * db)) l++; else { if (l >= 30) s += l; l = 0; } return s; }; for (let i = 0; i < G.length; i++) if (dunkel(i)) n++;
+  const quer = lauf(w, h, 1, w), laengs = lauf(h, w, w, 1); return { quer: quer > 2.5 * laengs && quer > 4 * h, tinte: n / G.length };
+}
 export async function seite(q, lang = 2600) {
   const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); let text = [];
   if (q.d) { const s = await q.d.getPage(q.i + 1), v0 = s.getViewport({ scale: 1 }), v = s.getViewport({ scale: lang / Math.max(v0.width, v0.height) }); c.width = Math.round(v.width); c.height = Math.round(v.height); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await s.render({ canvasContext: x, viewport: v }).promise; try { text = await zeilenVon(s, v); } catch {} s.cleanup(); }
-  else { const b = await createImageBitmap(q.datei).catch(() => { throw { msg: `„${q.datei.name}“ ist kein lesbares Bild.` }; }), f = Math.min(1, lang / Math.max(b.width, b.height)); c.width = Math.round(b.width * f); c.height = Math.round(b.height * f); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); b.close?.(); }
+  else { const b = await createImageBitmap(q.datei).catch(() => alsBild(q.datei)), f = Math.min(1, lang / Math.max(b.width, b.height)); c.width = Math.round(b.width * f); c.height = Math.round(b.height * f); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); b.close?.(); }
+  if (q.dreh) { const g = q.dreh, d = document.createElement('canvas'), y = d.getContext('2d', { willReadFrequently: true }), h = g % 180 ? 1 : 0; d.width = h ? c.height : c.width; d.height = h ? c.width : c.height; y.translate(d.width / 2, d.height / 2); y.rotate((g * Math.PI) / 180); y.drawImage(c, -c.width / 2, -c.height / 2); c.width = 0; return { c: d, text: [], roh: () => y.getImageData(0, 0, d.width, d.height).data.buffer }; }
   return { c, text, roh: () => x.getImageData(0, 0, c.width, c.height).data.buffer };
 }
 /* Ausschnitt als kleines Bild, für Vorschau und Titelerkennung */
@@ -70,11 +82,11 @@ export const teileVon = (A, sys) => { const T = []; for (const i of sys) { const
 export async function schneide(Q, A, teile, S) {
   await skript('js/lib/pdf-lib.js'); const L = globalThis.PDFLib, D = await L.PDFDocument.create();
   for (const [s, a, b] of teile) {
-    const q = Q[s], n = S[s].info.length, I = S[s].info, y0 = a ? (I[a - 1].y1 + schnitt(A, s, a)) : 0, y1 = b < n ? I[b - 1].y1 + schnitt(A, s, b) : 1; let ok = false;
-    if (q.b) try { q.pl ??= await L.PDFDocument.load(q.b, { updateMetadata: false }); Q.forEach((z) => { if (z.b === q.b) z.pl = q.pl; }); const [p] = await D.copyPages(q.pl, [q.i]), m = p.getCropBox(), dr = p.getRotation().angle % 360; if ((a || b < n) && !dr) p.setCropBox(m.x, m.y + m.height * (1 - y1), m.width, m.height * (y1 - y0)); if (dr && (a || b < n)) throw 0; D.addPage(p); ok = true; } catch {}
+    const q = Q[s], n = S[s].info.length, I = S[s].info, y0 = a ? I[a - 1].y1 + schnitt(I, a) : 0, y1 = b < n ? I[b - 1].y1 + schnitt(I, b) : 1; let ok = false;
+    if (q.b) try { q.pl ??= await L.PDFDocument.load(q.b, { updateMetadata: false }); Q.forEach((z) => { if (z.b === q.b) z.pl = q.pl; }); const [p] = await D.copyPages(q.pl, [q.i]), m = p.getCropBox(), dr = p.getRotation().angle % 360; if ((a || b < n) && !dr && !q.dreh) p.setCropBox(m.x, m.y + m.height * (1 - y1), m.width, m.height * (y1 - y0)); if ((dr || q.dreh) && (a || b < n)) throw 0; if (q.dreh) p.setRotation(L.degrees((dr + q.dreh) % 360)); D.addPage(p); ok = true; } catch {}
     if (!ok) { const { c } = await seite(q, 2200), im = await D.embedJpg(streifen(c, y0, y1, c.width, 0.8)), w = 595, h = (w * im.height) / im.width; D.addPage([w, h]).drawImage(im, { x: 0, y: 0, width: w, height: h }); }
   }
   return D.save();
 }
 /* Schnitt knapp unter dem letzten System des vorigen Stücks, damit die Überschrift beim neuen bleibt */
-const schnitt = (A, s, g) => { const n = A.find((x) => x.s === s && x.g === g), v = A.find((x) => x.s === s && x.g === g - 1); return Math.min(0.022, (n.y0 - v.y1) * 0.3); };
+export const schnitt = (I, g) => Math.min(0.022, (I[g].y0 - I[g - 1].y1) * 0.3);
