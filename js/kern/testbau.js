@@ -1,16 +1,17 @@
 /* Tests bauen: Regeln der Testarten am bayerischen Gymnasium, Aufträge an die KI, Antwort prüfen und in Form bringen.
-   Grundlage: Gymnasialschulordnung (BayGSO) §§ 21 bis 23 und die Hinweise des ISB zum Abitur ab 2026. Kommt ohne Oberfläche aus */
+   Grundlage: Gymnasialschulordnung (BayGSO) §§ 21 bis 23, geprüft im Dezember 2026, und die Hinweise des ISB zum Abitur ab 2026. Kommt ohne Oberfläche aus */
 import { lies } from './formel.js';
 
-/* Schlüssel: [Name, was sie ausmacht, erlaubte Minuten je Jahrgangsstufe] */
+/* Schlüssel: [Name, was sie ausmacht, erlaubte Minuten je Jahrgangsstufe]. In Deutsch darf eine Schulaufgabe ab der 8. Klasse länger dauern (§ 22 Abs. 5) */
+const lang = (j, fach) => j > 7 && /deutsch/i.test(fach || '');
 export const ARTEN = {
-  sa: ['Schulaufgabe', 'Angekündigt, großer Leistungsnachweis', (j) => (j > 11 ? [45, 60, 90] : j > 10 ? [45, 60] : [40, 45, 60])],
+  sa: ['Schulaufgabe', 'Angekündigt, großer Leistungsnachweis', (j, fach) => [...(j > 11 ? [45, 60, 90] : j > 10 ? [45, 60] : [40, 45, 60]), ...(lang(j, fach) ? [j > 11 ? 120 : 90] : [])]],
   ka: ['Kurzarbeit', 'Angekündigt, Stoff aus höchstens zehn Stunden', () => [20, 25, 30]],
   ex: ['Stegreifaufgabe', 'Unangekündigt, Stoff der letzten zwei Stunden', () => [10, 15, 20]],
   abi: ['Abituraufgabe', 'Umfang und Stil der schriftlichen Prüfung', () => [60, 90, 120, 180]],
 };
 const STANDARD = { sa: (j) => (j > 11 ? 90 : j > 10 ? 60 : 45), ka: () => 30, ex: () => 20, abi: () => 90 };
-export const minutenFuer = (art, j, m) => (ARTEN[art][2](j).includes(m) ? m : STANDARD[art](j));
+export const minutenFuer = (art, j, m, fach) => (ARTEN[art][2](j, fach).includes(m) ? m : STANDARD[art](j));
 export const artAus = (t = '') => (/abitur/i.test(t) ? 'abi' : /kurzarbeit/i.test(t) ? 'ka' : /stegreif|\bex\b/i.test(t) ? 'ex' : 'sa');
 /* Anteile der Anforderungsbereiche: I wiedergeben, II anwenden, III übertragen und beurteilen */
 export const STUFEN = {
@@ -32,7 +33,7 @@ const FAECHER = [
   [/religion|ethik|musik|kunst|psycho|philos/i, 'Mit einem kurzen Text oder einer genauen Beschreibung eines Werks arbeiten: Fachwissen darstellen, Material erschließen, eigene begründete Stellungnahme.', 'Religion, Ethik, Musik, Kunst'],
 ];
 const REGEL = {
-  sa: (j) => `Schulaufgabe (großer Leistungsnachweis, ${j > 11 ? 'höchstens 90' : 'höchstens 60'} Minuten). Umfasst den Stoff mehrerer Wochen und Grundwissen. Mehrere Aufgaben, die in sich schwerer werden.`,
+  sa: (j, fach) => `Schulaufgabe (großer Leistungsnachweis, ${lang(j, fach) ? 'in Deutsch auch länger als' : 'höchstens'} ${j > 11 ? 90 : 60} Minuten). Umfasst den Stoff mehrerer Wochen und Grundwissen. Mehrere Aufgaben, die in sich schwerer werden.`,
   ka: () => 'Kurzarbeit (angekündigt, höchstens 30 Minuten). Stoff aus höchstens zehn Unterrichtsstunden, zwei bis vier Aufgaben.',
   ex: () => 'Stegreifaufgabe (unangekündigt, höchstens 20 Minuten). Stoff der letzten zwei Unterrichtsstunden, zwei bis vier kurze Aufgaben, die ohne Vorbereitung lösbar sind.',
   abi: () => 'Aufgabe im Stil des bayerischen Abiturs ab 2026: zusammenhängende Aufgabengruppe mit vielen Teilaufgaben a, b, c, genaue Operatoren, BE nach jeder Teilaufgabe.',
@@ -46,7 +47,7 @@ export function auftrag(o) {
   const [n, [a, b, c], s] = STUFEN[o.stufe], be = Math.max(10, Math.round((o.min * (/deutsch/i.test(o.fach) ? 0.6 : 0.65)) / 5) * 5), f = FAECHER.filter(([r]) => !o.fach || r.test(o.fach)), sie = o.jgst > 10;
   return `Erstelle einen neuen Test für ein bayerisches Gymnasium, Jahrgangsstufe ${o.jgst}, so wie ihn eine erfahrene Lehrkraft stellen würde.
 
-Testart: ${REGEL[o.art](o.jgst)}
+Testart: ${REGEL[o.art](o.jgst, o.fach)}
 Arbeitszeit: ${o.min} Minuten, zusammen etwa ${be} BE (Bewertungseinheiten).${o.alt ? ' Zeigen die alten Tests einen anderen Maßstab für BE pro Minute, nimm diesen.' : ''} In der Zeit muss der Test zu schaffen sein.
 Schwierigkeit: ${n}. ${s} Anteile der BE: etwa ${a} % Wiedergeben (Bereich 1), ${b} % Anwenden (Bereich 2), ${c} % Übertragen und Beurteilen (Bereich 3).
 Fach: ${o.fach || `erkenne es am Material. Nimm genau einen Namen aus dieser Liste, wenn einer passt: ${o.faecher.join(', ') || 'noch leer'}. Sonst den üblichen Namen des Fachs`}.

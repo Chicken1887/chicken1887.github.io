@@ -28,12 +28,13 @@ export const steil = (elo) => 0.00368208 * Math.min(1.1, Math.max(0.65, 0.65 + (
 export const punkte = (cp, k = 0.00368208) => 1 / (1 + Math.exp(-k * Math.max(-MAX, Math.min(MAX, cp))));
 export const MATT = 100000;                              // Bewertungen ab 90000: Matt in (100000 - |x|) Zügen
 export const alsText = (cp) => (Math.abs(cp) > 90000 ? (Math.abs(cp) === MATT ? '#' : `${cp < 0 ? '-' : ''}M${MATT - Math.abs(cp)}`) : `${cp > 0 ? '+' : cp < 0 ? '−' : ''}${(Math.abs(cp) / 100).toFixed(1).replace('.', ',')}`);
-/* Genauigkeit wie bei Lichess: je Zug aus dem Verlust, je Partie Mittel aus gewichtetem und harmonischem Schnitt */
-const genauZug = (v) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * v * 100) - 3.1669 + 1));
+/* Genauigkeit: Chess.com hält die Formel geheim. Nachgemessen an echten Partien, die dort bewertet wurden (Dezember 2026, 120 zum Anpassen, 65 andere zur Probe):
+   Am besten passt der einfache Schnitt der Zugwerte von Lichess, gestreckt auf die Skala von Chess.com. Pro Partie bleiben im Schnitt etwa 3 Punkte Abstand */
+const genauZug = (v) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * v * 100) - 3.1669 + 1)), strecke = (m) => Math.max(0, Math.min(100, 2.11 * m - 108.6));
+export const FORMEL = 2;                                 // Fassung der Formel, steht als gf an jeder Partie. Ohne gf ist acc noch mit der alten gerechnet
 export function genauigkeit(ev) {
-  const w = [15, ...ev.slice(1)].map((c) => punkte(c) * 100), n = w.length - 1, g = Math.max(2, Math.min(8, Math.floor(n / 10))), F = [];
-  for (let i = 0; i < n; i++) { const a = Math.max(0, Math.min(i - g + 2, w.length - g)), x = w.slice(a, a + g), m = x.reduce((p, q) => p + q, 0) / x.length; F.push(Math.max(0.5, Math.min(12, Math.sqrt(x.reduce((p, q) => p + (q - m) ** 2, 0) / x.length)))); }
-  return [0, 1].map((s) => { const Z = []; for (let i = s; i < n; i += 2) { const v = (s ? w[i + 1] - w[i] : w[i] - w[i + 1]) / 100; Z.push([genauZug(Math.max(0, v)), F[i]]); } if (!Z.length) return null; const gw = Z.reduce((p, [a, f]) => p + a * f, 0) / Z.reduce((p, [, f]) => p + f, 0), hm = Z.length / Z.reduce((p, [a]) => p + 1 / Math.max(a, 1), 0); return Math.round((gw + hm) * 5) / 10; });
+  const w = [15, ...ev.slice(1)].map((c) => punkte(c));
+  return [0, 1].map((s) => { let n = 0, z = 0; for (let i = s; i < w.length - 1; i += 2) { z += genauZug(Math.max(0, s ? w[i + 1] - w[i] : w[i] - w[i + 1])); n++; } return n ? Math.round(strecke(z / n) * 10) / 10 : null; });
 }
 
 /* ---------- Eröffnungen ---------- */
@@ -52,7 +53,20 @@ export function gewinn(ch, feld, tiefe = 0) {
 }
 /* Größter Verlust, den die Seite, die gerade gezogen hat, auf einem Feld erleiden kann: [Wert, Feld, Figur] */
 function haengt(ch) { const c = andere(ch.turn()); let r = [0]; const S = new Set(ch.moves({ verbose: true }).filter((m) => m.captured).map((m) => m.to)); for (const z of ch.board()) for (const f of z) if (f && f.color === c && f.type !== 'k' && S.has(f.square)) { const g = gewinn(ch, f.square); if (g > r[0]) r = [g, f.square, f.type]; } return r; }
-const opfer = (ch, geschlagen) => { const [g, , t] = haengt(ch); return t && t !== 'p' && g - (geschlagen ? W[geschlagen] : 0) >= 2; };
+/* Echtes Opfer? Der Gegner darf eine Figur schlagen, und auch nach dem besten eigenen Zurückschlagen fehlt Material. Ein Tausch oder eine ohnehin verlorene Figur zählt nicht */
+const schlagen = (ch, feld) => ch.moves({ verbose: true }).filter((m) => m.to === feld && m.captured).sort((a, b) => (W[a.piece] || 99) - (W[b.piece] || 99))[0];
+const besterFang = (ch) => Math.max(0, ...[...new Set(ch.moves({ verbose: true }).filter((m) => m.captured).map((m) => m.to))].map((f) => gewinn(ch, f)));
+function opfer(vor, ch, m) {
+  const schon = m.captured ? W[m.captured] : 0, S = new Set(ch.moves({ verbose: true }).filter((x) => x.captured).map((x) => x.to));
+  for (const z of ch.board()) for (const f of z) {
+    if (!f || f.color !== m.color || 'pk'.includes(f.type) || !S.has(f.square) || gewinn(ch, f.square) - schon < 2) continue;
+    ch.move(schlagen(ch, f.square)); const zurueck = besterFang(ch); ch.undo(); if (W[f.type] - schon - zurueck < 2) continue;
+    if (f.square !== m.to && !rettbar(vor, f.square)) continue; return true;
+  }
+  return false;
+}
+/* Konnte die Figur auf dem Feld wegziehen, ohne dort verloren zu gehen? */
+const rettbar = (vor, feld) => vor.moves({ square: feld, verbose: true }).some((m) => { vor.move(m); const g = gewinn(vor, m.to); vor.undo(); return g - (m.captured ? W[m.captured] : 0) < 2; });
 const figuren = (ch) => ch.board().flat().filter((f) => f && !'pk'.includes(f.type)).length;
 export const phase = (ch, i) => { const n = figuren(ch); return n <= 6 ? 'e' : i < 20 && n > 10 ? 'o' : 'm'; };     // o Eröffnung, m Mittelspiel, e Endspiel
 /* Greift die Figur auf dem Feld zwei wertvolle Ziele an? */
@@ -85,6 +99,9 @@ function themen({ vor, nach, ich, i, cpVor, cpNach, epVor, epNach, best, antwort
   return T;
 }
 
+/* Ab welchem Abstand zum zweitbesten Zug ist ein Zug großartig? Chess.com ist bei schwächeren Spielern großzügiger, die Zahlen sind eigene Annahmen */
+const gross = (elo) => 0.2 + 0.1 * Math.max(0, Math.min(1, ((elo || 1200) - 800) / 1400));
+
 /* ---------- Eine Partie einordnen ----------
    p: { zuege: [san], w: { e }, b: { e }, uhr: [Sekunden], tc }, E: je Stellung { cp (Sicht der Seite am Zug), zug, cp2 } */
 export function einordnen(p, E) {
@@ -95,16 +112,16 @@ export function einordnen(p, E) {
     ev.push(weiss(i + 1)); best.push(e.zug || ''); if (theorie && b === undefined) theorie = false; if (theorie && b >= 0) name = b;
     const ep2 = e.cp2 === undefined ? null : punkte(e.cp2, k), wieder = letzter?.captured && m.captured && letzter.to === m.to;
     if (theorie) c = 't'; else if (anz === 1) c = 'z'; else {
-      const matt = ch.isCheckmate(), geopfert = !matt && verlust < 0.1 && opfer(ch, m.captured);
-      if (verlust <= 0.02 && geopfert && !m.promotion && epNach >= 0.45 && !wieder && (ep2 === null || e.cp2 < 700)) c = 'B';
-      else if (verlust <= 0.02 && ep2 !== null && !matt && !wieder && epVor >= 0.4 && ((epVor >= 0.7 && ep2 <= 0.58) || (epVor >= 0.42 && ep2 <= 0.32) || epVor - ep2 >= 0.25) && ist) c = 'G';
+      const matt = ch.isCheckmate(), geopfert = !matt && verlust < 0.1 && opfer(vor, ch, m);
+      if (verlust <= 0.02 && geopfert && !m.promotion && epNach >= 0.45 && !wieder && (ep2 === null || ep2 < 0.9)) c = 'B';
+      else if (verlust <= 0.02 && ep2 !== null && !matt && !wieder && epVor >= 0.4 && ((epVor >= 0.7 && ep2 <= 0.58) || (epVor >= 0.42 && ep2 <= 0.32) || epVor - ep2 >= gross(p[f].e)) && ist && !(m.captured && gewinn(vor, m.to) >= 2)) c = 'G';
       else if (ist || matt) c = 'b'; else if (verlust <= 0.02) c = 'a'; else if (geopfert && epNach >= 0.4 && verlust >= 0.02) c = 'k'; else if (verlust < 0.05) c = 'g'; else if (verlust < 0.1) c = 'u';
       else if (verlustDavor >= 0.1 && epVor >= 0.7 && epNach >= 0.35 && epNach < 0.7) c = 'v'; else c = verlust < 0.2 ? 'f' : 'p';
     }
     if (FEHLER.includes(c)) { const t = themen({ vor, nach: ch, ich: f, i, cpVor, cpNach, epVor, epNach, best: e.zug, antwort: n.zug, uhr: p.uhr?.[i], vorUhr: p.uhr?.[i - 2] ?? start, start, plus }); th[i] = t; }
     kat.push(c); verlustDavor = theorie ? 0 : verlust; letzter = m;
   });
-  const [eco, er] = name >= 0 ? buch.n[name].split('|') : ['', '']; return { ev, kat: kat.join(''), best: best.join(' '), th, eco, er, acc: genauigkeit(ev) };
+  const [eco, er] = name >= 0 ? buch.n[name].split('|') : ['', '']; return { ev, kat: kat.join(''), best: best.join(' '), th, eco, er, acc: genauigkeit(ev), gf: FORMEL };
 }
 export const zeitmass = (tc) => { const m = String(tc || '').match(/^(\d+)(?:\+(\d+))?$/); return m ? [+m[1], +(m[2] || 0)] : [0, 0]; };
 
@@ -138,7 +155,7 @@ const API = 'https://api.chess.com/pub/player/';
 async function hol(u) { let r; try { r = await fetch(u, { signal: AbortSignal.timeout(25000) }); } catch { throw { msg: 'Chess.com ist gerade nicht erreichbar.' }; } if (r.status === 404 || r.status === 410) throw { msg: 'Diesen Benutzer gibt es bei Chess.com nicht.' }; if (!r.ok) throw { msg: r.status === 429 ? 'Chess.com bittet um eine kurze Pause.' : 'Chess.com ist gerade nicht erreichbar.' }; return r.json(); }
 export const name_ = (t) => (String(t).trim().match(/(?:chess\.com\/(?:\w+\/)?(?:member|stats\/\w+(?:\/chess)?)\/)?@?([\w-]{2,30})\/?$/i) || [])[1]?.toLowerCase() || '';
 /* Puzzles: Chess.com nennt hier nur den höchsten und den niedrigsten Wert mit Datum, den aktuellen nicht */
-const puzzleAus = (t) => (t?.highest?.rating ? { hoch: t.highest.rating, hochAm: t.highest.date || 0, tief: t.lowest?.rating || 0 } : null);
+const puzzleAus = (t) => (t?.highest?.rating ? { hoch: t.highest.rating, hochAm: t.highest.date || 0, tief: t.lowest?.rating || 0, tiefAm: t.lowest?.date || 0 } : null);
 export async function spieler(n) { const [a, s] = [await hol(API + n), await hol(`${API + n}/stats`).catch(() => ({}))]; return { bilanz: Object.fromEntries(['rapid', 'blitz', 'bullet', 'daily'].map((k) => [k, s[`chess_${k}`]?.record]).filter((x) => x[1]).map(([k, r]) => [k, { S: r.win || 0, U: r.draw || 0, N: r.loss || 0 }])), name: a.url?.split('/').pop() || n, seit: a.joined, puzzle: puzzleAus(s.tactics), rush: s.puzzle_rush?.best?.score || 0, wert: Object.fromEntries(['rapid', 'blitz', 'bullet', 'daily'].map((k) => [k, s[`chess_${k}`]?.last?.rating]).filter((x) => x[1])), best: Object.fromEntries(['rapid', 'blitz', 'bullet', 'daily'].map((k) => [k, s[`chess_${k}`]?.best?.rating]).filter((x) => x[1])) }; }
 export const monate = async (n) => ((await hol(`${API + n}/games/archives`)).archives || []).map((u) => u.split('/').slice(-2).join('/')).reverse();
 const REMIS = ['agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient'];
@@ -163,6 +180,6 @@ export function statistik(L) {
     const best = Math.max(...p.ev.map((c) => (m.s ? -c : c))); if (best >= 300) { gewinnbar++; if (p.erg === 'S') verwertet++; }
     const f = (p.er || 'Unbekannt').split(':')[0], e = (E[f + p.ich] ||= { n: f, ich: p.ich, z: 0, S: 0, U: 0, N: 0, a: [] }); e.z++; e[p.erg]++; e.a.push(m.acc);
   }
-  return { n, zuege, K, KG, erg, acc: mittel(L.map((p) => meine(p).acc)), gegen: mittel(L.map((p) => meine(p).gegen)), farbe: Object.fromEntries(['w', 'b'].map((f) => [f, { ...farbe[f], n: farbe[f].a.length, acc: mittel(farbe[f].a) }])), phasen: Object.fromEntries(Object.entries(ph).map(([k, [s, z, f]]) => [k, z ? { acc: s / z, z, f } : null])), themen: Object.entries(T).sort((a, b) => b[1].length - a[1].length), eroeffnungen: Object.values(E).map((e) => ({ ...e, acc: mittel(e.a), q: (e.S + e.U / 2) / e.z })).sort((a, b) => b.z - a.z), gewinnbar, verwertet };
+  return { n, zuege, K, KG, erg, acc: mittel(L.map((p) => meine(p).acc)), gegen: mittel(L.map((p) => meine(p).gegen)), farbe: Object.fromEntries(['w', 'b'].map((f) => [f, { ...farbe[f], n: farbe[f].a.length, acc: mittel(farbe[f].a) }])), phasen: Object.fromEntries(Object.entries(ph).map(([k, [s, z, f]]) => [k, z ? { acc: strecke(s / z), z, f } : null])), themen: Object.entries(T).sort((a, b) => b[1].length - a[1].length), eroeffnungen: Object.values(E).map((e) => ({ ...e, acc: mittel(e.a), q: (e.S + e.U / 2) / e.z })).sort((a, b) => b.z - a.z), gewinnbar, verwertet };
 }
 export const phasen = (zuege) => { const ch = new Chess(); let s = ''; zuege.forEach((z, i) => { s += phase(ch, i); ch.move(z); }); return s; };
