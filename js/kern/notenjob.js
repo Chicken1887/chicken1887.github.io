@@ -6,8 +6,9 @@ import { konto } from './konto.js';
 import { kiJson } from './ki.js';
 import { wach } from './stoppuhr.js';
 import { leser, leserWeg, quelle, seite, lage, streifen, anfaenge, stuecke, tempoAus } from './notenpdf.js';
+import { istVideo, ausVideo, einstellungen, anwenden } from './notenvideo.js';
 export const MAXS = 150;
-/* { stand: 'liest' | 'fertig' | 'fehler', pannen: [Seite, Grund] …, name, t Text, p Anteil, rest Minuten, stueck, blatt (liegt schon in der Mappe), Q Quellen, S Seiten, A Systeme, O Stücke } */
+/* { stand: 'video' (Video wird durchsucht) | 'auswahl' (V: gefundene Bilder) | 'liest' | 'fertig' | 'fehler', pannen: [Seite, Grund] …, name, t Text, p Anteil, rest Minuten, stueck, blatt (liegt schon in der Mappe), Q Quellen, S Seiten, A Systeme, O Stücke } */
 let J = null, nr = 0; const hoerer = new Set(), sag = (t) => { J = J && { ...J, ...t }; hoerer.forEach((f) => f()); };
 export const auftrag = () => J;
 export function useAuftrag() { const [, s] = useState(0); useEffect(() => { const f = () => s((x) => x + 1); hoerer.add(f); return () => hoerer.delete(f); }, []); return J; }
@@ -32,7 +33,7 @@ async function bilden(Q, S, A, alt, ok) {
     sag({ t: O.length > 1 ? `Setzt die Noten zusammen: Stück ${i + 1} von ${O.length}` : 'Setzt die Noten zusammen', p: 0.93 + (0.07 * i) / O.length }); let l = null, fehler = ''; for (let v = 0; v < 2 && !l; v++) { if (v) leserWeg(); try { l = await leser({ art: 'stueck', systeme: o.teile.flatMap(([s, a, b]) => S[s].roh.slice(a, b)) }); fehler ||= l ? '' : 'Zusammensetzen ohne Ergebnis'; } catch (e) { console.warn('Noten', e); fehler = String(e?.message || e); } if (!ok()) return null; }      // beim zweiten Mal mit frischem Speicher
     if (!l) J.log?.push(`Zusammensetzen von Stück ${i + 1}: ${fehler}`);
     const [s, a, b] = o.teile[0], I = S[s].info; let bild = vor?.bild; if (!bild) { const { c } = await seite(Q[s], 1500); bild = streifen(c, a ? I[a - 1].y1 + 0.006 : Math.max(0, Math.min(I[0].y0 - 0.16, 0.03)), I[Math.min(b - 1, a + 1)].y1 + 0.02, 760); }
-    const e0 = l?.stimmen.flatMap((s) => s.noten.slice(0, 2)).map((e) => `${e.txo || ''} ${e.txt || ''}`).join(' ') || '', tempo = (vor?.l && !vor.l.ohneTempo && vor.l.tempo) || A[o.sys[0]].tempo || (l && !l.ohneTempo && l.tempo) || tempoAus(e0, true); aus.push({ ...o, titel: vor?.titel ?? o.titel, wer: vor?.wer ?? o.wer, an: vor?.an ?? true, l: l && { ...l, tempo: tempo || 90, ohneTempo: !tempo }, e: l && note(l, o), grund: l ? null : deutung({ message: fehler }), bild });
+    const e0 = l?.stimmen.flatMap((s) => s.noten.slice(0, 2)).map((e) => `${e.txo || ''} ${e.txt || ''}`).join(' ') || '', tempo = (vor?.l && !vor.l.ohneTempo && vor.l.tempo) || A[o.sys[0]].tempo || (l && !l.ohneTempo && l.tempo) || tempoAus(e0, true); aus.push({ ...o, titel: vor?.titel ?? o.titel, wer: vor?.wer ?? o.wer, an: vor?.an ?? true, l: l && { ...l, tempo: tempo || 90, ohneTempo: !tempo }, e: l && note(l, o), grund: l ? null : deutung({ message: fehler }), bild }); if (vor?.app) aus.push({ ...anwenden(aus.pop(), vor.app), app: vor.app });
   }
   return aus;
 }
@@ -66,11 +67,25 @@ function deutung(x) {
   if (/^Laden|fetch|network|import|Failed to load/i.test(m)) return ['Der Notenleser ließ sich nicht laden.', 'Prüf die Internetverbindung und versuch es noch einmal.'];
   return ['Beim Lesen ist ein unerwarteter Fehler passiert.', 'Versuch es noch einmal. Hilft das nicht, mach Bildschirmfotos der Seiten und lies die ein.'];
 }
-export async function starte(dateien, { stueck = '', blatt = '', mitKi = true } = {}) {
-  const ich = ++nr, ok = () => ich === nr && !!J, name = dateien[0].name; leserWeg(); J = { stand: 'liest', name, t: 'Öffnet die Datei …', p: 0, stueck, blatt, schl: [], pannen: [], log: [] }; sag({}); wach(true); const log = J.log, t00 = Date.now(), logt = (w, t) => { log.push(`${Math.round((Date.now() - t00) / 1000)} s ${w}: ${t}`); }; let Q0 = 0;
+/* Bildschirmaufnahme: erst die Seiten heraussuchen, dann wählt der Nutzer aus, dann läuft starte() wie bei Bildern */
+async function videoLesen(dateien, wahl) {
+  const ich = ++nr, ok = () => ich === nr && !!J, name = dateien.find(istVideo).name; leserWeg(); J = { stand: 'video', name, t: 'Sucht die Notenseiten im Video', p: 0, stueck: wahl.stueck || '', blatt: '', schl: [], pannen: [], log: [] }; sag({}); wach(true);
+  try { const V = []; for (const [i, f] of dateien.entries()) { const L = istVideo(f) ? await ausVideo(f, (p) => ok() && sag({ p: (i + p) / dateien.length }), ok) : [{ art: 'noten', datei: f }]; if (!L || !ok()) return; V.push(...L); }
+    sag({ stand: 'auswahl', V, p: 1, wahl: { ...wahl, name } }); if (!document.querySelector('dialog[open] .einlesen')) toast('Das Video ist durchsucht. Wähl bei Musik unter Noten aus, was gelesen wird.', { ms: 9000 });
+  } catch (x) { if (!ok()) return; console.warn('Notenvideo', x); const [grund, rat] = deutung(x); nr++; sag({ stand: 'fehler', grund, rat, dateien, wahl, log: `${name}\n${navigator.userAgent}\n${String(x?.message || x?.msg || x)}` }); } finally { if (ich === nr || J?.stand === 'fehler') wach(false); }
+}
+export const setzeBild = (i, art) => sag({ V: J.V.map((v, k) => (k === i ? { ...v, art } : v)) });
+/* Einstellungen gehören zur Seite davor. Die Leiste der App über der ersten Seite kommt zuletzt dran, falls die eigenen Bilder nichts sagen */
+export function ausgewaehlt() { const D = [], E = []; let leiste = null; for (const v of J.V) if (v.art === 'noten') { D.push(v.datei); if (v.leiste) leiste ??= { seite: D.length - 1, url: v.leiste }; } else if (v.art === 'einst') E.push({ seite: Math.max(0, D.length - 1), url: v.gross }); return starte(D, { ...J.wahl, einst: [...(leiste ? [leiste] : []), ...E.slice(-11)] }); }
+async function einstLesen(O, einst, ok) {
+  for (const [i, o] of O.entries()) { const [a, b] = [i ? o.teile[0][0] : 0, o.teile.at(-1)[0]], B = einst.filter((e) => e.seite >= a && e.seite <= b).map((e) => e.url); if (!B.length || !o.l) continue; const app = await einstellungen(B); if (!ok()) return; O[i] = { ...anwenden(o, app), app }; }
+}
+export async function starte(dateien, { stueck = '', blatt = '', mitKi = true, name: heisst, einst = [] } = {}) {
+  if (dateien.some(istVideo)) return videoLesen(dateien, { stueck, mitKi });
+  const ich = ++nr, ok = () => ich === nr && !!J, name = heisst || dateien[0].name; leserWeg(); J = { stand: 'liest', name, t: 'Öffnet die Datei …', p: 0, stueck, blatt, schl: [], pannen: [], log: [] }; sag({}); wach(true); const log = J.log, t00 = Date.now(), logt = (w, t) => { log.push(`${Math.round((Date.now() - t00) / 1000)} s ${w}: ${t}`); }; let Q0 = 0;
   try {
     const Q = await quelle(dateien); if (!ok()) return; Q0 = Q.length; if (Q.length > MAXS) throw { msg: `Das sind ${Q.length} Seiten. Höchstens ${MAXS} auf einmal, teile die PDF vorher auf.` };
-    cacheSetze('notenauftrag', { dateien, stueck, blatt, mitKi, name, u: Date.now() }); const S = [], N = Q.length, K = Q.map((q) => ['noten', RECHNER, q.datei.name, q.datei.size, q.datei.lastModified || 0, q.i].join('|')); sag({ schl: K }); let tFeld = 0, tZeile = 0, nZeilen = 10;      // gemessene Zeiten für ein Bildfeld und eine Notenzeile, daraus die Restzeit
+    cacheSetze('notenauftrag', { dateien, stueck, blatt, mitKi, name, einst, u: Date.now() }); const S = [], N = Q.length, K = Q.map((q) => ['noten', RECHNER, q.datei.name, q.datei.size, q.datei.lastModified || 0, q.i].join('|')); sag({ schl: K }); let tFeld = 0, tZeile = 0, nZeilen = 10;      // gemessene Zeiten für ein Bildfeld und eine Notenzeile, daraus die Restzeit
     for (const [i, q] of Q.entries()) {
       const wo = N > 1 ? `Seite ${i + 1} von ${N}` : 'Liest die Noten', da = await cacheHole(K[i]); if (!ok()) return; let s, roh; if (da) { q.dreh = da.d; roh = da.roh; s = await seite(q); }
       else {
@@ -84,10 +99,10 @@ export async function starte(dateien, { stueck = '', blatt = '', mitKi = true } 
     const A = anfaenge(S); if (!A.length) throw J.pannen.some((p) => p[1] !== 'Keine Notenzeilen gefunden') ? { roh: log.join(' ') } : { msg: 'Auf keiner Seite sind Notenzeilen zu erkennen.', rat: 'Es braucht gedruckte Noten mit fünf durchgehenden Linien. Bei Fotos hilft es, die Seite von oben, bei gutem Licht und ohne Rand zu fotografieren. Handschrift und reine Tabulatur kann der Leser nicht.' };
     const L = A.map((g, i) => ({ g, i })).filter(({ g }) => (g.start && (!g.titel || (!g.tempo && !S[g.s].text.length))) || (!g.start && g.punkte >= 2 && g.unsicher && g.text >= 4));
     if (mitKi && konto() && L.length) try { sag({ t: 'Liest Titel und Tempo …', p: 0.92, rest: 0 }); for (const x of L.slice(0, 40)) { const { c } = await seite(Q[x.g.s], 1500); x.bild = streifen(c, Math.max(x.g.von, x.g.y0 - 0.22), x.g.y0 + 0.01, 900); } await titelLesen(L.slice(0, 40), ok); for (const x of L) { if (x.titel) { x.g.start = true; x.g.titel ||= x.titel; x.g.wer ||= x.wer; } if (x.tempo) x.g.tempo ||= x.tempo; } } catch { toast('Titel und Tempo konnte die KI gerade nicht lesen. Du kannst sie eintippen.', { art: 'warn', ms: 6000 }); }
-    if (!ok()) return; const O = await bilden(Q, S, A, [], ok); if (!O || !ok()) return; sag({ stand: 'fertig', Q, S, A, O, p: 1, t: '', kopf: [`${name}, ${Q0} Seiten`, navigator.userAgent] }); wach(false); leserWeg();
+    if (!ok()) return; const O = await bilden(Q, S, A, [], ok); if (!O || !ok()) return; if (einst.length && mitKi && konto()) try { sag({ t: 'Liest die Einstellungen der App …', p: 0.99, rest: 0 }); await einstLesen(O, einst, ok); if (!ok()) return; } catch { toast('Die Einstellungen der App konnte die KI gerade nicht lesen. Du siehst ihre Bilder unten und kannst das Tempo eintippen.', { art: 'warn', ms: 8000 }); } sag({ stand: 'fertig', einst, Q, S, A, O, p: 1, t: '', kopf: [`${name}, ${Q0} Seiten`, navigator.userAgent] }); wach(false); leserWeg();
     if (!document.querySelector('dialog[open] .einlesen')) toast('Die Noten sind fertig gelesen. Du findest sie bei Musik unter Noten.', { ms: 9000 });
   } catch (x) { if (ich !== nr) return; console.warn('Noten einlesen', x); const [grund, rat] = deutung(x); logt('Ende', String(x?.roh || x?.message || x?.msg || x)); nr++; leserWeg(); wach(false); await cacheWeg('notenauftrag');
-    sag({ stand: 'fehler', grund, rat, dateien, wahl: { stueck, blatt, mitKi }, log: [`${name}, ${Q0} Seiten, ${dateien.map((f) => `${f.type || 'ohne Typ'} ${Math.round(f.size / 1024)} KB`).join(', ')}`, navigator.userAgent, ...log].join('\n') }); if (!document.querySelector('dialog[open] .einlesen')) toast(`${name}: ${grund}`, { art: 'warn', ms: 9000 }); }
+    sag({ stand: 'fehler', grund, rat, dateien, wahl: { stueck, blatt, mitKi, name: heisst, einst }, log: [`${name}, ${Q0} Seiten, ${dateien.map((f) => `${f.type || 'ohne Typ'} ${Math.round(f.size / 1024)} KB`).join(', ')}`, navigator.userAgent, ...log].join('\n') }); if (!document.querySelector('dialog[open] .einlesen')) toast(`${name}: ${grund}`, { art: 'warn', ms: 9000 }); }
 }
 /* Ein Stück, das sich nicht zusammensetzen ließ, noch einmal versuchen */
 export async function nochmal(i) { const { Q, S, A, O } = J, ich = nr; leserWeg(); sag({ stand: 'liest', t: 'Setzt die Noten zusammen', p: 0.93, rest: 0 }); const N = await bilden(Q, S, A, O.filter((_, k) => k !== i), () => ich === nr); if (N) sag({ stand: 'fertig', O: N }); leserWeg(); }

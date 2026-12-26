@@ -392,3 +392,6 @@ textarea.ttipp,.ttipp{display:block;position:relative;z-index:1;width:100%;min-h
 .heim .tuer,.heim .iz{opacity:0}.heim .tuer{transition:opacity .35s}.heim .da-schneemann .tuer,.heim .schnarcht .iz{opacity:1}.heim .fahne{rotate:90deg;transition:rotate .4s}.heim .da-schneemann .f-schneemann,.heim .da-katze .f-katze,.heim .da-eule .f-eule{rotate:0deg}
 .heim .z{stroke:light-dark(#6f6a86,#d9d6ea);opacity:0;transform-box:fill-box;transform-origin:center}.heim .schnarcht .z{animation:izz 4.8s steps(40) infinite}@keyframes izz{0%{opacity:0;translate:0 0;scale:.6}15%,75%{opacity:1}100%{opacity:0;translate:14px -30px;scale:1.5}}
 @media(prefers-reduced-motion:reduce){.heim *{animation:none!important;transition:none!important}}
+/* Notenvideo: gefundene Bilder und Einstellungen der App */
+.vbilder{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;align-items:end}.vbilder div{display:grid;gap:6px;min-width:0}.vbilder img{width:100%;max-height:240px;object-fit:contain;border-radius:10px;background:var(--fl2)}.vbilder .aus img{opacity:.35}
+.appl{display:grid;gap:4px}.appl div{display:grid;grid-template-columns:120px 1fr auto;gap:10px;align-items:center;min-height:32px}.appl div span:first-child{color:var(--leise);font-size:14px}
