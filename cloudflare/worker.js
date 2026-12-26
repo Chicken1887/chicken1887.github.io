@@ -1,9 +1,9 @@
-/* Tagwerk-Worker, Version 8. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
+/* Tagwerk-Worker, Version 9. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
    die einen geheimen Schlüssel brauchen oder keinen direkten Zugriff aus dem Browser erlauben.
    Schlüssel stehen NIE in diesem Code, sondern unter Settings > Variables and Secrets.
 
    Bindings:  AI        Workers AI (gibt es schon)
-              SPEICHER  KV-Namespace, für Mitteilungen, die Prüfung bei geschlossener Seite und das KI-Kontingent der Freunde
+              SPEICHER  KV-Namespace, für Mitteilungen, die Prüfung bei geschlossener Seite und die Zählung der Neurons
    Secrets:   ERLAUBT   Konto-IDs, die den Worker benutzen dürfen, mit Komma getrennt (steht in Tagwerk unter Einstellungen)
               CLAUDE_KEY  Schlüssel aus der Claude Console. Nur für Konten in ERLAUBT, nie für Freunde. Antwortet dann zuerst
               GROQ_KEY, OPENROUTER_KEY, NVIDIA_KEY, GEMINI_KEY   weitere KI-Anbieter, alle freiwillig
@@ -19,13 +19,14 @@ const GAST = { ki: 40, hole: 1500, hoer: 10 };          // dasselbe für Freunde
 const ANTEIL = 40, NEURONS = 100 * ANTEIL, ANTWORTEN = 10 * ANTEIL, PLAETZE = 20;   // Anfragen pro Konto und Tag (ungefähr, zählt je Server)
 
 const JWKS = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
-const kopf = { 'Access-Control-Allow-Origin': SEITE, 'Access-Control-Allow-Headers': 'authorization,content-type,x-einladung', 'Access-Control-Allow-Methods': 'GET,POST', 'Access-Control-Max-Age': '86400', 'Access-Control-Expose-Headers': 'X-Anbieter,X-Modell', Vary: 'Origin' };
+const kopf = { 'Access-Control-Allow-Origin': SEITE, 'Access-Control-Allow-Headers': 'authorization,content-type,x-einladung', 'Access-Control-Allow-Methods': 'GET,POST', 'Access-Control-Max-Age': '86400', 'Access-Control-Expose-Headers': 'X-Anbieter,X-Modell,X-Rest', Vary: 'Origin' };
 const antwort = (j, status = 200) => Response.json(j, { status, headers: kopf });
 const krach = (fehler, status = 400, text) => Object.assign(new Error(fehler), { fehler, status, text });
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const zu64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const json = (s) => JSON.parse(dec.decode(b64(s)));
+const GEMMA = '@cf/google/gemma-4-26b-a4b-it', GPT = '@cf/openai/gpt-oss-120b';
 const ids = (s) => String(s || '').split(/[\s,;]+/).filter(Boolean);
 
 /* ---------- Anmeldung: Token von Firebase prüfen (Unterschrift, Projekt, Ablauf) ---------- */
@@ -58,20 +59,30 @@ async function gastStand(env) {
   const heute = new Date().toISOString().slice(0, 10); if (gz.tag !== heute) gz = { tag: heute, n: 0, a: 0 };
   const x = await env.SPEICHER?.get('gast:' + heute, 'json'); if (x) gz = { tag: heute, n: Math.max(gz.n, x.n), a: Math.max(gz.a, x.a) }; return gz;
 }
-/* Neurons aus Tokens: 9.091 je Million gelesen, 27.273 je Million geschrieben (Gemma 4), Whisper 46,63 je Minute */
-const neurons = (rein, raus) => (rein * 9091 + raus * 27273) / 1e6;
+/* Neurons je Million Tokens, gelesen und geschrieben (Preisliste von Workers AI). Whisper 46,63 je Minute Ton */
+const PREIS = { [GEMMA]: [9091, 27273], [GPT]: [31818, 68182] };
+const neurons = (rein, raus, m = GEMMA) => (rein * PREIS[m][0] + raus * PREIS[m][1]) / 1e6, tonNeurons = (ton) => 46.63 * Math.max(0.2, (ton.length * 0.75 * 8) / 32000 / 60);
 async function bucht(env, n) { gz.n += n; gz.a++; await env.SPEICHER.put('gast:' + gz.tag, JSON.stringify({ n: Math.round(gz.n * 10) / 10, a: gz.a }), { expirationTtl: 2 * 86400 }).catch(() => {}); }
 async function gastDarf(env) {
   if (!env.SPEICHER) throw krach('einrichten', 501, 'Die KI für Freunde ist noch nicht eingerichtet. Kurze Fragen gehen trotzdem.');
   const s = await gastStand(env); if (s.n >= NEURONS || s.a >= ANTWORTEN) throw krach('voll', 429, 'Das KI-Kontingent für alle Freunde ist heute aufgebraucht. Kurze Fragen gehen weiter, alles andere wieder ab ein oder zwei Uhr nachts.');
 }
 
+/* ---------- Eigener Verbrauch bei Workers AI. Cloudflare schenkt dem Konto 10.000 Neurons am Tag und zählt um 00:00 UTC neu.
+   Freunde stehen schon unter gast:, hier kommt nur dazu, was das eigene Konto benutzt. Ein Schreibvorgang je Antwort ---------- */
+const GRENZE = 10000; let ez = { tag: '', n: 0, a: 0 };
+async function eigenStand(env) {
+  const tag = new Date().toISOString().slice(0, 10); if (ez.tag !== tag) ez = { tag, n: 0, a: 0 };
+  const x = await env.SPEICHER?.get('neurons:' + tag, 'json').catch(() => null); if (x && ez.tag === tag) ez = { tag, n: Math.max(ez.n, x.n), a: Math.max(ez.a, x.a) }; return ez;
+}
+async function bucheEigen(env, n) { await eigenStand(env); ez.n += n; ez.a++; await env.SPEICHER?.put('neurons:' + ez.tag, JSON.stringify({ n: Math.round(ez.n * 10) / 10, a: ez.a }), { expirationTtl: 2 * 86400 }).catch(() => {}); }
+async function verbrauch(env) { const e = await eigenStand(env), g = await gastStand(env); return { tag: e.tag, neurons: Math.min(GRENZE, Math.round(e.n + g.n)), freunde: Math.round(g.n), antworten: e.a + g.a, grenze: GRENZE, gespeichert: !!env.SPEICHER }; }
+
 /* ---------- KI: ein Anbieter nach dem anderen, bis einer antwortet ---------- */
-const GEMMA = '@cf/google/gemma-4-26b-a4b-it';
 const KETTE = [
   { n: 'Claude', key: 'CLAUDE_KEY', eigen: true, privat: true, m: { stark: ['claude-sonnet-5-6'], schnell: ['claude-haiku-5-5'], bild: ['claude-sonnet-5-6'] } },
   { n: 'Groq', key: 'GROQ_KEY', privat: true, proMinute: 7800, bilder: 3, url: 'https://api.groq.com/openai/v1/chat/completions', m: { stark: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b'], schnell: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'], bild: ['qwen/qwen3.8-27b'] } },
-  { n: 'Cloudflare', privat: true, m: { stark: [GEMMA, '@cf/openai/gpt-oss-120b'], schnell: [GEMMA], bild: [GEMMA] } },
+  { n: 'Cloudflare', privat: true, m: { stark: [GEMMA, GPT], schnell: [GEMMA], bild: [GEMMA] } },
   { n: 'OpenRouter', key: 'OPENROUTER_KEY', url: 'https://openrouter.ai/api/v1/chat/completions', m: { stark: ['openrouter/free'], schnell: ['openrouter/free'], bild: ['openrouter/free'] } },
   { n: 'NVIDIA', key: 'NVIDIA_KEY', url: 'https://integrate.api.nvidia.com/v1/chat/completions', m: { stark: ['openai/gpt-oss-120b'], schnell: ['openai/gpt-oss-20b'] } },
   { n: 'Gemini', key: 'GEMINI_KEY', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', m: { stark: ['gemini-flash-latest'], schnell: ['gemini-flash-lite-latest'], bild: ['gemini-flash-latest'] } },
@@ -101,7 +112,7 @@ async function claude(env, model, messages, { tok, strom, stufe, suche }) {
     flush(x) { if (Q.size) x.enqueue(`data: ${JSON.stringify({ quellen: liste() })}\n\n`); x.enqueue('data: [DONE]\n\n'); },
   })).pipeThrough(new TextEncoderStream());
 }
-async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, strom, suche, privat, modell: wunsch }, gast, ctx, frei, Z) {
+async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, strom, suche, privat, modell: wunsch, zuerst }, gast, ctx, frei, Z) {
   if (gast) await gastDarf(env);
   if (!Array.isArray(verlauf) || !verlauf.length || verlauf.length > 40) throw krach('anfrage');
   let n = 0, bilder = 0;
@@ -113,18 +124,20 @@ async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, str
   });
   if (n > (gast ? 45000 : 110000) || bilder > 4) throw krach('gross', 413);
   const art = bilder ? 'bild' : ['stark', 'schnell'].includes(stufe) ? stufe : 'schnell', tok = Math.min(8000, Math.max(50, +max || 3000)), t = Math.min(1.5, Math.max(0, +warm || 0)); let voll = 0, alle = 0;
-  for (const a of KETTE) {
+  /* zuerst: Groq oder Cloudflare, vom Nutzer gewählt. Fällt er aus, geht es in der üblichen Reihenfolge weiter */
+  for (const a of !gast && ['Groq', 'Cloudflare'].includes(zuerst) ? [...KETTE].sort((x, y) => (y.n === zuerst) - (x.n === zuerst)) : KETTE) {
     if (!da(env, a) || (gast && a.key) || (a.eigen && !frei) || (privat && !a.privat) || bilder > (a.bilder || 4)) continue;
     /* Groq zählt Frage und Antwort zusammen pro Minute. Was nicht hineinpasst, geht gleich an den nächsten */
     const platz = a.proMinute ? a.proMinute - Math.ceil(n / 3) - bilder * 2048 : tok; if (platz < Math.min(tok, 700)) continue;
     for (const modell of gast ? [GEMMA] : a.eigen && art !== 'schnell' && CLAUDE[wunsch] ? [CLAUDE[wunsch]] : a.m[art] || []) {
       alle++; const k = a.n + modell; if ((pause.get(k) || 0) > Date.now()) { voll++; continue; }
       try {
-        let r;
+        let r, rest = '';
         if (a.eigen) { try { Z('claude'); if (suche) Z('suche'); } catch (e) { throw Object.assign(e, { voll: true }); } try { r = await claude(env, modell, messages, { tok, strom, stufe: art, suche: suche === true }); } catch (e) { if (e.warte) pause.set(k, Date.now() + Math.min(e.warte, 3600) * 1000); throw e; } } else if (!a.key) r = await env.AI.run(modell, { messages, max_completion_tokens: tok, temperature: t, ...(strom ? { stream: true } : {}), ...(modell === GEMMA ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
         else {
           const q = await fetch(a.url, { method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env[a.key], ...(a.n === 'OpenRouter' ? { 'HTTP-Referer': SEITE, 'X-Title': 'Tagwerk' } : {}) }, body: JSON.stringify({ model: modell, messages, max_tokens: Math.min(tok, platz), temperature: t, ...(strom ? { stream: true } : {}), ...(/gpt-oss/.test(modell) ? { reasoning_effort: 'low' } : a.n === 'Groq' && /qwen/.test(modell) ? { reasoning_effort: 'none' } : {}) }) });
           if (!q.ok) { if (q.status === 413 || q.status === 400) throw new Error(`${a.n} ${q.status}`); const w = +q.headers.get('retry-after') || (q.status === 429 ? 60 : 300); pause.set(k, Date.now() + Math.min(w, 3600) * 1000); throw Object.assign(new Error(`${a.n} ${q.status}`), { voll: q.status === 429 }); }
+          if (a.n === 'Groq' && q.headers.get('x-ratelimit-limit-requests')) rest = `${q.headers.get('x-ratelimit-remaining-requests')}/${q.headers.get('x-ratelimit-limit-requests')}`;      // Anfragen am Tag für dieses Modell
           r = strom ? q.body : await q.json();
         }
         const rein = n / 3.2 + bilder * 1200;
@@ -132,14 +145,19 @@ async function ki(env, { verlauf, stufe = 'schnell', max = 3000, warm = 0.4, str
           let raus = 0, fertig; const zu = new Promise((ok) => { fertig = ok; }), t2 = new TransformStream({ transform(c, x) { for (const y of c) if (y === 10) raus += 0.5; x.enqueue(c); }, flush() { fertig(); } });      // je Token eine Zeile und eine Leerzeile
           ctx?.waitUntil(Promise.race([zu, pause_(25000)]).then(() => bucht(env, neurons(rein, Math.max(raus, 60))))); r = r.pipeThrough(t2);
         }
-        if (strom && r instanceof ReadableStream) return new Response(r, { headers: { ...kopf, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Anbieter': a.n, 'X-Modell': modell } });
-        const text = a.eigen ? r.text : inhalt(r); if (gast) await bucht(env, neurons(r?.usage?.prompt_tokens || rein, r?.usage?.completion_tokens || text.length / 3.2)); if (text.trim()) return { text, anbieter: a.n, modell: r?.model || modell, ...(r?.quellen?.length ? { quellen: r.quellen } : {}) }; throw new Error('leer');
-      } catch (e) { const m = String(e?.message || e); if (e.voll || /3036|neuron|daily free/i.test(m)) { voll++; if (!a.key) pause.set(k, Date.now() + 9e5); } console.log(a.n, modell, m.slice(0, 160)); }
+        if (!gast && !a.key && strom && r instanceof ReadableStream) {
+          let raus = 0, ende = '', aus = false, zuletzt = Date.now(); const d = new TextDecoder(), t2 = new TransformStream({ transform(c, x) { zuletzt = Date.now(); for (const y of c) if (y === 10) raus += 0.5; ende = (ende + d.decode(c, { stream: true })).slice(-1500); x.enqueue(c); }, flush() { aus = true; } });
+          /* Bucht am Ende des Stroms oder 8 Sekunden nach dem letzten Stück, falls die Seite vorher geschlossen wurde */
+          ctx?.waitUntil((async () => { while (!aus && Date.now() - zuletzt < 8000) await pause_(700); const u = (k) => +([...ende.matchAll(new RegExp(`"${k}":\\s*(\\d+)`, 'g'))].at(-1)?.[1] || 0); await bucheEigen(env, neurons(u('prompt_tokens') || rein, u('completion_tokens') || Math.max(raus, 30), modell)); })()); r = r.pipeThrough(t2);
+        }
+        if (strom && r instanceof ReadableStream) return new Response(r, { headers: { ...kopf, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Anbieter': a.n, 'X-Modell': modell, ...(rest ? { 'X-Rest': rest } : {}) } });
+        const text = a.eigen ? r.text : inhalt(r); if (gast) await bucht(env, neurons(r?.usage?.prompt_tokens || rein, r?.usage?.completion_tokens || text.length / 3.2)); else if (!a.key) { const p = bucheEigen(env, neurons(r?.usage?.prompt_tokens || rein, r?.usage?.completion_tokens || text.length / 3.2, modell)); if (ctx) ctx.waitUntil(p); else await p; } if (text.trim()) return { text, anbieter: a.n, modell: r?.model || modell, ...(rest ? { rest } : {}), ...(r?.quellen?.length ? { quellen: r.quellen } : {}) }; throw new Error('leer');
+      } catch (e) { const m = String(e?.message || e); if (e.voll || /3036|neuron|daily free/i.test(m)) { voll++; if (!a.key) { pause.set(k, Date.now() + 9e5); if (!gast && /3036|neuron|daily free/i.test(m)) await bucheEigen(env, Math.max(0, GRENZE - ez.n)); } } console.log(a.n, modell, m.slice(0, 160)); }
     }
   }
   throw krach(alle && voll === alle ? 'voll' : 'ki', alle && voll === alle ? 429 : 502);
 }
-async function hoer(env, { ton }, gast) { if (gast) await gastDarf(env); if (!env.AI) throw krach('einrichten', 501); if (typeof ton !== 'string' || ton.length > 9e6) throw krach('gross', 413); const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio: ton, language: 'de' }); if (gast) await bucht(env, 46.63 * Math.max(0.2, (ton.length * 0.75 * 8) / 32000 / 60)); return { text: String(r?.text || '').trim() }; }
+async function hoer(env, { ton }, gast) { if (gast) await gastDarf(env); if (!env.AI) throw krach('einrichten', 501); if (typeof ton !== 'string' || ton.length > 9e6) throw krach('gross', 413); const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio: ton, language: 'de' }); await (gast ? bucht : bucheEigen)(env, tonNeurons(ton)); return { text: String(r?.text || '').trim() }; }
 
 /* ---------- Seiten holen, die der Browser nicht direkt lesen darf. Nur diese Adressen, Kalender nur für freigeschaltete Konten ---------- */
 const OFFEN = [['efa.mvv-muenchen.de', /^\/(ng\/)?XML_/, 20], ['www.tagesschau.de', /^\/(api2u\/|.*\.xml$)/, 240], ['trends.google.com', /^\/trending\/rss/, 900], ['www.youtube.com', /^\/(feeds\/videos\.xml|@[^/]+$)/, 600], ['www.netzwelt.de', /^\/rss\//, 900], ['www.heise.de', /^\/rss\//, 900], ['www.br.de', /\.(rss|xml)$/, 900], ['www.spiegel.de', /\.rss$/, 600], ['www.kicker.de', /rss|\.xml/, 600],
@@ -299,7 +317,7 @@ async function pruefung(env, { ab }) { const a = await env.SPEICHER?.get('pruefu
 export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: kopf });
-    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 8, claude: !!env.CLAUDE_KEY && !!ids(env.ERLAUBT).length, freunde: !!codes(env).length, freundeKi: !!codes(env).length && !!env.SPEICHER && !!env.AI, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a) && (!a.eigen || ids(env.ERLAUBT).length)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
+    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 9, claude: !!env.CLAUDE_KEY && !!ids(env.ERLAUBT).length, freunde: !!codes(env).length, freundeKi: !!codes(env).length && !!env.SPEICHER && !!env.AI, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a) && (!a.eigen || ids(env.ERLAUBT).length)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
     if (req.headers.get('Origin') !== SEITE) return antwort({ fehler: 'seite' }, 403);
     try {
       const uid = await konto((req.headers.get('Authorization') || '').replace(/^Bearer /, '')); if (!uid) throw krach('login', 401);
@@ -309,7 +327,7 @@ export default {
       const privat = () => { if (!frei) throw krach('konto', 403, 'Trag zuerst deine Konto-ID im Worker unter ERLAUBT ein.'); };
       const Z = (a) => zaehle(uid, a, gast);
       if (gast && !['ki', 'hoer', 'hole', 'untis', 'gast'].includes(pfad)) throw krach('konto', 403, 'Das gibt es auf dieser Seite nicht.');
-      if (pfad === 'gast') { Z('hole'); const s = await gastStand(env); r = { ok: true, untis: !!untisDaten(env.UNTIS), ki: !!env.SPEICHER && !!env.AI, anteil: Math.min(100, Math.round(Math.max(s.n / NEURONS, s.a / ANTWORTEN) * 100)), plaetze: PLAETZE, belegt: gaeste?.size || 0 }; } else if (pfad === '') { Z('ki'); const bl = Array.isArray(b?.bilder) ? b.bilder : []; if (typeof b?.text !== 'string' || !b.text) throw krach('anfrage'); r = await ki(env, { verlauf: [{ role: 'user', content: bl.length ? [{ type: 'text', text: b.text }, ...bl.map((url) => ({ type: 'image_url', image_url: { url } }))] : b.text }], stufe: 'stark', max: 8000, warm: 0.3 }); } else if (pfad === 'ki') { Z('ki'); r = await ki(env, b, gast, ctx, frei, Z); } else if (pfad === 'hoer') { Z('hoer'); r = await hoer(env, b, gast); } else if (pfad === 'hole') { Z('hole'); r = await hole(env, b, gast ? 'gast' : frei); } else if (pfad === 'youtube') { Z('youtube'); r = await youtube(env, b); } else if (pfad === 'garmin') { privat(); Z('garmin'); r = await garmin(env, b); } else if (pfad === 'pruefung') { privat(); Z('push'); r = await pruefung(env, b); } else if (pfad === 'untis') { if (!gast) privat(); Z('hole'); r = await untis(env, b); } else if (pfad === 'instagram') { privat(); Z('garmin'); r = await instagram(env); } else if (/^push\/(an|aus|plan|test)$/.test(pfad)) { privat(); Z('push'); r = await push(env, uid, pfad.slice(5), b); } else throw krach('anfrage', 404);
+      if (pfad === 'gast') { Z('hole'); const s = await gastStand(env); r = { ok: true, untis: !!untisDaten(env.UNTIS), ki: !!env.SPEICHER && !!env.AI, anteil: Math.min(100, Math.round(Math.max(s.n / NEURONS, s.a / ANTWORTEN) * 100)), plaetze: PLAETZE, belegt: gaeste?.size || 0 }; } else if (pfad === '') { Z('ki'); const bl = Array.isArray(b?.bilder) ? b.bilder : []; if (typeof b?.text !== 'string' || !b.text) throw krach('anfrage'); r = await ki(env, { verlauf: [{ role: 'user', content: bl.length ? [{ type: 'text', text: b.text }, ...bl.map((url) => ({ type: 'image_url', image_url: { url } }))] : b.text }], stufe: 'stark', max: 8000, warm: 0.3 }); } else if (pfad === 'ki') { Z('ki'); r = await ki(env, b, gast, ctx, frei, Z); } else if (pfad === 'hoer') { Z('hoer'); r = await hoer(env, b, gast); } else if (pfad === 'hole') { Z('hole'); r = await hole(env, b, gast ? 'gast' : frei); } else if (pfad === 'youtube') { Z('youtube'); r = await youtube(env, b); } else if (pfad === 'garmin') { privat(); Z('garmin'); r = await garmin(env, b); } else if (pfad === 'verbrauch') { privat(); Z('hole'); r = await verbrauch(env); } else if (pfad === 'pruefung') { privat(); Z('push'); r = await pruefung(env, b); } else if (pfad === 'untis') { if (!gast) privat(); Z('hole'); r = await untis(env, b); } else if (pfad === 'instagram') { privat(); Z('garmin'); r = await instagram(env); } else if (/^push\/(an|aus|plan|test)$/.test(pfad)) { privat(); Z('push'); r = await push(env, uid, pfad.slice(5), b); } else throw krach('anfrage', 404);
       return r instanceof Response ? r : antwort(r);
     } catch (e) { if (!e?.fehler) console.log(String(e?.message || e).slice(0, 200)); return antwort({ fehler: e?.fehler || 'intern', ...(e?.text ? { text: e.text } : {}) }, e?.status || 500); }
   },

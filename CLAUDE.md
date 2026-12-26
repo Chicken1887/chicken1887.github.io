@@ -21,6 +21,8 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 4. **Gespeicherte Daten nie unbrauchbar machen.** Sammlungen und Felder nicht umbenennen oder anders deuten. Neue Felder müssen fehlen dürfen. Die Zahl hinter einer Sammlung in `S` (`js/kern/store.js`) nie ändern.
 5. **Kein Build-Schritt**, kein npm, kein Framework außer dem mitgelieferten Preact. Neue Bibliotheken nur, wenn nötig, dann mit Lizenz in `js/lib/`. Der Hinweis auf homr in den Einstellungen unter „Konto und Daten“ muss bleiben (AGPL-3.0).
 6. **Nur kostenlose Dienste.**
+7. **Nichts an der KI-Seite der Freunde ändern** (`/chicken1887.github.io-KI/`, eigenes Repo). Sie benutzt denselben Worker: Was dort für `gast` gilt, bleibt gleich. Ausnahme nur, wenn der Nutzer ausdrücklich beide Seiten nennt.
+8. **Offensichtliche Schwächen im bearbeiteten Bereich** gleich mit verbessern und am Ende kurz nennen. Andere Bereiche nicht anfassen, dort arbeitet vielleicht ein anderer Chat. Gemeinsame Dateien (`app.js`, `ui.js`, `ki.js`, `sw.js`, `css/app.css`) nur mit kleinen Änderungen.
 
 ## Aufbau
 
@@ -31,6 +33,7 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/kern/ui.js` | Bausteine: `Knopf`, `Karte`, `Feld`, `Wahl`, `Segment`, `Sicher`, `Ring`, `Linie`, `dialog`, `toast`, `waehlen` |
 | `js/kern/store.js` | Speicher auf dem Gerät und Abgleich mit Firebase |
 | `js/kern/ki.js` | KI: Claude über den Worker, wenn eingerichtet, sonst Gratis-Anbieter, der nächste springt ein |
+| `js/kern/wissen.js` | Wissensgrundlage der KI je Bereich: geprüfte Studien und Gesetze mit Quelle. Aussagen nur aufnehmen, wenn sie an der Kurzfassung oder am Gesetzestext geprüft sind |
 | `js/kern/claudepro.js` | Claude Pro: große Aufgaben über das eigene Abo, Auswahl, Nachfrage, Aufträge abholen |
 | `js/kern/weg.js` | Löschen: `entferne([[Sammlung, id]], 'Text')` nimmt Anhänge mit und bietet „Rückgängig“, `useAuswahl` und `AuswahlLeiste` für mehrere auf einmal |
 | `js/bereiche/dateien.js` | Einstellungen, Dateien: alles Gespeicherte mit Größe, zum Öffnen und Löschen |
@@ -61,6 +64,20 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 
 **Worker und Firestore-Regeln** gehen nicht automatisch online. Wer sie ändert, muss dem Nutzer Schritt für Schritt erklären, wie er sie bei Cloudflare oder Firebase einträgt. Wenn möglich ohne Änderung dort auskommen. Neue Worker-Funktionen: Versionsnummer erhöhen und in der Seite mit `workerStand()` prüfen, damit sie auch mit dem alten Worker läuft.
 
+## Datenquellen
+
+- **Direkt aus dem Browser:** Open-Meteo (Wetter, Orte), Transitous und MVG (Haltestellen), Tagesschau, OpenLigaDB, BFV, Chess.com, Lichess, Wikipedia, Wikimedia Commons, Europe PMC (Studien), Ferien-API, Firebase (Konto und Abgleich), OVHcloud (kurze KI-Fragen).
+- **IMSLP:** nur Suche und Ausgabenliste über die offene Schnittstelle `api.php`, direkt aus dem Browser in einem abgeschotteten Rahmen (`imslp` in `blaetter.js`), sonst über den Worker. Zwei Sekunden Abstand halten. Hinweis, Wartezeit und Prüfung beim PDF macht der Nutzer selbst auf imslp.org, nie automatisch umgehen.
+- **Über den Worker `edu-ki`:** MVV-Echtzeit, WebUntis, Garmin, YouTube, Instagram, Kalender, RSS, Mutopia, BTV. Erlaubte Adressen stehen in `OFFEN`.
+- Laden immer über `useQuelle` (`js/kern/quellen.js`), das speichert zwischen und meldet Fehler.
+
+## Cloudflare-Worker `edu-ki`
+
+- Eingang nur mit Firebase-Anmeldung. `ERLAUBT` enthält die eigenen Konten, `gast` sind Freunde mit Einladung und eigenem Topf.
+- Pfade: `ki`, `hoer`, `verbrauch`, `hole`, `untis`, `garmin`, `youtube`, `instagram`, `pruefung`, `push/…`. GET liefert Version und eingerichtete Dienste, nie Schlüssel.
+- KI-Reihenfolge in `KETTE`: Claude (falls Schlüssel), Groq, Cloudflare, Reserven. Der Nutzer kann mit `zuerst` Groq oder Cloudflare vorziehen (`KI_WAHL` in `ki.js`).
+- **Kontingent:** Workers AI schenkt 10.000 Neurons am Tag, neu um 00:00 UTC. Der Worker rechnet jede Antwort aus Tokens und `PREIS` um und zählt im KV unter `neurons:TAG`, Freunde unter `gast:TAG`. KV erlaubt 1.000 Schreibvorgänge am Tag, also höchstens einer je Antwort. Neues Modell: Preis in `PREIS` (Worker) und `neurons` (`ki.js`) ergänzen.
+
 ## Speicher
 
 - Lesen: `liste('stuecke')`, `hole('stuecke', id)`, `wert('uebeziel', 120)`
@@ -80,6 +97,7 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 - Texte: Deutsch, du-Form, kurz. Fehlermeldungen sagen, was der Nutzer tun kann. Löschen immer mit `Sicher` und über `entferne` (`js/kern/weg.js`). Alles, was der Nutzer anlegt oder hochlädt, muss sich dort löschen lassen, wo man es sieht, und in `dateien.js` auftauchen.
 - Schätzungen als Schätzungen kennzeichnen, zum Beispiel bei Noten-Erkennung und Können messen.
 
+- **KI-Antworten:** Sachfragen immer mit `bereich` aufrufen (`ki(frage, { bereich: 'schach' })`). Dann kommen `STIL` (Kernaussage zuerst, höchstens 5 Punkte, nichts erfinden) und die Grundlagen aus `wissen.js` dazu, und die Antwort bekommt Fußnoten mit Quelle. `KiHilfe` und der Assistent machen das von selbst. Nicht für freies Schreiben und JSON-Aufträge.
 - **Gesundheit:** Garmin steht im Mittelpunkt. Gerechnet wird auf dem Gerät. An die KI gehen Werte nur nach Zustimmung (`wert('kiGesundheit')`), der Bericht entsteht einmal am Tag. Zusammenhänge nur zeigen, wenn sie den Zufallstest bestehen, und nie als Ursache ausgeben. Keine Diagnosen, Kalorien oder Gewichtsziele.
 - **Ich:** Sammlung `ich` enthält nur verschlüsselte Einträge (`iv`, `c`). Nichts daraus unverschlüsselt speichern, auch nicht im Assistenten, in der Suche oder im Protokoll. Nachrichten anderer nur zählen, nie speichern oder an die KI geben. KI-Aufrufe hier und mit Gesundheitswerten immer mit `privat: true` (nur Claude, Groq, Cloudflare). Jede Aussage braucht einen Beleg, keine Diagnosen.
 - **Claude:** läuft nur über den Worker (Secret `CLAUDE_KEY`, ab Version 7, nur für das eigene Konto). Die Anleitung dazu ist auf Wunsch aus den Einstellungen entfernt, dafür gibt es Claude Pro. Nicht wieder einbauen. Artifacts lassen sich hier nicht einbetten.
@@ -107,13 +125,12 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 3. Keine Fehler in der Konsole, bei 390 px kein seitliches Scrollen, hell und dunkel ansehen.
 4. Nach dem Hochladen prüfen, ob `https://chicken1887.github.io/sw.js` die neue Nummer zeigt.
 
-Was eine Anmeldung oder den Worker braucht (IMSLP, Mutopia, YouTube-Suche, Untis, Garmin), lässt sich so nicht testen. Sag das dazu.
+Was eine Anmeldung oder den Worker braucht (Mutopia, YouTube-Suche, Untis, Garmin), lässt sich so nicht testen. Sag das dazu.
 
 ## Bekannte Grenzen
 
 - YouTube gibt den Ton nicht heraus, nur Einbetten geht.
 - IMSLP lässt Dateien nicht direkt laden. Der Nutzer lädt sie dort herunter und legt sie ein.
 - Stockfish, Tonerkennung und Notenleser rechnen auf dem Gerät. Die Seite muss dabei offen bleiben. Der Notenleser lädt einmalig rund 160 MB und kennt keine Fingersätze, keinen Liedtext und keine Handschrift.
-- `/chicken1887.github.io-KI/` ist die getrennte Seite für Freunde und gehört nicht zu diesem Repo. Änderungen gelten nur für diese Seite hier, außer der Nutzer sagt ausdrücklich, dass beide bearbeitet werden sollen.
 
 Ändert sich etwas Grundsätzliches, halte diese Datei aktuell und kurz.

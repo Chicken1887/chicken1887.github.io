@@ -5,7 +5,6 @@ import { html, Icon, Knopf, Karte, Feld, Wahl, Segment, Sicher, Haken, Ring, Lin
 import { liste, hole, setze, aendere, loesche, uid } from '../kern/store.js';
 import { entferne } from '../kern/weg.js';
 import { heute, fmt } from '../kern/zeit.js';
-import { konto } from '../kern/konto.js';
 import { wach } from '../kern/stoppuhr.js';
 import { json } from '../kern/quellen.js';
 import { spiele, useSpieler } from '../kern/spieler.js';
@@ -50,7 +49,7 @@ function Frei({ s, nimm }) {
 }
 function Imslp({ s, datei }) {
   const [l, sl] = useState(null), [f, sf] = useState(''), q = suchwort(s);
-  useEffect(() => { if (konto()) imslpSuche(q).then(sl).catch((e) => sf(e?.msg || 'IMSLP antwortet gerade nicht.')); }, []);
+  useEffect(() => { imslpSuche(q).then(sl).catch((e) => sf(e?.msg || 'IMSLP antwortet gerade nicht.')); }, []);
   return html`<ol class="text"><li>Öffne das Stück bei IMSLP und geh auf „Recordings“ oder „Performances“.</li><li>Lade dort eine Klavieraufnahme als MP3 herunter.</li><li>Komm zurück und wähle die Datei hier aus.</li></ol>
     ${l?.length > 0 && html`<div class="liste">${l.slice(0, 5).map((x) => html`<a class="zeile" key=${x.id} target="_blank" rel="noopener" href=${`https://imslp.org/wiki/${encodeURIComponent(x.id.replace(/ /g, '_'))}`}><${Icon} n="external-link" /><div><b>${x.t}</b><small>${x.wer}</small></div></a>`)}</div>`}${f && html`<p class="leise">${f}</p>`}
     <div class="reihe"><a class="knopf" target="_blank" rel="noopener" href=${`https://imslp.org/index.php?title=Special:Search&search=${encodeURIComponent(q)}`}><${Icon} n="search" g=${20} /><span>Bei IMSLP suchen</span></a><${Knopf} art="haupt-k" i="upload" onClick=${() => datei('IMSLP')}>Datei wählen<//></div><p class="leise klein">IMSLP erlaubt Webseiten nicht, die Dateien direkt zu laden. Deshalb dieser Umweg.</p>`;
