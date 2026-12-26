@@ -115,11 +115,11 @@ function Offen({ kal, u }) {
   const S = SEITEN[u], R = S && rechner(kal, Object.fromEntries(T.alle('stimmung').map((b) => [b.tag, b])), V);
   return html`<div class=${cx('innen inhalt', weg && 'verdeckt')}>${S ? html`<${S} key=${u} R=${R} kal=${kal} /><${Zu} />` : html`<${DeinBild} kal=${kal} arbeitet=${arbeitet} />`}</div>`;
 }
-/* Auf dem iPhone kurz, damit alle vier Reiter nebeneinander passen */
+/* Erst nach dem Passwort sichtbar. Auf dem iPhone kurz, damit alle vier Reiter nebeneinander passen */
 const reiter = () => [['', 'Übersicht'], ['gesundheit', 'Gesundheit'], ['mental', matchMedia('(min-width:500px)').matches ? 'Mentale Gesundheit' : 'Mental'], ['leistung', 'Leistung', [['leistung', 'Leistung'], ['bild', 'Dein Bild']]]];
 export default function Ich({ u = '' }) {
   const kal = useKalender(), [, s] = useState(0); useEffect(() => { const ab = T.beiTresor(() => s((x) => x + 1)); return () => { ab(); T.sperren(); }; }, []);
   const v = SEITEN[u] || u === 'bild' ? u : '';
-  return html`<${Kopf} b="ich" titel="Ich" u=${v} reiter=${reiter()} />${T.istOffen() ? html`<${Offen} kal=${kal} u=${v} />` : html`<div class="innen inhalt"><${Sperre} /></div>`}`;
+  return html`<${Kopf} b="ich" titel="Ich" u=${v} reiter=${T.istOffen() ? reiter() : null} />${T.istOffen() ? html`<${Offen} kal=${kal} u=${v} />` : html`<div class="innen inhalt"><${Sperre} /></div>`}`;
 }
 export { MERKMALE };

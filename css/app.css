@@ -362,4 +362,5 @@ textarea.ttipp,.ttipp{display:block;position:relative;z-index:1;width:100%;min-h
  .knopf:not(:disabled):hover,button.chip:hover{box-shadow:inset 0 0 0 99px color-mix(in srgb,currentColor 7%,transparent)}.knopf.haupt-k:not(:disabled):hover,.knopf[aria-pressed=true]:hover,.chip[aria-pressed=true]:hover{box-shadow:inset 0 0 0 99px color-mix(in srgb,currentColor 16%,transparent)}
  .reiter button:hover,nav.leiste button:hover,button.ktitel:hover .ic:last-child,.verb>summary:hover::before{color:var(--tinte)}
  .werkzeug button:not(.ki):hover,.stand button:hover{background:color-mix(in srgb,var(--tinte) 7%,transparent)}.werkzeug .ki:hover,button.zeile:hover{opacity:.8}
+ :where(button,a,summary)>.ic{transition:scale .15s,filter .15s}:is(button:not(:disabled),a,summary):hover>.ic{scale:1.12;filter:drop-shadow(0 2px 2px color-mix(in srgb,currentColor 35%,transparent))}
 }
