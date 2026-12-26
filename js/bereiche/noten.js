@@ -75,7 +75,7 @@ export function zuAbc(l, { proZeile = 4, breit = 0 } = {}) {
       }
     });
     const rest = takte.at(-1); if (!rest.some((x) => x.i !== undefined) && takte.length > 1) takte.pop(); else if (p > 1e-6) zerlege(T - p, l.bau).reverse().forEach((d) => rest.push({ x: 'x' + LEN(d) }));
-    while (takte.length < voll) { neu(); takte.at(-1).push({ x: 'x' + LEN(T) }); } if (takte.length === 1 && !takte[0].length) takte[0].push({ x: 'x' + LEN(T) }); return takte;
+    if (takte.length === 1 && !takte[0].length) takte[0].push({ x: 'x' + LEN(T) }); while (takte.length < voll) { neu(); takte.at(-1).push({ x: 'x' + LEN(T) }); } return takte;
   });
   /* Zeilen füllen: enge Takte brauchen mehr Platz */
   const R = []; if (breit) { const w = G.map((_, t) => 34 + Math.max(...zeilen.map((z) => (z[t] || []).reduce((a, e) => a + (e.i === undefined ? 0 : 17 + 9 * (e.x.match(/[_^=]/g) ? 1 : 0) + (e.v?.includes('{') ? 14 : 0) + Math.max(0, 5 * Math.max(0, ...[...(e.v || '').matchAll(/"[_^]([^"]*)"/g)].map((q) => q[1].length)) - 34) * 0.6), 0)), 40)); let a = 0, s = 70; w.forEach((x, t) => { if (t > a && s + x > breit) { R.push([a, t]); a = t; s = 60; } s += x; }); R.push([a, voll]); } else for (let z = 0; z < voll; z += proZeile) R.push([z, Math.min(voll, z + proZeile)]);
@@ -92,9 +92,17 @@ function nimm(N, i, menge, G) { const M = [...N]; let p = dauer(N.slice(0, i)), 
 /* G: Taktgerüst bei eingelesenen Stücken, sonst leer. Beide geben null zurück, wenn im Takt kein Platz ist */
 export function einfuegen(N, i, e, G) { const M = G && i < N.length ? nimm(N, i, klingt(e), G) : [...N]; M?.splice(i, 0, e); return M; }
 export function mitLaenge(N, i, e, G) { const r = klingt(e) - klingt(N[i]), M = G && r > 1e-6 && i + 1 < N.length ? nimm(N, i + 1, r, G) : [...N]; if (!M) return null; M[i] = e; if (G && r < -1e-6) M.splice(i + 1, 0, ...pausen(-r)); return M; }
+/* Zweite Stimme in der Notenzeile von Stimme vi, für Töne, die verschieden lang klingen. Sie setzt bei Note i ein, davor stehen unsichtbare Pausen. Zeilen bekommen dafür Nummern: Gerade und die folgende ungerade gehören unter eine Klammer. Zurück: [Lied, Stelle für die Auswahl] */
+export function stimmeDazu(l, vi, i) {
+  const nr = l.stimmen.some((s) => typeof s.zeile === 'number'), paar = !nr && (l.stimmen.length === 2 || l.stimmen[1]?.name === 'Linke Hand'); let z = Math.max(-2, ...l.stimmen.map((s) => (typeof s.zeile === 'number' ? s.zeile : -2)));
+  const S = l.stimmen.map((s, k) => (typeof s.zeile === 'number' ? s : { ...s, zeile: (z = paar && k === 1 ? 1 : (z >> 1) * 2 + 2) })), p = dauer(S[vi].noten.slice(0, i)), noten = []; let ab = -1;
+  /* Feste Takte (bau) sind immer ganz mit Pausen gefüllt, sonst reicht es bis zum Einsatz */
+  for (const g of geruest(l, l.bau ? laenge(l) : p + 0.01)) { const leer = (d) => { if (d > 1e-3) noten.push(...(d > g.l - 1e-3 ? [{ d: g.l }] : pausen(d)).map((e) => ({ ...e, x: 1 }))); }, r = Math.max(0, Math.min(g.l, p - g.von)); leer(r); if (ab < 0 && r < g.l - 1e-3) ab = noten.length; if (l.bau) leer(g.l - r); }
+  return [{ ...l, stimmen: [...S, { ...S[vi], name: `${S[vi].name || `Stimme ${vi + 1}`} 2`, noten }] }, l.bau ? ab : noten.length - 1];
+}
 /* Gedruckte Taktzahl: Ein Auftakt zählt nicht mit */
 export const taktNr = (l, t) => t + (l.bau?.[0]?.l < taktLaenge(l.takt) ? 0 : 1);
-export const taktVon = (l, vi, i) => { const p = dauer(l.stimmen[vi].noten.slice(0, i)); return geruest(l, p + 0.01).length - 1; };
+export const taktVon = (l, vi, i) => { const p = dauer(l.stimmen[vi].noten.slice(0, i)); return geruest(l, p + 0.02).length - 1; };
 /* Liest einfaches ABC (eigene Ausgaben und viele freie Noten) zurück ins Modell */
 export async function ausAbc(text) {
   const A = await abcjs(), v = A.parseOnly(text)[0]; if (!v?.lines?.length) throw new Error('leer');

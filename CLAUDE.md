@@ -55,6 +55,7 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/bereiche/vortrag.js` | rechnet aus den Noten, was gespielt wird: Dynamik, Tempo, Wörter wie „rit.“, Bögen, Verzierungen, Pedal, Wiederholungen. Hier neue Vortragsangaben ergänzen (`REGELN`) |
 | `js/kern/fluegel.js`, `klavier/` | drei Klaviere aus Aufnahmen, Abspielen, WAV und MIDI. `js/bereiche/spielen.js` verbindet beides mit dem Notenbild. Die Tonausgabe steckt in `js/kern/ton.js`: Safari lässt sie manchmal hängen, deshalb immer `audio()`, `ziel()` und `laeuft()` benutzen, nie einen eigenen AudioContext |
 | `js/bereiche/feinarbeit.js`, `notentext.js` | Claude prüft eingelesene Noten und nimmt Hinweise an (Feld `befund` am Lied), Noten als Text und zurück. Taktnummern gehen immer durch `taktNr`, ein Auftakt ist Takt 0 |
+| `js/bereiche/komponist.js` | Notenblatt mit „Bearbeiten“: Einzeln oder Akkord, zugleich gedrückte Tasten werden ein Akkord (`mit` in `klavier.js`), zweite Stimme in derselben Zeile mit `stimmeDazu` |
 | `js/bereiche/kinoten.js` | Komponieren mit KI, Begleitstile |
 | `js/kern/anpassen.js` | Karten der Übersichten ausblenden und sortieren |
 | `js/assistent.js`, `js/suche.js`, `js/einstellungen.js` | KI-Assistent mit Fragezeile (`Frag`) unter jedem Bereichskopf, Suche, Einstellungen |
