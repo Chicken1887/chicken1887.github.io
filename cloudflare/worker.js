@@ -1,4 +1,4 @@
-/* Tagwerk-Worker, Version 9. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
+/* Tagwerk-Worker, Version 10. Läuft bei Cloudflare (Gratisstufe) und ist die Brücke zwischen der Seite und Diensten,
    die einen geheimen Schlüssel brauchen oder keinen direkten Zugriff aus dem Browser erlauben.
    Schlüssel stehen NIE in diesem Code, sondern unter Settings > Variables and Secrets.
 
@@ -191,7 +191,7 @@ async function youtube(env, { pfad, p }) {
   if (!r.ok) { const g = j.error?.errors?.[0]?.reason || ''; throw /quota|rateLimit/i.test(g) ? krach('voll', 429, 'Das YouTube-Kontingent für heute ist aufgebraucht.') : krach('quelle', 502, /key/i.test(g + j.error?.message) ? 'YouTube lehnt den Schlüssel ab. Prüfe YOUTUBE_KEY.' : 'YouTube hat die Anfrage abgelehnt.'); }
   await cache?.put(ck, new Response(JSON.stringify(j), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${pfad === 'search' ? 21600 : 900}` } })); return j;
 }
-const GP = [/^\/usersummary-service\/v2\/dailysummaries$/, /^\/usersummary-service\/stats\/(steps|stress)\/daily\/[\d-]+\/[\d-]+$/, /^\/sleep-service\/sleep\/(dailySleepSummariesByDate|dailySleep)$/, /^\/hrv-service\/hrv\/daily\/[\d-]+\/[\d-]+$/, /^\/wellness-service\/wellness\/(bodyBattery\/reports\/daily|dailyHeartRate)$/, /^\/metrics-service\/metrics\/maxmet\/daily\/[\d-]+\/[\d-]+$/, /^\/activitylist-service\/activities\/search\/activities$/, /^\/activity-service\/activity\/\d+$/];
+const GP = [/^\/usersummary-service\/v2\/dailysummaries$/, /^\/usersummary-service\/stats\/(steps|stress|im)\/daily\/[\d-]+\/[\d-]+$/, /^\/sleep-service\/sleep\/(dailySleepSummariesByDate|dailySleep)$/, /^\/hrv-service\/hrv\/daily\/[\d-]+\/[\d-]+$/, /^\/wellness-service\/wellness\/(bodyBattery\/reports\/daily|dailyHeartRate)$/, /^\/metrics-service\/metrics\/maxmet\/daily\/[\d-]+\/[\d-]+$/, /^\/activitylist-service\/activities\/search\/activities$/, /^\/activity-service\/activity\/\d+$/];
 const GHOST = 'https://personal.connectapi.garmin.com'; let gt = null;
 async function garminToken(env, neu) {
   if (!neu && gt?.bis > Date.now()) return gt.t; if (!neu && env.SPEICHER) { const x = await env.SPEICHER.get('garmin', 'json'); if (x?.bis > Date.now()) { gt = x; return x.t; } }
@@ -317,7 +317,7 @@ async function pruefung(env, { ab }) { const a = await env.SPEICHER?.get('pruefu
 export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: kopf });
-    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 9, claude: !!env.CLAUDE_KEY && !!ids(env.ERLAUBT).length, freunde: !!codes(env).length, freundeKi: !!codes(env).length && !!env.SPEICHER && !!env.AI, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a) && (!a.eigen || ids(env.ERLAUBT).length)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
+    if (req.method !== 'POST') return antwort({ info: 'Tagwerk-Worker läuft', version: 10, claude: !!env.CLAUDE_KEY && !!ids(env.ERLAUBT).length, freunde: !!codes(env).length, freundeKi: !!codes(env).length && !!env.SPEICHER && !!env.AI, ki: !!env.AI, anbieter: KETTE.filter((a) => da(env, a) && (!a.eigen || ids(env.ERLAUBT).length)).map((a) => a.n), youtube: !!env.YOUTUBE_KEY, garmin: !!env.GARMIN_KEY && !!ids(env.ERLAUBT).length, untis: !!untisDaten(env.UNTIS) && !!ids(env.ERLAUBT).length, instagram: !!env.INSTAGRAM_TOKEN && !!ids(env.ERLAUBT).length, erlaubt: !!ids(env.ERLAUBT).length, push: env.SPEICHER ? (await vapid(env).catch(() => null))?.pub || '' : '' });
     if (req.headers.get('Origin') !== SEITE) return antwort({ fehler: 'seite' }, 403);
     try {
       const uid = await konto((req.headers.get('Authorization') || '').replace(/^Bearer /, '')); if (!uid) throw krach('login', 401);
