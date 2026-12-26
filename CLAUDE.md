@@ -38,6 +38,9 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/bereiche/gesundheit.js` | die Karten dazu, benutzt von `sport.js` und `heute.js` |
 | `js/bereiche/ich.js` | Bereich „Ich“ mit eigenem Passwort. `js/kern/tresor.js` verschlüsselt, `ichlesen.js` liest Dateien, `ichrechnen.js` rechnet Befunde, `ichki.js` schreibt den Bericht, `ichstudien.js` enthält die geprüften Studien |
 | `js/kern/quellen.js` | Daten aus dem Internet mit Zwischenspeicher |
+| `js/kern/testbau.js`, `js/bereiche/tests.js` | Tests erstellen: Regeln der Testarten am bayerischen Gymnasium, Aufträge an die KI, Formular und Liste. Fotos werden nur gelesen, gespeichert wird der fertige Test (Sammlung `tests`) |
+| `js/bereiche/testblatt.js`, `js/kern/tinte.js` | Test ausfüllen mit Apple Pencil, Finger oder Tastatur (Sammlung `tinte`, gleiche `id` wie der Test). Striche hängen an Feldern `data-b` und gelten für 720 Punkte Breite |
+| `js/bereiche/notizen.js` | zeigt nur noch frühere Unterlagen an. Den Bereich gibt es nicht mehr, die Sammlung `notizen` bleibt |
 | `js/kern/icons.js` | alle Symbole. Ein fehlender Name meldet einen Fehler in der Konsole |
 | `js/kern/notenjob.js`, `notenpdf.js` | Noten einlesen als Auftrag im Hintergrund, PDF in Stücke trennen |
 | `js/lib/homr/` | der Notenleser: läuft ganz auf dem Gerät im Web Worker (Python mit homr und kleine neuronale Netze). Vor Änderungen `LIESMICH.md` dort lesen |

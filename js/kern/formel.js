@@ -1,4 +1,4 @@
-/* Liest Rechenausdrücke wie „2x² - 3sin(x)/k“ und macht daraus eine Funktion. Ohne eval. */
+/* Für Graphen in Tests: liest Rechenausdrücke wie „2x² - 3sin(x)/k“ und macht daraus eine Funktion. Ohne eval. */
 const FN = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, ln: Math.log, log: Math.log10, lg: Math.log10, exp: Math.exp, sqrt: Math.sqrt, wurzel: Math.sqrt, abs: Math.abs, fak: (n) => { let r = 1; for (let i = 2; i <= Math.min(170, Math.round(n)); i++) r *= i; return r; } };
 const HOCH = { '⁰': 0, '¹': 1, '²': 2, '³': 3, '⁴': 4, '⁵': 5, '⁶': 6, '⁷': 7, '⁸': 8, '⁹': 9 };
 export function lies(text, grad = false) {
@@ -23,16 +23,3 @@ export function lies(text, grad = false) {
   const a = summe(); ws(); if (i < t.length) fehler(t[i] === ')' ? 'Eine Klammer ist zu viel.' : `„${t[i]}“ verstehe ich nicht.`);
   return { f: (x, p = {}) => a({ ...p, x }), par: [...par].sort() };
 }
-export const abl = (f, n = 1) => (x) => { const h = (n === 1 ? 1e-5 : 1e-3) * Math.max(1, Math.abs(x)); return n === 1 ? (f(x - 2 * h) - 8 * f(x - h) + 8 * f(x + h) - f(x + 2 * h)) / (12 * h) : (-f(x - 2 * h) + 16 * f(x - h) - 30 * f(x) + 16 * f(x + h) - f(x + 2 * h)) / (12 * h * h); };
-/* Nullstellen mit Vorzeichenwechsel und Berührstellen in [a, b] */
-export function nullstellen(f, a, b, n = 1600) {
-  const o = [], add = (x) => { if (Number.isFinite(x) && !o.some((y) => Math.abs(y - x) < (b - a) * 1e-4)) o.push(Math.abs(x) < 1e-9 ? 0 : x); }, h = (b - a) / n; let x0 = a, y0 = f(a), ym = NaN;
-  for (let i = 1; i <= n; i++) {
-    const x1 = a + i * h, y1 = f(x1);
-    if (y0 === 0) add(x0); else if (y0 * y1 < 0) { let l = x0, r = x1, yl = y0; for (let k = 0; k < 60; k++) { const m = (l + r) / 2, y = f(m); if (y === 0) { l = r = m; break; } if (yl * y < 0) r = m; else { l = m; yl = y; } } const m = (l + r) / 2; if (Math.abs(f(m)) < 1e-3 * (1 + Math.max(Math.abs(y0), Math.abs(y1)))) add(m); } else if (Math.abs(y0) < Math.abs(ym) && Math.abs(y0) <= Math.abs(y1) && ym * y0 > 0) { let l = x0 - h, r = x1; for (let k = 0; k < 90; k++) { const p = l + (r - l) / 3, q = r - (r - l) / 3; Math.abs(f(p)) < Math.abs(f(q)) ? (r = q) : (l = p); } if (Math.abs(f((l + r) / 2)) < 1e-9 * (1 + Math.abs(ym))) add((l + r) / 2); }
-    ym = y0; x0 = x1; y0 = y1;
-  }
-  return o.sort((p, q) => p - q).slice(0, 30);
-}
-export function integral(f, a, b, n = 2000) { const h = (b - a) / n; let s = f(a) + f(b); for (let i = 1; i < n; i++) s += f(a + i * h) * (i % 2 ? 4 : 2); return (s * h) / 3; }
-export const rund = (x, s = 6) => { if (!Number.isFinite(x)) return Number.isNaN(x) ? 'nicht definiert' : x > 0 ? '∞' : '−∞'; if (x !== 0 && (Math.abs(x) >= 1e9 || Math.abs(x) < 1e-5)) { const [m, e] = x.toExponential(Math.min(s - 1, 8)).split('e'); return `${String(+m).replace('.', ',').replace('-', '−')} · 10${String(+e).replace(/./g, (c) => (c === '-' ? '⁻' : '⁰¹²³⁴⁵⁶⁷⁸⁹'[c]))}`; } return String(+x.toPrecision(s)).replace('.', ',').replace('-', '−'); };

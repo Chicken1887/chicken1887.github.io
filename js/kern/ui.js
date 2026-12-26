@@ -77,8 +77,8 @@ export function Waerme({ werte, stufen = [1, 20, 45, 90], einheit = 'Min.' }) {
   return html`<div ref=${r}><div class="waerme" style=${`grid-template-columns:22px repeat(${n},minmax(0,1fr))`}>${TG.map((t, i) => html`<span style=${`grid-row:${i + 1}`}>${i % 2 ? '' : t}</span>`)}${Array.from({ length: n * 7 }, (_, i) => { const t = plus(start, i), v = werte[t] || 0; if (t > h) return null; return html`<i class=${cx('s' + stufen.filter((g) => v >= g).length, t === h && 'jetzt')} style=${`grid-row:${(i % 7) + 1};grid-column:${Math.floor(i / 7) + 2}`} onClick=${() => s(t)}></i>`; })}</div><p class="leise klein">${an ? `${fmt(an, { weekday: 'long', day: 'numeric', month: 'long' })}: ${zahl(werte[an] || 0)} ${einheit}` : 'Tippe auf ein Kästchen, um den Tag zu sehen.'}</p></div>`;
 }
 
-/* ---------- Text aus KI und Notizen: Überschriften, Listen, fett, Code, Tabellen ---------- */
-const zeile = (t) => { const o = []; let r = t, m; const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|\[\d{1,2}\]|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/; while ((m = r.match(re))) { if (m.index) o.push(r.slice(0, m.index)); const x = m[0]; if (x.startsWith('**')) o.push(html`<b>${x.slice(2, -2)}</b>`); else if (x[0] === '`') o.push(html`<code>${x.slice(1, -1)}</code>`); else if (x[0] === '*') o.push(html`<em>${x.slice(1, -1)}</em>`); else if (/^\[\d+\]$/.test(x)) o.push(html`<sup>${x}</sup>`); else { const [, a, u] = x.match(/\[([^\]]+)\]\(([^)]+)\)/); o.push(html`<a href=${u} target="_blank" rel="noopener">${a}</a>`); } r = r.slice(m.index + x.length); } o.push(r); return o; };
+/* ---------- Text aus der KI: Überschriften, Listen, fett, Code, Tabellen, Brüche als {Zähler//Nenner} ---------- */
+const zeile = (t) => { const o = []; let r = t, m; const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|\[\d{1,2}\]|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\{[^{}]+?\/\/[^{}]+\})/; while ((m = r.match(re))) { if (m.index) o.push(r.slice(0, m.index)); const x = m[0]; if (x.startsWith('**')) o.push(html`<b>${x.slice(2, -2)}</b>`); else if (x[0] === '{') { const [a, b] = x.slice(1, -1).split('//'); o.push(html`<span class="bruch"><span>${a.trim()}</span><span>${b.trim()}</span></span>`); } else if (x[0] === '`') o.push(html`<code>${x.slice(1, -1)}</code>`); else if (x[0] === '*') o.push(html`<em>${x.slice(1, -1)}</em>`); else if (/^\[\d+\]$/.test(x)) o.push(html`<sup>${x}</sup>`); else { const [, a, u] = x.match(/\[([^\]]+)\]\(([^)]+)\)/); o.push(html`<a href=${u} target="_blank" rel="noopener">${a}</a>`); } r = r.slice(m.index + x.length); } o.push(r); return o; };
 export function Text({ t = '', class: c }) {
   const o = [], L = String(t).replace(/\r/g, '').split('\n'); let i = 0;
   while (i < L.length) {
@@ -104,13 +104,13 @@ export async function kopieren(t, sagt = 'Kopiert') { try { await navigator.clip
 export async function bildKlein(datei, max = 1400, q = 0.78) { const b = await createImageBitmap(datei), f = Math.min(1, max / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.round(b.width * f); c.height = Math.round(b.height * f); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); }
 const geladen = {};
 export const skript = (src) => (geladen[src] ??= new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { delete geladen[src]; no(new Error('Laden fehlgeschlagen')); }; document.head.append(s); }));
-export async function pdfText(datei, seiten = 60) {
+export async function pdfText(datei, seiten = 60, scans = 4) {
   const p = await import('../lib/pdf.mjs'); p.GlobalWorkerOptions.workerSrc = new URL('../lib/pdf.worker.mjs', import.meta.url).href;
   const d = await p.getDocument({ data: await datei.arrayBuffer(), isEvalSupported: false }).promise; let t = ''; const bilder = [];
   for (let i = 1; i <= Math.min(d.numPages, seiten); i++) {
     const s = await d.getPage(i), x = (await s.getTextContent()).items.map((y) => y.str + (y.hasEOL ? '\n' : '')).join('').trim();
     if (x.length > 40) { t += x + '\n\n'; continue; }
-    if (bilder.length >= 4) continue;
+    if (bilder.length >= scans) continue;
     const v0 = s.getViewport({ scale: 1 }), v = s.getViewport({ scale: 1400 / Math.max(v0.width, v0.height) }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; await s.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; bilder.push(c.toDataURL('image/jpeg', 0.75));
   }
   return { text: t.trim(), bilder, seiten: d.numPages };

@@ -9,6 +9,7 @@ const DAZU = {
   notizen: (x) => (x.dateien || []).flatMap((d) => datei(d.id)),
   proben: (x) => datei(x.toene),
   stuecke: (x) => [...datei(x.vorlage?.toene), ...liste('proben').filter((p) => p.stueck === x.id).map((p) => ['proben', p.id])],
+  tests: (x) => [['tinte', x.id]],
   stapel: (x) => liste('karten').filter((k) => k.st === x.id).map((k) => ['karten', k.id]),
 };
 /* E: [[Sammlung, id], …], was: Text für die Meldung, A: Einträge, die sich dabei nur ändern, [[Sammlung, id, Teil], …] */
