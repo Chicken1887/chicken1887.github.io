@@ -17,7 +17,7 @@ const tempo = (tc) => { const m = String(tc || '').match(/^(\d+)(?:\+(\d+))?$/);
 const auf = (r) => ({ ...r, zuege: r.m.split(' '), ev: r.ev.split(' ').map(Number), best: r.best.split(' '), uhr: r.uhr ? r.uhr.split(' ').map(Number) : [] });
 const fertige = () => liste('partien').sort((a, b) => b.t - a.t);
 /* Partien aus der Zeit vor der neuen Formel einmal nachrechnen, die Bewertungen dafür sind gespeichert */
-const nachrechnen = () => liste('partien').forEach((p) => { if (p.gf !== FORMEL && p.ev) aendere('partien', p.id, { acc: genauigkeit(p.ev.split(' ').map(Number)), gf: FORMEL }); });
+export const nachrechnen = () => liste('partien').forEach((p) => { if (p.gf !== FORMEL && p.ev) aendere('partien', p.id, { acc: genauigkeit(p.ev.split(' ').map(Number)), gf: FORMEL }); });
 const gegner = (p) => p[p.ich === 'w' ? 'b' : 'w'], ich = (p) => p[p.ich];
 export const Marke = ({ c, g }) => html`<i class="kat" style=${`--k:${KAT[c][2]}${g ? `;--g:${g}px` : ''}`} title=${KAT[c][0]}>${KAT[c][1]}</i>`;
 
@@ -64,7 +64,14 @@ async function verlaufHolen(n) {
   try { const M = (await monate(n)).slice(0, 12), T = {}; for (const [i, m] of M.entries()) { const k = `schachm:${n}:${m}`, c = await cacheHole(k); if (c && Date.now() - c.zeit < (i ? 864e5 : 6e5)) T[m] = c.d; else { try { T[m] = await kurzliste(n, m); cacheSetze(k, { d: T[m], zeit: Date.now() }); } catch (e) { if (!c) throw e; T[m] = c.d; } } if (verl.n !== n) return; verl.l = Object.values(T).flat(); melde(); } verl.zeit = Date.now(); } catch (e) { if (verl.n === n) verl.f = e?.msg || 'Chess.com ist gerade nicht erreichbar.'; }
   if (verl.n === n) { verl.laedt = false; melde(); }
 }
-const useVerlauf = () => { const n = wert('schachname', ''); useLauf(); useEffect(() => { if (n) verlaufHolen(n); }, [n]); return verl.n === n ? verl.l : []; };
+/* Für den Knopf „Alles neu laden“: Verlauf und Liste der Partien auffrischen, gibt die Zahl neuer Partien zurück */
+export async function schachNeu() {
+  const n = wert('schachname', ''), M = await monate(n), Z = zwischen, vor = new Set(verl.n === n ? verl.l.map((p) => p.id) : []); if (!M.length) return 0;
+  const T = await kurzliste(n, M[0]); await cacheSetze(`schachm:${n}:${M[0]}`, { d: T, zeit: Date.now() }); if (!verl.laedt) verl.zeit = 0; await verlaufHolen(n);
+  if (Z.n === n && Z.monate) { const d = M.length - Z.monate.length, da = new Set(Z.l.map((p) => p.id)), neu = []; for (const m of M.slice(0, d + 1)) neu.push(...(await partien(n, m)).filter((p) => !da.has(p.id))); Object.assign(Z, { monate: M, bis: Z.bis + d, l: [...neu, ...Z.l] }); melde(); }
+  return vor.size ? T.filter((p) => !vor.has(p.id)).length : 0;
+}
+export const useVerlauf = () => { const n = wert('schachname', ''); useLauf(); useEffect(() => { if (n) verlaufHolen(n); }, [n]); return verl.n === n ? verl.l : []; };
 function WinRate() {
   const n = wert('schachname', ''), q = useSpieler_(n), V = useVerlauf(), a = bart(), Q = Object.entries(q.d?.bilanz || {}).filter(([k]) => !a || k === a).map((x) => x[1]), s = (k) => Q.reduce((x, y) => x + y[k], 0), [S, U, N] = ['S', 'U', 'N'].map(s), g = S + U + N, L = V.filter((p) => !a || p.art === a), l = L.length ? L.filter((p) => p.erg === 'S').length / L.length : null, e = q.d?.wert[a];
   if (!n) return null; return html`<section class="karte winr"><header class="kkopf"><div class="ktitel"><${Icon} n="trophy" g=${20} /><h3>Win-Rate${a ? ` ${ART[a]}` : ''}</h3></div>${e && html`<span class="chip">${e} Elo</span>`}</header>${g ? html`<div class="winz"><b class="gross">${zahl((S / g) * 100, 1)} %</b><div><div class="vert" aria-hidden="true"><i style=${`flex:${S};background:#5f9a4c`}></i><i style=${`flex:${U};background:#c9b458`}></i><i style=${`flex:${N};background:#cf5a4a`}></i></div><small>${zahl(S)} gewonnen, ${zahl(U)} remis, ${zahl(N)} verloren</small></div></div>${l !== null && html`<p class="leise klein">Letzte ${pl(L.length, 'Partie', 'Partien')}: ${zahl(l * 100, 1)} % gewonnen${verl.laedt ? ', lädt noch …' : ''}</p>`}` : html`<p class="leise">${q.fehler || (q.d ? 'Hier gibt es noch keine gewerteten Partien.' : 'Lädt …')}</p>`}</section>`;

@@ -18,6 +18,8 @@ function hol(zwang) {
     if (!standort.grob || meter(standort.grob, q) > 1200) standort.grob = { lat: +q.lat.toFixed(2), lon: +q.lon.toFixed(2) }; standort.grob.zeit = Date.now(); merk({ an: true, grob: standort.grob }); melde();
   }, (e) => { standort.laedt = false; standort.fehler = e.code === 1 ? 'Der Standort ist für diese Seite gesperrt. Erlaube ihn in den Einstellungen deines Browsers oder Handys.' : 'Der Standort ließ sich gerade nicht bestimmen.'; if (e.code === 1) { standort.pos = null; standort.grob = null; } melde(); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 45000 });
 }
+/* Für den Knopf „Alles neu laden“: wartet, bis der neue Ort da ist */
+export const standortNeu = async () => { hol(true); while (standort.laedt) await new Promise((r) => setTimeout(r, 200)); if (standort.fehler) throw { msg: standort.fehler }; };
 /* k: nur 'wetter' oder nur 'bus' umstellen, sonst beides */
 export function standortAn(k) { standort.an = true; merk({ ...lies(), an: true }); for (const x of ['wetter', 'bus']) if ((!k || k === x) && !opt(x).gps) setOpt(x, { gps: true }); hol(true); }
 export function standortAus() { Object.assign(standort, { an: false, pos: null, grob: null, fehler: '' }); merk({ an: false }); melde(); }

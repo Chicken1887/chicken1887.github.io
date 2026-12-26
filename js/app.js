@@ -5,6 +5,7 @@ import { useErrorBoundary } from './lib/preact.js';
 import { starten, useStore, wert, setWert, import_, setze, liste } from './kern/store.js';
 import { konto, beiKonto, anmelden, registrieren, passwortVergessen } from './kern/konto.js';
 import { workerStand } from './kern/ki.js';
+import { NeuKnopf } from './kern/neuladen.js';
 import { Assistent, Frag } from './assistent.js';
 import { Suche, Neu } from './suche.js';
 import { wache } from './kern/erinnern.js';
@@ -64,7 +65,7 @@ function Pruefung({ zu }) {
 function Glocke() { useBericht(); const n = neue(), p = probleme().length; return html`<button type="button" class="glocke" aria-label=${p ? `Prüfung: ${p} ${p === 1 ? 'Problem' : 'Probleme'}` : 'Prüfung: alles in Ordnung'} onClick=${() => dialog('Prüfung', Pruefung)}><${Icon} n="bell" />${n > 0 ? html`<i class="neu">${n}</i>` : p > 0 ? html`<i></i>` : ''}</button>`; }
 
 /* ---------- Rahmen ---------- */
-export const Werkzeuge = ({ b }) => html`<div class="werkzeug"><button type="button" aria-label="Neu eintragen" onClick=${() => dialog('Neu', Neu, { p: { b } })}><${Icon} n="plus" g=${24} /></button><button type="button" aria-label="Suchen" onClick=${() => dialog('Suche', Suche)}><${Icon} n="search" /></button><${Glocke} /><button type="button" aria-label="Einstellungen" onClick=${() => gehe('einstellungen')}><${Icon} n="settings" /></button><button type="button" class="ki" onClick=${() => assistent(b)}><${Icon} n="sparkles" g=${19} />KI</button></div>`;
+export const Werkzeuge = ({ b }) => html`<div class="werkzeug"><${NeuKnopf} /><button type="button" aria-label="Neu eintragen" onClick=${() => dialog('Neu', Neu, { p: { b } })}><${Icon} n="plus" g=${24} /></button><button type="button" aria-label="Suchen" onClick=${() => dialog('Suche', Suche)}><${Icon} n="search" /></button><${Glocke} /><button type="button" aria-label="Einstellungen" onClick=${() => gehe('einstellungen')}><${Icon} n="settings" /></button><button type="button" class="ki" onClick=${() => assistent(b)}><${Icon} n="sparkles" g=${19} />KI</button></div>`;
 export const assistent = (b = 'heute', p = {}) => dialog('KI-Assistent', Assistent, { class: 'breitf ' + b, p: { b, ...p } });
 globalThis.tagwerk.assistent = assistent;
 const Reiter = ({ b, l, u, name }) => {

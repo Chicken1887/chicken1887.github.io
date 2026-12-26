@@ -39,7 +39,9 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/bereiche/dateien.js` | Einstellungen, Dateien: alles Gespeicherte mit Größe, zum Öffnen und Löschen |
 | `js/kern/gesund.js` | Gesundheit rechnen: eigener Normalbereich, Zusammenhänge, Schlafenszeit, täglicher Bericht mit Studien |
 | `js/bereiche/gesundheit.js` | die Karten dazu, benutzt von `sport.js` und `heute.js` |
-| `js/bereiche/ich.js` | Bereich „Ich“ mit eigenem Passwort. `js/kern/tresor.js` verschlüsselt, `ichlesen.js` liest Dateien, `ichrechnen.js` rechnet Befunde, `ichki.js` schreibt den Bericht, `ichstudien.js` enthält die geprüften Studien |
+| `js/bereiche/ich.js` | Bereich „Ich“ mit eigenem Passwort: Sperre, Rahmen und „Dein Bild“. `js/kern/tresor.js` verschlüsselt, `ichlesen.js` liest Dateien, `ichrechnen.js` rechnet Befunde, `ichki.js` schreibt den Bericht, `ichstudien.js` enthält die geprüften Studien |
+| `js/kern/ichwerte.js`, `js/bereiche/ichseiten.js` | Reiter Übersicht, Gesundheit, Mental und Leistung: Werte von 1 bis 100 für heute und 7 Tage, 70 ist normal. Alle Gewichte stehen in `BEREICHE`, fehlende Faktoren fallen heraus. Die eigene Bewertung (Tresor, `sorte: 'stimmung'`) zählt nur an Tagen, an denen es eine gibt |
+| `js/kern/neuladen.js` | Knopf „Alles neu laden“ im Kopf. Was `useQuelle` nutzt, ist von selbst dabei, anderes dort eintragen |
 | `js/kern/quellen.js` | Daten aus dem Internet mit Zwischenspeicher |
 | `js/kern/testbau.js`, `js/bereiche/tests.js` | Tests erstellen: Regeln der Testarten am bayerischen Gymnasium, Aufträge an die KI, Formular und Liste. Fotos werden nur gelesen, gespeichert wird der fertige Test (Sammlung `tests`) |
 | `js/bereiche/testblatt.js`, `js/kern/tinte.js` | Test ausfüllen mit Apple Pencil, Finger oder Tastatur (Sammlung `tinte`, gleiche `id` wie der Test). Striche hängen an Feldern `data-b` und gelten für 720 Punkte Breite |

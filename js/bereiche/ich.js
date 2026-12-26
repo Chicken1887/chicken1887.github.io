@@ -1,5 +1,5 @@
-/* Bereich „Ich“: mit eigenem Passwort verschlüsselt, sperrt sich beim Verlassen. Dateien hinein, Befunde und ein belegter Bericht heraus */
-import { html, Icon, Knopf, Karte, Feld, Schalter, Sicher, Text, Balken, dialog, toast, cx, zahl, waehlen, useState, useEffect, useRef, useMemo } from '../kern/ui.js';
+/* Bereich „Ich“: mit eigenem Passwort verschlüsselt, sperrt sich beim Verlassen. Hier Sperre, Rahmen und „Dein Bild“: Dateien hinein, Befunde und ein belegter Bericht heraus. Die Reiter mit den Werten stehen in ichseiten.js */
+import { html, Icon, Knopf, Karte, Feld, Schalter, Sicher, Text, Balken, toast, cx, zahl, waehlen, useState, useEffect, useRef, useMemo } from '../kern/ui.js';
 import { useStore, abgleich, uid, liste } from '../kern/store.js';
 import { konto } from '../kern/konto.js';
 import { kiJson, claudeDa, workerStand } from '../kern/ki.js';
@@ -11,10 +11,11 @@ import { lesen } from '../kern/ichlesen.js';
 import { befunde, zusammen, raster, GRUPPEN, SCHAETZ } from '../kern/ichrechnen.js';
 import { STUDIEN, FRAGEN, MERKMALE } from '../kern/ichstudien.js';
 import { schreibBericht, frage, proben } from '../kern/ichki.js';
+import { rechner } from '../kern/ichwerte.js';
+import { useVerlauf, nachrechnen } from './schach.js';
+import { imTresor, StudieFenster, StudienChips, Uebersicht, Gesundheit, Mental, Leistung } from './ichseiten.js';
 
 const PAUSE = 60000, RUHE = 600000;
-/* Fenster dieses Bereichs schließen sich mit der Sperre */
-const imTresor = (titel, Inhalt, o = {}) => dialog(titel, (p) => { useEffect(() => T.beiTresor(() => { if (!T.istOffen()) p.zu(); }), []); return T.istOffen() ? html`<${Inhalt} ...${p} />` : null; }, { class: 'ich', ...o });
 
 /* ---------- Sperre ---------- */
 function Sperre() {
@@ -48,8 +49,6 @@ function Einwurf({ Q, arbeitet }) {
 }
 
 /* ---------- Befunde ---------- */
-const StudieFenster = ({ id }) => { const s = STUDIEN[id]; return html`<p class="mittel">${s.s}</p>${s.g && html`<p>${s.g}</p>`}<p class="leise klein">${s.a} (${s.j}), ${s.z}. ${s.n}.</p><p><a href=${`https://doi.org/${s.d}`} target="_blank" rel="noopener">Studie ansehen</a></p>`; };
-const StudienChips = ({ l }) => html`<div class="reihe">${l.map((id) => html`<button type="button" class="chip" key=${id} onClick=${() => imTresor('Studie', StudieFenster, { p: { id } })}>${STUDIEN[id].a}, ${STUDIEN[id].j}</button>`)}</div>`;
 function Abweichung({ q }) { const m = Math.max(...q.map((x) => Math.abs(x[1])), 0.5); return html`<div class="abw">${q.map(([n, v]) => html`<span>${n}</span><div><i class=${v < 0 ? 'm' : ''} style=${`${v < 0 ? 'right' : 'left'}:50%;width:${(Math.abs(v) / m) * 48}%`}></i></div><b>${v > 0 ? '+' : ''}${zahl(v, 1)}</b>`)}</div>`; }
 function Befund({ b }) {
   const [o, s] = useState(false); return html`<div class="befund"><button type="button" class="zeile" aria-expanded=${o} onClick=${() => s(!o)}><div><b>${b.t}</b>${b.ca && html`<small>geschätzt</small>`}</div><span class="wert_">${b.v}</span><${Icon} n="chevron-right" g=${17} class=${o ? 'runter' : ''} /></button>${o && html`<div class="bmehr"><p>${b.x}</p>${b.bild?.p?.length > 4 && html`<${Balken} p=${b.bild.p} h=${120} dicht x=${(t) => (t === b.bild.p.at(-1)[0] || t === b.bild.p[0][0] ? fmt(t, { day: 'numeric', month: 'numeric' }) : '')} fmtY=${() => ''} />`}${b.bild?.q && html`<${Abweichung} q=${b.bild.q} />`}${b.st && html`<${StudienChips} l=${b.st} />`}</div>`}</div>`;
@@ -95,22 +94,32 @@ function Quellen({ Q }) {
   return html`<${Karte} titel="Deine Daten">${Q.length > 0 && html`<div class="liste">${Q.map((q) => html`<div class="zeile" key=${q.id}><div><b>${q.app === q.titel ? q.app : `${q.app}, ${q.titel}`}</b><small>${zeitraum(q)}</small></div><${Sicher} art="klein still" frage="Löschen?" aria-label="Löschen" tun=${() => T.weg(q.id)} /></div>`)}</div>`}${aus.length > 0 && html`<p class="leise klein">Aus Tagwerk kommt dazu: ${aus.map(([n, z]) => `${n} (${zahl(z)})`).join(', ')}.</p>`}${Q.length > 0 && html`<${Anleitung} />`}<div class="reihe"><${Knopf} art="klein" onClick=${() => imTresor('20 Fragen zu dir', Fragebogen)}>20 Fragen zu dir<//><${Knopf} art="klein" onClick=${() => imTresor('Passwort ändern', NeuesPw)}>Passwort ändern<//><${Sicher} art="klein still" frage="Wirklich alles?" tun=${T.allesLoeschen}>Alles löschen<//></div><//>`;
 }
 
-function Offen({ kal }) {
-  const [, s] = useState(0), besch = useRef(0), arbeitet = (x) => { besch.current += x ? 1 : -1; }, [weg, sw] = useState(false);
-  useEffect(() => { const ab = T.beiTresor(() => s((x) => x + 1)); T.auffrischen(); return ab; }, []);
-  /* Nach einer Minute im Hintergrund oder zehn Minuten ohne Eingabe sperren, außer es wird gerade gerechnet */
-  useEffect(() => { let seit = 0, letzte = Date.now(); const v = () => { if (document.hidden) { seit = Date.now(); sw(true); } else { if (seit && Date.now() - seit > PAUSE && besch.current <= 0) T.sperren(); seit = 0; sw(false); } }, e = () => { letzte = Date.now(); }, t = setInterval(() => { if (besch.current <= 0 && (Date.now() - letzte > RUHE || (seit && Date.now() - seit > PAUSE))) T.sperren(); }, 5000); document.addEventListener('visibilitychange', v); for (const x of ['pointerdown', 'keydown']) addEventListener(x, e); return () => { document.removeEventListener('visibilitychange', v); for (const x of ['pointerdown', 'keydown']) removeEventListener(x, e); clearInterval(t); }; }, []);
+const Zu = () => html`<div class="reihe zw"><p class="leise klein">Sperrt sich, sobald du gehst.</p><${Knopf} art="klein" i="lock" onClick=${T.sperren}>Sperren<//></div>`;
+function DeinBild({ kal, arbeitet }) {
   const Q = T.alle('quelle').sort((a, b) => b.zeit - a.zeit), S = T.lies('selbst') || {}, stand = Q.map((q) => q.id + q.zeit).join() + JSON.stringify(S), B = useMemo(() => befunde(Q, kal, S), [stand, !!kal.fer?.d]), Z = useMemo(() => zusammen(Q, kal), [stand, !!kal.fer?.d]), R = useMemo(() => raster(Q), [stand]);
   const kannSch = B.filter((b) => SCHAETZ.some((x) => x[0].test(b.id))).length, erst = S.schaetz === undefined && kannSch > 1, merke = (v) => T.schreib({ ...S, id: 'selbst', sorte: 'selbst', schaetz: v || {} });
-  return html`<div class=${cx('innen inhalt', weg && 'verdeckt')}>${!Q.length && html`<div class="reihe zw"><p class="leise">Offen. Sperrt sich, sobald du gehst.</p><${Knopf} art="klein" i="lock" onClick=${T.sperren}>Sperren<//></div>`}
+  return html`${!Q.length && html`<${Zu} />`}
     <${Einwurf} Q=${Q} arbeitet=${arbeitet} />
     ${erst ? html`<${Schaetzen} key=${B.map((b) => b.id).join()} B=${B} fertig=${merke} />` : html`${B.length > 2 ? html`<${Bild} B=${B} Z=${Z} Q=${Q} arbeitet=${arbeitet} />` : html`<section class="karte"><p>Sobald genug Daten da sind, stehen hier Befunde und deine Auswertung. Ein Chat, ein paar Bildschirmfotos oder deine Noten reichen für den Anfang.</p></section>`}
       ${(B.length > 0 || R) && html`<div class="spalten">${R && html`<div><${Woche} h=${R} /></div>`}${Object.entries(GRUPPEN).map(([g, t]) => { const l = B.filter((b) => b.g === g); return l.length ? html`<div key=${g}><${Karte} titel=${t}><div>${l.map((b) => html`<${Befund} b=${b} key=${b.id} />`)}</div>${g === 'selbst' && !S.merk && html`<${Knopf} art="klein" onClick=${() => imTresor('20 Fragen zu dir', Fragebogen)}>20 Fragen zu dir<//>`}<//></div>` : null; })}${Z.n > 0 && html`<div><${Karte} titel="Was zusammenhängt">${Z.l.length ? html`<div class="stapel">${Z.l.slice(0, 6).map((x) => html`<div class="gfund" key=${x.t}><p>${x.t}</p><small class="leise">${x.sicher === 'deutlich' ? 'deutlich' : 'noch schwach'}, ${x.na} gegen ${x.nb} Tage</small></div>`)}</div>` : html`<p class="leise">${Z.n} Vergleiche gerechnet. Noch ist keiner deutlicher als Zufall.</p>`}<p class="leise klein">Ein Zusammenhang heißt nicht, dass das eine das andere verursacht.</p><//></div>`}</div>`}
       ${B.length > 2 && html`<${Fragen} B=${B} Z=${Z} Q=${Q} />`}`}
-    <${Quellen} Q=${Q} /></div>`;
+    <${Quellen} Q=${Q} />`;
 }
-export default function Ich() {
+const SEITEN = { '': Uebersicht, gesundheit: Gesundheit, mental: Mental, leistung: Leistung };
+function Offen({ kal, u }) {
+  const [, s] = useState(0), besch = useRef(0), arbeitet = (x) => { besch.current += x ? 1 : -1; }, [weg, sw] = useState(false);
+  useEffect(() => { const ab = T.beiTresor(() => s((x) => x + 1)); T.auffrischen(); return ab; }, []);
+  /* Nach einer Minute im Hintergrund oder zehn Minuten ohne Eingabe sperren, außer es wird gerade gerechnet */
+  useEffect(() => { let seit = 0, letzte = Date.now(); const v = () => { if (document.hidden) { seit = Date.now(); sw(true); } else { if (seit && Date.now() - seit > PAUSE && besch.current <= 0) T.sperren(); seit = 0; sw(false); } }, e = () => { letzte = Date.now(); }, t = setInterval(() => { if (besch.current <= 0 && (Date.now() - letzte > RUHE || (seit && Date.now() - seit > PAUSE))) T.sperren(); }, 5000); document.addEventListener('visibilitychange', v); for (const x of ['pointerdown', 'keydown']) addEventListener(x, e); return () => { document.removeEventListener('visibilitychange', v); for (const x of ['pointerdown', 'keydown']) removeEventListener(x, e); clearInterval(t); }; }, []);
+  const V = useVerlauf(); useEffect(nachrechnen, []);
+  const S = SEITEN[u], R = S && rechner(kal, Object.fromEntries(T.alle('stimmung').map((b) => [b.tag, b])), V);
+  return html`<div class=${cx('innen inhalt', weg && 'verdeckt')}>${S ? html`<${S} key=${u} R=${R} kal=${kal} /><${Zu} />` : html`<${DeinBild} kal=${kal} arbeitet=${arbeitet} />`}</div>`;
+}
+/* Auf dem iPhone kurz, damit alle vier Reiter nebeneinander passen */
+const reiter = () => [['', 'Übersicht'], ['gesundheit', 'Gesundheit'], ['mental', matchMedia('(min-width:500px)').matches ? 'Mentale Gesundheit' : 'Mental'], ['leistung', 'Leistung', [['leistung', 'Leistung'], ['bild', 'Dein Bild']]]];
+export default function Ich({ u = '' }) {
   const kal = useKalender(), [, s] = useState(0); useEffect(() => { const ab = T.beiTresor(() => s((x) => x + 1)); return () => { ab(); T.sperren(); }; }, []);
-  return html`<${Kopf} b="ich" titel="Ich" />${T.istOffen() ? html`<${Offen} kal=${kal} />` : html`<div class="innen inhalt"><${Sperre} /></div>`}`;
+  const v = SEITEN[u] || u === 'bild' ? u : '';
+  return html`<${Kopf} b="ich" titel="Ich" u=${v} reiter=${reiter()} />${T.istOffen() ? html`<${Offen} kal=${kal} u=${v} />` : html`<div class="innen inhalt"><${Sperre} /></div>`}`;
 }
 export { MERKMALE };

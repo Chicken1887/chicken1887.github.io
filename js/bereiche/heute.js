@@ -41,7 +41,7 @@ export function Abfahrt({ x, gross }) {
   const a = abf(x), d = uhr(new Date(x.echt)), s = uhr(new Date(x.soll));
   return html`<div class=${cx('abfahrt', gross && 'gr', x.ausfall && 'aus')}><span class="linie">${x.linie}</span><div><b>${x.ziel.replace(/ \([SU]\)/g, '')}</b><small>${x.ausfall ? html`<span class="rot fett">Fällt aus</span>` : a.spaet > 0 ? html`<s>${s}</s> <span class="rot fett">${d} Uhr, +${a.spaet} Min.</span>` : a.spaet < 0 ? html`<span class="warnt fett">${d} Uhr, ${-a.spaet} Min. früher</span>` : x.live ? html`${s} Uhr, <span class="gut">pünktlich</span>` : `${s} Uhr, laut Plan`}${x.gleis ? `, Gleis ${x.gleis}` : ''}${x.voll && !x.ausfall ? `, ${x.voll}` : ''}</small></div><span class="inmin">${a.min <= 0 ? 'jetzt' : a.min < 60 ? html`${a.min}<small>Min.</small>` : d}</span></div>`;
 }
-function useBus(f, an) {
+export function useBus(f, an) {
   return useQuelle(f && an ? `bus:${f.stop}:${f.linie}:${f.richtung}` : null, async () => (await abfahrten(f.stop)).filter((x) => passt(x, f)), { alle: 30, titel: 'Busabfahrten' });
 }
 const nochDa = (l) => (l || []).filter((x) => new Date(x.echt) > Date.now() - 45000);

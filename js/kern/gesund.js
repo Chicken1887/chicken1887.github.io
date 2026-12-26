@@ -130,8 +130,9 @@ Nimm nur Studien auf, die wirklich passen, höchstens 3.`, { stufe: 'stark', max
 
 /* ---------- Garmin beim Öffnen abgleichen ---------- */
 let holt = null;
+export const garminHolen = async (n) => { const r = await (holt ??= garminAbgleich(n).finally(() => { holt = null; })); setWert('garminzeit', Date.now()); return r; };
 export function useGarmin(sagt = () => {}) {
-  const da = !!worker.stand?.garmin, [q, s] = useState({ l: false, f: '' }), hol = async (n = 28) => { s({ l: true, f: '' }); try { const r = await (holt ??= garminAbgleich(n).finally(() => { holt = null; })); setWert('garminzeit', Date.now()); s({ l: false, f: r.fehlt.length ? `Ohne: ${r.fehlt.join(', ')}` : '' }); if (r.neu) sagt(r.neu); } catch (e) { s({ l: false, f: e.msg || 'Garmin hat nicht geantwortet.' }); } };
+  const da = !!worker.stand?.garmin, [q, s] = useState({ l: false, f: '' }), hol = async (n = 28) => { s({ l: true, f: '' }); try { const r = await garminHolen(n); s({ l: false, f: r.fehlt.length ? `Ohne: ${r.fehlt.join(', ')}` : '' }); if (r.neu) sagt(r.neu); } catch (e) { s({ l: false, f: e.msg || 'Garmin hat nicht geantwortet.' }); } };
   useEffect(() => { if (da && !holt && Date.now() - wert('garminzeit', 0) > 45 * 6e4) hol(wert('garminzeit', 0) ? 7 : 28); }, [da]); return { da, hol, ...q };
 }
 
