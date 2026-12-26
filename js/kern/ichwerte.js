@@ -87,8 +87,20 @@ export function rechner(kal, stim = {}, partien = []) {
     return { t, w: w === null ? null : grenz(w), daten: daten === null ? null : grenz(daten), eigen, F, da: da.length, voll };
   });
   const woche = (b) => reihe(7).map((i) => tag(`${b} ${plus(heute(), i - 6)}`));
+  /* Längere Zeiträume. Der Stundenplan steht auch für Tage fest, an denen sonst nichts bekannt ist: Ältere Tage zählen deshalb nur mit Messwert oder eigener Bewertung.
+     b: Bereich oder 'alle', teil: Gruppe aus BEREICHE, bei 'alle' ein Bereich */
+  const nurPlan = ['schule', 'pruefung', 'frei', 'beginn', 'termine'], gilt = (x) => (x.w === null || (x.eigen === null && x.t < plus(heute(), -6) && !x.F.some((f) => f.w !== null && !nurPlan.includes(f.k))) ? null : x.w);
+  const amTag = (b, teil, t) => { if (b !== 'alle') { const x = tag(`${b} ${t}`); return teil ? gruppen({ b, F: x.F }).find((g) => g.g === teil).w : gilt(x); } if (teil) return amTag(teil, '', t); const l = Object.keys(BEREICHE).map((k) => amTag(k, '', t)).filter((w) => w !== null); return l.length ? grenz(mittel(l)) : null; };
+  const start = () => { let s = heute(); const min = (t) => { if (t && t < s) s = t; }; for (const k of ['tag', 'noten', 'uebung', 'training']) for (const x of liste(k)) min(x.tag); for (const t of [...Object.keys(stim), ...Object.keys(D.schach), ...D.puzzle.map((x) => x[0])]) min(t); const f = plus(heute(), -5 * 365); return s < f ? f : s; };
   return {
     D, termine: D.termine,
+    /* n Tage bis heute, 0 heißt alles. p: Punkte [erster Tag, Wert, letzter Tag], je nach Länge Tage, Wochen oder Monate. davor: Schnitt des gleich langen Zeitraums davor */
+    zeit(b, n, teil = '') {
+      const h = heute(), von = n ? plus(h, 1 - n) : start(), l = reihe(abstand(h, von) + 1).map((i) => plus(von, i)).map((t) => [t, amTag(b, teil, t)]), w = (x) => x.filter((y) => y[1] !== null).map((y) => y[1]), v = w(l), art = l.length <= 45 ? 'tag' : l.length <= 400 ? 'woche' : 'monat';
+      const G = {}; l.forEach((x, i) => { const k = art === 'tag' ? x[0] : art === 'woche' ? 1e4 - Math.floor((l.length - 1 - i) / 7) : x[0].slice(0, 7); (G[k] ||= []).push(x); });
+      const p = Object.values(G).map((g) => [g[0][0], w(g).length >= (art === 'tag' ? 1 : 2) ? grenz(mittel(w(g))) : null, g.at(-1)[0]]), alt = n ? w(reihe(n).map((i) => { const t = plus(von, i - n); return [t, amTag(b, teil, t)]; })) : [], erst = p.findIndex((x) => x[1] !== null);
+      return { w: v.length ? grenz(mittel(v)) : null, tage: v.length, art, p: erst < 0 ? [] : p.slice(erst), seit: erst > 0 ? l.find((x) => x[1] !== null)[0] : '', davor: v.length >= n / 3 && alt.length >= n / 3 && alt.length ? grenz(mittel(alt)) : null };
+    },
     bereich: (b) => { const l = woche(b), v = l.filter((x) => x.w !== null).map((x) => x.w); return { ...l.at(-1), b, n: BEREICHE[b].n, woche: v.length ? grenz(mittel(v)) : null, tage: v.length, verlauf: l.map((x) => [x.t, x.w]) }; },
   };
 }

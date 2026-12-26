@@ -1,10 +1,10 @@
 /* Bereich „Ich“: mit eigenem Passwort verschlüsselt, sperrt sich beim Verlassen. Hier Sperre, Rahmen und „Dein Bild“: Dateien hinein, Befunde und ein belegter Bericht heraus. Die Reiter mit den Werten stehen in ichseiten.js */
 import { html, Icon, Knopf, Karte, Feld, Schalter, Sicher, Text, Balken, toast, cx, zahl, waehlen, useState, useEffect, useRef, useMemo } from '../kern/ui.js';
-import { useStore, abgleich, uid, liste } from '../kern/store.js';
+import { useStore, beiAenderung, abgleich, uid, liste } from '../kern/store.js';
 import { konto } from '../kern/konto.js';
 import { kiJson, claudeDa, workerStand } from '../kern/ki.js';
 import { useKalender } from '../kern/plan.js';
-import { fmt, iso, TG } from '../kern/zeit.js';
+import { fmt, iso, heute, TG } from '../kern/zeit.js';
 import { Kopf } from '../app.js';
 import * as T from '../kern/tresor.js';
 import { lesen } from '../kern/ichlesen.js';
@@ -107,12 +107,13 @@ function DeinBild({ kal, arbeitet }) {
 }
 const SEITEN = { '': Uebersicht, gesundheit: Gesundheit, mental: Mental, leistung: Leistung };
 function Offen({ kal, u }) {
-  const [, s] = useState(0), besch = useRef(0), arbeitet = (x) => { besch.current += x ? 1 : -1; }, [weg, sw] = useState(false);
-  useEffect(() => { const ab = T.beiTresor(() => s((x) => x + 1)); T.auffrischen(); return ab; }, []);
+  const [stand, s] = useState(0), besch = useRef(0), arbeitet = (x) => { besch.current += x ? 1 : -1; }, [weg, sw] = useState(false);
+  useEffect(() => { const f = () => s((x) => x + 1), ab = T.beiTresor(f), ab2 = beiAenderung(f); T.auffrischen(); return () => { ab(); ab2(); }; }, []);
   /* Nach einer Minute im Hintergrund oder zehn Minuten ohne Eingabe sperren, außer es wird gerade gerechnet */
   useEffect(() => { let seit = 0, letzte = Date.now(); const v = () => { if (document.hidden) { seit = Date.now(); sw(true); } else { if (seit && Date.now() - seit > PAUSE && besch.current <= 0) T.sperren(); seit = 0; sw(false); } }, e = () => { letzte = Date.now(); }, t = setInterval(() => { if (besch.current <= 0 && (Date.now() - letzte > RUHE || (seit && Date.now() - seit > PAUSE))) T.sperren(); }, 5000); document.addEventListener('visibilitychange', v); for (const x of ['pointerdown', 'keydown']) addEventListener(x, e); return () => { document.removeEventListener('visibilitychange', v); for (const x of ['pointerdown', 'keydown']) removeEventListener(x, e); clearInterval(t); }; }, []);
   const V = useVerlauf(); useEffect(nachrechnen, []);
-  const S = SEITEN[u], R = S && rechner(kal, Object.fromEntries(T.alle('stimmung').map((b) => [b.tag, b])), V);
+  /* Der Rechner merkt sich jeden Tag, deshalb nur neu, wenn sich Daten ändern. Alle zehn Minuten wegen der Uhrzeit */
+  const S = SEITEN[u], R = useMemo(() => rechner(kal, Object.fromEntries(T.alle('stimmung').map((b) => [b.tag, b])), V), [stand, kal.untis.d, kal.abos.d, kal.spiel.d, kal.fer.d, V.length, heute(), Math.floor(Date.now() / 6e5)]);
   return html`<div class=${cx('innen inhalt', weg && 'verdeckt')}>${S ? html`<${S} key=${u} R=${R} kal=${kal} /><${Zu} />` : html`<${DeinBild} kal=${kal} arbeitet=${arbeitet} />`}</div>`;
 }
 /* Erst nach dem Passwort sichtbar. Auf dem iPhone kurz, damit alle vier Reiter nebeneinander passen */

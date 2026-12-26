@@ -1,6 +1,6 @@
 /* Bereich „Ich“, die Reiter Übersicht, Gesundheit, Mentale Gesundheit und Leistung: Kreise mit Werten, Faktoren, Empfehlungen und eigene Bewertung.
    Gerechnet wird in js/kern/ichwerte.js. Eigene Bewertungen liegen verschlüsselt im Tresor (sorte 'stimmung', id 'st-' + Tag) */
-import { html, Knopf, Karte, Ring, Balken, Linie, Segment, Sicher, dialog, toast, cx, pl, zahl, useState, useEffect, useRef, useLayoutEffect } from '../kern/ui.js';
+import { html, Knopf, Karte, Ring, Balken, Linie, Segment, Wahl, Sicher, dialog, toast, cx, pl, zahl, useState, useEffect, useRef, useLayoutEffect } from '../kern/ui.js';
 import { wert, setWert, setze, hole, liste } from '../kern/store.js';
 import { heute, plus, wtag, fmt, relativ, TG, TAGE } from '../kern/zeit.js';
 import { sportart } from '../kern/plan.js';
@@ -19,7 +19,19 @@ export const StudienChips = ({ l }) => html`<div class="reihe">${l.map((id) => h
 /* ---------- Kreise und Faktoren ---------- */
 const Woche = ({ v }) => html`<${Balken} p=${v} h=${140} x=${(t) => TG[wtag(t)]} fmtY=${(w) => zahl(w)} />`;
 const WocheFenster = ({ r }) => html`<p><b class="gross">${r.woche ?? '–'}</b></p><p class="leise">Durchschnitt aus ${pl(r.tage, 'Tag', 'Tagen')}, für die genug Daten da sind.</p><${Woche} v=${r.verlauf} />`;
-const Kreise = ({ r, unten }) => html`<section class="ichk"><div>${[['Heute', r.w, wortZu(r.w)], ['Letzte 7 Tage', r.woche, r.tage ? `aus ${pl(r.tage, 'Tag', 'Tagen')}` : 'noch zu wenig Daten']].map(([n, v, t], i) => html`<button type="button" key=${n} onClick=${() => (i ? imTresor('Letzte 7 Tage', WocheFenster, { p: { r } }) : document.querySelector('.ichf')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))} aria-label=${`${n}: ${v ?? 'kein Wert'}${v ? ' von 100' : ''}`}><${Ring} w=${(v || 0) / 100} g=${132} d=${12}><b>${v ?? '–'}</b><//><b>${n}</b><small>${t}</small></button>`)}</div>${unten && html`<p>${unten}</p>`}</section>`;
+/* Zeitraum für den zweiten Kreis und den Verlauf, gilt für alle Reiter bis zum Neuladen */
+const ZEIT = [[7, 'Woche', 'Letzte 7 Tage', '7 Tage'], [30, 'Monat', 'Letzte 30 Tage', '30 Tage'], [91, '3 Monate', 'Letzte 3 Monate', '3 Monate'], [364, 'Jahr', 'Letztes Jahr', '1 Jahr'], [0, 'Alles', 'Gesamte Zeit', 'Alles']];
+let gewaehlt = 7; const useZeit = () => { const [n, s] = useState(gewaehlt); return [n, (x) => { gewaehlt = x; s(x); }]; };
+const spanne = (p, art) => { const j = p[0].slice(0, 4) !== heute().slice(0, 4) && { year: 'numeric' }; return art === 'monat' ? fmt(p[0], { month: 'long', year: 'numeric' }) : art === 'tag' ? fmt(p[0], { day: 'numeric', month: 'short', ...j }) : `Woche ab ${fmt(p[0], { day: 'numeric', month: 'short', ...j })}`; };
+function Verlauf({ R, b, n }) {
+  const [teil, st] = useState(''), z = R.zeit(b, n, teil), da = z.p.filter((x) => x[1] !== null), W = da.map((x) => x[1]), lo = Math.max(0, Math.floor((Math.min(...W) - 4) / 10) * 10), hi = Math.min(100, Math.ceil((Math.max(...W) + 4) / 10) * 10), band = [Math.max(lo, 62), Math.min(hi, 80)], hoch = da.reduce((a, x) => (!a || x[1] > a[1] ? x : a), null), tief = da.reduce((a, x) => (!a || x[1] < a[1] ? x : a), null), d = z.davor === null ? null : z.w - z.davor, normal = !teil && band[0] < band[1];
+  const teile = b === 'alle' ? Object.entries(BEREICHE).map(([k, x]) => [k, x.n]) : Object.keys(BEREICHE[b].g);
+  return html`<${Karte} titel="Verlauf" class="ichv" rechts=${html`<${Wahl} aria-label="Was der Verlauf zeigt" value=${teil} onChange=${(e) => st(e.target.value)} optionen=${[['', 'Gesamt'], ...teile]} />`}>
+    ${da.length > 1 ? html`<${Linie} reihen=${[{ p: z.p }]} von=${lo} bis=${hi} band=${normal ? band : null} fmtY=${(v) => zahl(v)} x=${(t) => fmt(t, z.art === 'monat' ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'numeric' })} />
+      <div class="zahlen"><div><b>${z.w}</b><span>Durchschnitt${d === null ? '' : d ? `, ${Math.abs(d)} ${d > 0 ? 'mehr' : 'weniger'} als davor` : ', wie davor'}</span></div><div><b>${hoch[1]}</b><span>Am höchsten, ${spanne(hoch, z.art)}</span></div><div><b>${tief[1]}</b><span>Am tiefsten, ${spanne(tief, z.art)}</span></div></div>` : html`<p class="leise">Für diesen Zeitraum gibt es hier noch zu wenig Werte.</p>`}
+    <p class="leise klein">${da.length > 1 && z.art !== 'tag' ? `Jeder Punkt ist der Durchschnitt ${z.art === 'woche' ? 'einer Woche' : 'eines Monats'}. ` : ''}${z.seit ? `Werte gibt es ab ${fmt(z.seit, { day: 'numeric', month: 'long', year: 'numeric' })}. ` : ''}${da.length > 1 && normal ? 'Der getönte Bereich ist normal für dich. ' : ''}Ältere Tage sind gröber geschätzt, weil zum Beispiel der Stundenplan aus WebUntis fehlt.</p><//>`;
+}
+const Kreise = ({ r, unten, R, b = r.b, zeit: [n, sn] }) => { const Z = ZEIT.find((x) => x[0] === n), z = n === 7 ? { w: r.woche, tage: r.tage } : R.zeit(b, n); return html`<section class="ichk"><div>${[['Heute', r.w, wortZu(r.w)], [Z[2], z.w, z.tage ? `aus ${pl(z.tage, 'Tag', 'Tagen')}` : 'noch zu wenig Daten']].map(([n, v, t], i) => html`<button type="button" key=${n} onClick=${() => (i && n === 7 ? imTresor('Letzte 7 Tage', WocheFenster, { p: { r } }) : document.querySelector(i ? '.ichv' : '.ichf')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))} aria-label=${`${n}: ${v ?? 'kein Wert'}${v ? ' von 100' : ''}`}><${Ring} w=${(v || 0) / 100} g=${132} d=${12}><b>${v ?? '–'}</b><//><b>${n}</b><small>${t}</small></button>`)}</div><${Segment} class="eng" name="Zeitraum" wert=${n} tun=${sn} optionen=${ZEIT.map((x) => x.slice(0, 2))} />${unten && html`<p>${unten}</p>`}</section>${n !== 7 && html`<${Verlauf} R=${R} b=${b} n=${n} />`}`; };
 const nenn = (l) => l.map((f) => (f.t === 'schulfrei' ? 'Schulfrei' : f.n)).join(', ');
 function Einfluss({ r }) { const e = einfluss(r); if (r.daten === null) return null; return html`${e.hebt.length > 0 && html`Hebt: ${nenn(e.hebt)}. `}${e.senkt.length > 0 && html`Senkt: ${nenn(e.senkt)}.`}${!e.hebt.length && !e.senkt.length && 'Alles nah an deinem normalen Tag.'}`; }
 function FaktorFenster({ f }) { const F = FAKTOREN[f.k]; return html`<p><b class="gross">${f.w ?? '–'}</b></p><p class="leise">${f.t}</p><p>${F.x}</p><p>Gewicht: ${f.gew} von 100.${f.w !== null && Math.round(f.anteil) !== f.gew ? ` Weil heute anderes fehlt, zählt es ${zahl(f.anteil)} %.` : ''}${f.w === null ? ' Heute zählt es nicht mit.' : ''}</p>${F.st.length > 0 && html`<${StudienChips} l=${F.st} />`}`; }
@@ -33,18 +45,18 @@ const Rat = ({ l, voll, leer, mehr }) => html`<${Karte} titel="Empfehlungen aus 
 
 /* ---------- Übersicht ---------- */
 export function Uebersicht({ R, kal }) {
-  const B = Object.keys(BEREICHE).map((b) => R.bereich(b)), s = schnitt(B), E = empfehlungen(R, kal), [alle, sa] = useState(false), ziel = { mental: 'mental', gesund: 'gesundheit', leistung: 'leistung' };
-  return html`<${Kreise} r=${s} unten="Durchschnitt aus den drei Bereichen" />
-    <div class="raster"><${Karte} titel="Einzelwerte" class="ichf"><div class="ichk2"><span></span><small>Heute</small><small>7 Tage</small>${B.map((r) => html`<button type="button" key=${r.b} onClick=${() => gehe('ich', ziel[r.b])}><b>${r.n}</b><small><${Einfluss} r=${r} /></small></button><b>${r.w ?? '–'}</b><b class="leise">${r.woche ?? '–'}</b>`)}</div><//>
-    ${s.verlauf.filter((x) => x[1]).length > 2 && html`<${Karte} titel="Letzte 7 Tage"><${Woche} v=${s.verlauf} /><//>`}
+  const B = Object.keys(BEREICHE).map((b) => R.bereich(b)), s = schnitt(B), E = empfehlungen(R, kal), [alle, sa] = useState(false), zeit = useZeit(), n = zeit[0], ziel = { mental: 'mental', gesund: 'gesundheit', leistung: 'leistung' };
+  return html`<${Kreise} R=${R} b="alle" zeit=${zeit} r=${s} unten="Durchschnitt aus den drei Bereichen" />
+    <div class="raster"><${Karte} titel="Einzelwerte" class="ichf"><div class="ichk2"><span></span><small>Heute</small><small>${ZEIT.find((x) => x[0] === n)[3]}</small>${B.map((r) => html`<button type="button" key=${r.b} onClick=${() => gehe('ich', ziel[r.b])}><b>${r.n}</b><small><${Einfluss} r=${r} /></small></button><b>${r.w ?? '–'}</b><b class="leise">${(n === 7 ? r.woche : R.zeit(r.b, n).w) ?? '–'}</b>`)}</div><//>
+    ${n === 7 && s.verlauf.filter((x) => x[1]).length > 2 && html`<${Karte} titel="Letzte 7 Tage"><${Woche} v=${s.verlauf} /><//>`}
     <${Rat} voll l=${alle ? E : E.slice(0, 3)} leer=${!B.some((r) => r.da) && 'Sobald Werte da sind, stehen hier Empfehlungen.'} mehr=${E.length > 3 && html`<div class="reihe"><${Knopf} art="klein" onClick=${() => sa(!alle)}>${alle ? 'Weniger zeigen' : pl(E.length - 3, 'weitere zeigen', 'weitere zeigen')}<//></div>`} /></div>`;
 }
 
 /* ---------- Gesundheit: Schlaf, Aktivität, Stress ---------- */
 const tagX = (t) => TG[wtag(t)], Teil = ({ n, x, children }) => html`<${Karte} titel=${n} rechts=${html`<b class="mittel">${x.w ?? '–'}</b>`}>${children}<${Zeilen} l=${x.l} /><//>`;
 export function Gesundheit({ R, kal }) {
-  const r = R.bereich('gesund'), G = gruppen(r), g = (n) => G.find((x) => x.g === n), S = reihe('schlaf', 14), A = reihe('schritte', 14), St = reihe('stress', 28), hat = (p) => p.filter((x) => x[1] !== null).length > 2, L = lage().find((x) => x.k === 'stress'), sw = St.map((x) => x[1]).filter((x) => x !== null), E = empfehlungen(R, kal).filter((x) => x.b.includes('gesund'));
-  return html`<${Kreise} r=${r} unten=${html`<${Einfluss} r=${r} />`} />
+  const r = R.bereich('gesund'), zeit = useZeit(), G = gruppen(r), g = (n) => G.find((x) => x.g === n), S = reihe('schlaf', 14), A = reihe('schritte', 14), St = reihe('stress', 28), hat = (p) => p.filter((x) => x[1] !== null).length > 2, L = lage().find((x) => x.k === 'stress'), sw = St.map((x) => x[1]).filter((x) => x !== null), E = empfehlungen(R, kal).filter((x) => x.b.includes('gesund'));
+  return html`<${Kreise} R=${R} zeit=${zeit} r=${r} unten=${html`<${Einfluss} r=${r} />`} />
     ${!liste('tag').length && html`<section class="karte"><p>Schlaf, Stress und Schritte kommen von deiner Garmin-Uhr. Noch sind keine Messwerte da.</p><div class="reihe"><${Knopf} art="haupt-k" onClick=${() => gehe('einstellungen', 'verbindungen')}>Garmin verbinden<//></div></section>`}
     <div class="raster ichf"><${Teil} n="Schlaf" x=${g('Schlaf')}>${hat(S) && html`<${Balken} p=${S.map(([t, v]) => [t, v || 0])} x=${tagX} h=${140} ziel=${wert('schlafziel', 8.5)} />`}<//>
     <${Teil} n="Aktivität" x=${g('Aktivität')}>${hat(A) && html`<${Balken} p=${A.map(([t, v]) => [t, v || 0])} x=${tagX} h=${140} fmtY=${(v) => `${zahl(v / 1000)}k`} />`}<//>
@@ -97,8 +109,8 @@ function Termine({ R, kal }) {
     ${fehlt.length > 0 && html`<div class="kikasten stapel"><p>Hast du feste Termine? Tippe die Wochentage an, dann rechnen sie jede Woche mit.</p>${fehlt.map((n) => html`<${FestZeile} n=${n} key=${n} />`)}<div class="reihe"><${Knopf} art="klein still" onClick=${() => setWert('ichFesteAus', true)}>Brauche ich nicht<//></div></div>`}<//>`;
 }
 export function Mental({ R, kal }) {
-  const r = R.bereich('mental'), E = empfehlungen(R, kal).filter((x) => x.b.includes('mental')), tief = Array.from({ length: 7 }, (_, i) => T.lies(`st-${plus(heute(), -i)}`)).filter((b) => b?.mood && b.mood <= 3).length;
-  return html`<${Kreise} r=${r} unten=${html`<${Einfluss} r=${r} />`} />
+  const r = R.bereich('mental'), zeit = useZeit(), E = empfehlungen(R, kal).filter((x) => x.b.includes('mental')), tief = Array.from({ length: 7 }, (_, i) => T.lies(`st-${plus(heute(), -i)}`)).filter((b) => b?.mood && b.mood <= 3).length;
+  return html`<${Kreise} R=${R} zeit=${zeit} r=${r} unten=${html`<${Einfluss} r=${r} />`} />
     ${tief >= 3 && html`<div class="kikasten"><p><b>Die letzten Tage waren für dich oft schwer.</b></p><p>Sprich mit jemandem, dem du vertraust. Die Nummer gegen Kummer erreichst du kostenlos unter <a href="tel:116111">116 111</a>, die Telefonseelsorge jederzeit unter <a href="tel:08001110111">0800 1110111</a>. Bei akuter Gefahr wähle 112.</p></div>`}
     <div class="raster"><div class="ichsp"><${Bewertung} /><${Faktoren} r=${r} eigen=${html`<div class="ichgr fest"><span>Deine Bewertung</span><div class="fort"><i style=${`width:${r.eigen || 0}%`}></i></div><b>${r.eigen ?? '–'}</b></div>`} kind=${html`<p class="leise klein">${r.eigen === null ? `Bewertest du den Tag, zählt das ${EIGEN} %. Ohne Bewertung zählen nur die Daten.` : r.daten === null ? 'Heute zählt nur deine Bewertung, weil Daten fehlen.' : `Daten ${r.daten}, deine Bewertung ${r.eigen}. Sie zählt heute ${EIGEN} %.`}</p>`} /></div><div class="ichsp"><${Termine} R=${R} kal=${kal} /><${Rat} l=${E.slice(0, 2)} /></div></div>
     <p class="leise klein">Eine Schätzung aus deinen Tagen, keine Diagnose. Wie es dir wirklich geht, weißt du selbst am besten.</p>`;
@@ -106,6 +118,6 @@ export function Mental({ R, kal }) {
 
 /* ---------- Leistung ---------- */
 export function Leistung({ R, kal }) {
-  const r = R.bereich('leistung'), E = empfehlungen(R, kal).filter((x) => x.b.includes('leistung'));
-  return html`<${Kreise} r=${r} unten=${html`<${Einfluss} r=${r} />`} /><div class="raster"><div><${Faktoren} r=${r} /></div><div><${Rat} l=${E.slice(0, 2)} /></div></div>`;
+  const r = R.bereich('leistung'), zeit = useZeit(), E = empfehlungen(R, kal).filter((x) => x.b.includes('leistung'));
+  return html`<${Kreise} R=${R} zeit=${zeit} r=${r} unten=${html`<${Einfluss} r=${r} />`} /><div class="raster"><div><${Faktoren} r=${r} /></div><div><${Rat} l=${E.slice(0, 2)} /></div></div>`;
 }
