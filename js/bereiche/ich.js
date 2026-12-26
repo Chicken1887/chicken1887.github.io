@@ -1,11 +1,12 @@
 /* Bereich „Ich“: mit eigenem Passwort verschlüsselt, sperrt sich beim Verlassen. Hier Sperre, Rahmen und „Dein Bild“: Dateien hinein, Befunde und ein belegter Bericht heraus. Die Reiter mit den Werten stehen in ichseiten.js */
 import { html, Icon, Knopf, Karte, Feld, Schalter, Sicher, Text, Balken, toast, cx, zahl, waehlen, useState, useEffect, useRef, useMemo } from '../kern/ui.js';
-import { useStore, beiAenderung, abgleich, uid, liste } from '../kern/store.js';
+import { useStore, beiAenderung, abgleich, uid, liste, wert } from '../kern/store.js';
 import { konto } from '../kern/konto.js';
 import { kiJson, claudeDa, workerStand } from '../kern/ki.js';
 import { useKalender } from '../kern/plan.js';
 import { fmt, iso, heute, TG } from '../kern/zeit.js';
 import { Kopf } from '../app.js';
+import { Zuhause } from '../kern/figuren.js';
 import * as T from '../kern/tresor.js';
 import { lesen } from '../kern/ichlesen.js';
 import { befunde, zusammen, raster, GRUPPEN, SCHAETZ } from '../kern/ichrechnen.js';
@@ -121,6 +122,6 @@ const reiter = () => [['', 'Übersicht'], ['gesundheit', 'Gesundheit'], ['mental
 export default function Ich({ u = '' }) {
   const kal = useKalender(), [, s] = useState(0); useEffect(() => { const ab = T.beiTresor(() => s((x) => x + 1)); return () => { ab(); T.sperren(); }; }, []);
   const v = SEITEN[u] || u === 'bild' ? u : '';
-  return html`<${Kopf} b="ich" titel="Ich" u=${v} reiter=${T.istOffen() ? reiter() : null} />${T.istOffen() ? html`<${Offen} kal=${kal} u=${v} />` : html`<div class="innen inhalt"><${Sperre} /></div>`}`;
+  return html`<${Kopf} b="ich" titel="Ich" u=${v} reiter=${T.istOffen() ? reiter() : null} />${T.istOffen() ? html`<${Offen} kal=${kal} u=${v} />` : html`<div class="innen inhalt"><${Sperre} /></div>`}${wert('spass', true) !== false && html`<${Zuhause} />`}`;
 }
 export { MERKMALE };
