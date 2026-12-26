@@ -1,11 +1,11 @@
-/* Eule, Schneemann und Katze schauen ab und zu vorbei: nur Zierde, ohne Aufgabe und ohne Text. Sie stehen immer dort, wo weder Text noch Knopf ist, tun etwas für sich, reagieren auf Antippen und machen selten etwas zusammen. Zeichnungen in figuren.js */
+/* Eule, Schneemann und Katze wohnen auf der Seite, verteilt auf die Bereiche, in jedem ist immer jemand da: nur Zierde, ohne Aufgabe und ohne Text. Sie stehen immer dort, wo weder Text noch Knopf ist, tun etwas für sich, reagieren auf Antippen und machen selten etwas zusammen. Zeichnungen in figuren.js */
 import { html, render } from './ui.js';
 import { wert } from './store.js';
 import { Figur, FIGUR, DING } from './figuren.js';
 
 const zw = (a, b) => a + Math.random() * (b - a), eins = (l) => l[Math.floor(Math.random() * l.length)], warte = (ms) => new Promise((r) => setTimeout(r, ms)), misch = (l) => l.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 const ruhig = matchMedia('(prefers-reduced-motion:reduce)'), da = () => wert('spass', true) !== false;
-let buehne = null, F = [], nr = 0, ende = 0, naechster = 0, zuletzt = '', folgt = 0;
+let buehne = null, F = [], nr = 0, ende = 0, naechster = 0, ganzeSeite = false, wo_ = {};
 
 /* ---------- Bewegen. Jede Bewegung gehört zu einem Lauf der Figur. Beginnt ein neuer (Antippen, Seitenwechsel), brechen alle alten von selbst ab ---------- */
 const teil = (f, t) => !t ? f.fig : typeof t === 'string' ? f.el.querySelector('.t-' + t) : t;
@@ -137,8 +137,8 @@ async function tanz(A) { const o = { iterations: 4 }; streu(A[0], 'stern', 3, { 
 
 /* ---------- Wo Platz ist: Oberkante oder Boden einer Karte oder neben der Überschrift, und nur in Lücken ohne Text, Knopf oder Bild ---------- */
 const FEST = 'button,a,input,select,textarea,summary,label,img,svg,canvas,video,iframe,progress,[role=img]';
-function hindernisse() {
-  const L = [], H = innerHeight, r = document.createRange(), nimm = (q) => { if (q.width > 1 && q.height > 1 && q.bottom > 0 && q.top < H) L.push(q); };
+function hindernisse(ganz) {
+  const L = [], H = innerHeight, r = document.createRange(), nimm = (q) => { if (q.width > 1 && q.height > 1 && (ganz || (q.bottom > 0 && q.top < H))) L.push(q); };
   const w = document.createTreeWalker(document.body, 5, (n) => n.nodeType === 3 ? (n.data.trim() ? 1 : 3) : n.matches('.tiere,script,style,[hidden],dialog:not([open])') ? 2 : n.matches(FEST) ? 1 : 3);
   while (w.nextNode()) { const n = w.currentNode; if (n.nodeType === 3) { r.selectNodeContents(n); for (const q of r.getClientRects()) nimm(q); } else nimm(n.getBoundingClientRect()); } return L;
 }
@@ -146,11 +146,11 @@ const stoert = (L, x, y, b, h) => L.some((q) => q.left < x + b && q.right > x &&
 const frei_ = (x, y, b, h) => y > 0 && !stoert(hindernisse(), x, y, b, h);
 const linie = (q) => { const r = q.k.getBoundingClientRect(); return q.art === 'oben' ? r.top + 1 : r.bottom - (q.art === 'titel' ? 5 : 1); };
 const boden = (f) => Math.round(linie(f.q) + scrollY - 325 * f.k);
-function plaetze(h) {
-  const L = hindernisse(), W = document.documentElement.clientWidth, R = [];
+function plaetze(h, ganz) {
+  const L = hindernisse(ganz), W = document.documentElement.clientWidth, R = [];
   const Q = [...[...document.querySelectorAll('main .karte')].flatMap((k) => [{ k, art: 'oben' }, { k, art: 'unten' }]), ...[...document.querySelectorAll('main .kopf h1')].map((k) => ({ k, art: 'titel' }))];
   for (const q of Q) {
-    const r = (q.art === 'titel' ? q.k.parentElement : q.k).getBoundingClientRect(), y = linie(q); if (r.width < 150 || y - h < 8 || y > innerHeight - 96) continue;
+    const r = (q.art === 'titel' ? q.k.parentElement : q.k).getBoundingClientRect(), y = linie(q); if (r.width < 150 || y - h + (ganz ? scrollY : 0) < 8 || (!ganz && y > innerHeight - 96)) continue;
     /* An einer Karte am Bildschirmrand dürfen sie von draußen hereinlaufen */
     const l = q.art === 'oben' && r.left < 40 ? -80 : r.left + 8, e = q.art === 'oben' && r.right > W - 40 ? W + 80 : r.right - 8, S = L.filter((o) => o.top < y - 1 && o.bottom > y - h - 2 && o.right > l && o.left < e).sort((a, b) => a.left - b.left);
     let x = l; for (const o of [...S, { left: e + 5, right: e + 5 }]) { if (o.left - 5 > x) R.push({ q, x0: x, x1: o.left - 5, W }); x = Math.max(x, o.right + 5); }
@@ -163,7 +163,7 @@ function figur(art, q, h) { const el = document.createElement('div'), b = h * 24
 const fertig = (f) => { f.da = true; f.el.classList.add('da'); };
 async function komme(f, p) {
   const W = p.W, links = p.x0 < -40, rechts = p.x1 > W + 40; ort(f, f.platz, boden(f));
-  if (ruhig.matches) { f.el.style.opacity = 1; return a(f, f.el, { opacity: [0, 1] }, 500); }
+  if (ruhig.matches || p.sofort) return a(f, f.el, { opacity: [0, 1] }, 300);
   if (f.art === 'eule' && Math.random() < 0.6 && frei_(f.x - 10, f.y - scrollY - f.h, f.b + 20, f.h * 1.6)) { const x = f.x, y = f.y; ort(f, x + zw(-1, 1) * f.b * 0.5, y - f.h); a(f, f.el, { opacity: [0, 1] }, 350); return flieg(f, x, y, 0, 1300); }
   if ((links || rechts) && Math.random() < 0.5) { const l = links && (!rechts || f.platz < W / 2), x = f.platz, weg = l ? x : W - x; if (weg < f.b * 5) { ort(f, l ? -f.b - 6 : W + 6, f.y); return geh(f, x); } }
   f.el.classList.add('taucht'); await sch(f, null, [[0, '104%'], [0, '52%'], [0, '52%'], [0, '-6%'], [0, 0]], 1500, { bei: [0, 0.3, 0.62, 0.9, 1] }); f.el.classList.remove('taucht');
@@ -175,44 +175,58 @@ async function gehe_(f, p) {
   if (F.length === 1 && (l || r) && Math.random() < 0.6) return geh(f, l ? -f.b - 6 : W + 6);
   f.el.classList.add('taucht'); await sch(f, null, [[0, 0], [0, '-7%'], [0, '104%']], 620, { fill: 'forwards' });
 }
-const raeume = () => { const L = F; F = []; for (const f of L) { f.lauf = {}; f.da = false; f.el.remove(); f.dinge.forEach((d) => d.remove()); } };
+const raeume = () => { const L = F; F = []; for (const f of L) { f.lauf = {}; f.da = false; f.el.classList.remove('da'); f.dinge.forEach((d) => d.remove()); f.el.animate({ opacity: [1, 0] }, 160).finished.catch(() => {}).then(() => f.el.remove()); } };
 async function spiele(A, k) { const [w, fn] = SZENEN[k], S = A.find((f) => f.art === w) || A[0]; A.forEach(neu); const l = A.map((f) => f.lauf); try { await fn(S, A.filter((f) => f !== S), A); } catch (e) { if (!abbruch(e)) throw e; } A.forEach((f, i) => { if (f.lauf === l[i] && f.el.isConnected) neu(f); }); }
 /* arten: wer kommt. szene: Schlüssel aus SZENEN oder leer für Zufall */
-export async function besuch(arten, szene) {
+export async function besuch(arten, szene, sofort) {
   start(); const ich = ++nr; raeume(); let p, h; const n = arten.length, abst = 1.12;
-  for (const g of [zw(0.92, 1.1), 0.88, 0.8]) { h = (innerWidth < 640 ? 46 : 54) * g; const b = h * 240 / 330, noetig = b * (1 + (n - 1) * abst) + (n > 1 ? 8 : 4), P = plaetze(h).filter((q) => q.i1 - q.i0 >= noetig); if (P.length) { const T = P.filter((q) => q.q.art !== 'unten'); p = eins(T.length && Math.random() < 0.75 ? T : P); break; } }
+  /* Zuerst im sichtbaren Teil, notfalls kleiner. Passt keine Gruppe hin, kommen weniger, sonst wartet jemand weiter unten auf der Seite */
+  for (const ganz of n > 1 ? [false] : [false, true]) for (const g of [zw(0.92, 1.1), 0.88, 0.78]) { if (p) break; h = (innerWidth < 640 ? 46 : 54) * g; const b = h * 240 / 330, noetig = b * (1 + (n - 1) * abst) + (n > 1 ? 8 : 4), P = plaetze(h, ganz).filter((q) => q.i1 - q.i0 >= noetig); if (P.length) { const T = P.filter((q) => q.q.art !== 'unten'); p = { ...eins(T.length && Math.random() < 0.75 ? T : P), sofort: sofort || ganz }; ganzeSeite = ganz; } }
+  if (!p && n > 1) return besuch(misch(arten).slice(1), null, sofort);
   if (!p) return false;
   const ok = () => { if (ich !== nr) throw 0; }, b = h * 240 / 330, breit = b * (1 + (n - 1) * abst), x = zw(p.i0, p.i1 - breit);
-  F = arten.map((art, i) => Object.assign(figur(art, p.q, h), { platz: x + i * b * abst, raum: [p.i0, p.i1 - b] })); const A = F; ende = Date.now() + zw(24000, 40000) + (n - 1) * 8000;
+  F = arten.map((art, i) => Object.assign(figur(art, p.q, h), { platz: x + i * b * abst, raum: [p.i0, p.i1 - b] })); const A = F; ende = Date.now() + zw(60000, 130000);
   const alle = async (fn) => { await Promise.all(A.map((f, i) => f.tippt ? 0 : tue(f, fn, i))); while (A.some((f) => f.tippt)) await warte(150); ok(); };
-  const allein = (f) => tue(f, ruhe, zw(2500, 5500)).then(() => { if (f.tippt || ich !== nr) return; const l = Object.keys(TUT[f.art]).filter((k) => k !== f.tat && (n === 1 || k !== 'umher') && (n === 1 || k !== 'wolle')), k = f.tat = eins(l); return tue(f, TUT[f.art][k]); });
+  const allein = (f) => tue(f, ruhe, zw(4500, 11000)).then(() => { if (f.tippt || ich !== nr || document.hidden || tippt()) return; const l = Object.keys(TUT[f.art]).filter((k) => k !== f.tat && (n === 1 || k !== 'umher') && (n === 1 || k !== 'wolle')), k = f.tat = eins(l); return tue(f, TUT[f.art][k]); });
   const zusammen = () => { const L = Object.keys(SZENEN).filter((k) => SZENEN[k][0].split(' ').filter(Boolean).every((q) => arten.includes(q))); return spiele(A, szene || eins(L)); };
   try {
     await Promise.all(A.map((f, i) => warte(i * 420).then(() => { ok(); return tue(f, komme, p); }))); ok(); A.forEach(fertig);
     if (ruhig.matches) { while (Date.now() < ende) { await warte(300); ok(); } } else {
-      await alle((f, i) => pause(f, i * 120).then(() => winke[f.art](f)));
+      if (!sofort) await alle((f, i) => pause(f, i * 120).then(() => winke[f.art](f)));
       let mal = 0; while (Date.now() < ende) {
-        if (n > 1 && mal % 3 === 1) { await zusammen(); while (A.some((f) => f.tippt)) await warte(150); ok(); if (n > 1 && ende > Date.now()) for (const f of A) if (Math.abs(f.x - f.platz) > 3) f.platz = f.x; }
+        if (n > 1 && mal % 4 === (sofort ? 1 : 2) && !document.hidden && !tippt()) { await zusammen(); while (A.some((f) => f.tippt)) await warte(150); ok(); if (n > 1 && ende > Date.now()) for (const f of A) if (Math.abs(f.x - f.platz) > 3) f.platz = f.x; }
         else { await Promise.all(A.map((f) => f.tippt ? 0 : allein(f))); while (A.some((f) => f.tippt)) await warte(150); ok(); } mal++;
       }
     }
     A.forEach((f) => { f.da = false; }); await Promise.all(A.map((f, i) => warte(i * 260).then(() => { ok(); neu(f); return gehe_(f, p); })));
   } catch (e) { if (!abbruch(e)) console.error(e); }
-  if (ich === nr) { raeume(); zuletzt = [...arten].sort().join(); naechster = Date.now() + zw(120000, 330000); } return true;
+  if (ich === nr) { raeume(); tausche(); naechster = 0; } return true;
 }
 
-/* ---------- Wann: nie beim Lösen, Spielen, Tippen, in Fenstern oder in „Ich“. Alleine am häufigsten, zu dritt selten, nie zweimal dieselben ---------- */
-const erlaubt = () => { const [, b = 'heute', u = '', r] = location.hash.split('/'); return da() && !r && b !== 'ich' && !/puzzle|training|gehoer|werkzeug|vergleich|karten/.test(u) && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input,textarea,select'); };
-function wer() { for (;;) { const z = Math.random(), l = misch(Object.keys(FIGUR)).slice(0, z < 0.6 ? 1 : z < 0.86 ? 2 : 3); if ([...l].sort().join() !== zuletzt) return l; } }
+/* ---------- Wer wo wohnt. Jeder Bereich hat immer jemanden, zusammen sind immer alle drei da. Nur beim Lösen, Spielen und in geöffneten Sachen bleibt es leer ---------- */
+const ORTE = ['heute', 'schule', 'musik', 'schach', 'sport', 'social', 'ich'], hier = () => location.hash.split('/')[1] || 'heute';
+const verteile = () => { const A = Object.keys(FIGUR), O = misch(ORTE), l = [...misch(A).map((x) => [x]), [eins(A)], [eins(A)], misch(A).slice(0, 2), misch(A)]; O.forEach((o, i) => { wo_[o] = l[i]; }); };
+const wer = () => wo_[hier()] || (wo_[hier()] = [eins(Object.keys(FIGUR))]);
+/* Nach einer Weile zieht jemand um: zwei Bereiche tauschen, so bleiben alle drei auf der Seite. Sonst suchen sie sich nur einen neuen Platz */
+const tausche = () => { const b = hier(), o = eins(ORTE.filter((x) => x !== b)); if (Math.random() < 0.6 && wo_[b]) [wo_[b], wo_[o]] = [wo_[o], wo_[b]]; };
+const tippt = () => !!document.activeElement?.matches('input,textarea,select'), fenster = () => !!document.querySelector('dialog[open]');
+const erlaubt = () => { const [, , u = '', r] = location.hash.split('/'); return da() && !r && !/puzzle|training|gehoer|werkzeug|vergleich|karten/.test(u); };
+const komm = (sofort) => { naechster = Date.now() + 1200; besuch(wer(), null, sofort).catch(console.error); };
 function takt() {
-  const jetzt = Date.now(); if (!F.length) { if (jetzt > naechster && !document.hidden && erlaubt()) { folgt = 0; naechster = jetzt + 20000; const l = wer(); besuch(l).then((ok) => { if (!ok && l.length > 1) besuch(l.slice(0, 1)); }); } return; }
-  if (!erlaubt() || !F[0].q.k.isConnected) { nr++; raeume(); naechster = jetzt + zw(60000, 150000); return; }
+  const jetzt = Date.now(); if (!erlaubt()) { if (F.length) { nr++; raeume(); } return; }
+  if (document.hidden || fenster()) return;
+  if (!F.length) { if (jetzt > naechster) komm(false); return; }
+  if (!F[0].q.k.isConnected) return komm(true);
   for (const f of F) { if (!f.luft && f.da) { const y = boden(f); if (Math.abs(y - f.y) > 1) ort(f, f.x, y); } if (jetzt > f.blink && !ruhig.matches) { f.blink = jetzt + zw(2200, 5500); f.fig.classList.add('blink'); setTimeout(() => f.fig.classList.remove('blink'), 140); } }
-  /* Rückt etwas an ihren Platz, machen sie ihn frei */
-  if (jetzt > (takt.pruef || 0)) { takt.pruef = jetzt + 1500; const L = hindernisse(); if (F.every((f) => f.da) && F.some((f) => stoert(L, f.x + 3, f.y - scrollY + 5, f.b - 6, f.h - 9))) ende = 0; }
+  if (jetzt < takt.pruef || F.some((f) => !f.da || f.tippt)) return; takt.pruef = jetzt + 900;
+  /* Rückt etwas an ihren Platz, machen sie ihn frei. Aus dem Bild gescrollt, kommen sie nach */
+  const L = hindernisse(); if (F.some((f) => stoert(L, f.x + 3, f.y - scrollY + 5, f.b - 6, f.h - 9))) return komm(true);
+  if (jetzt > gescrollt + 700 && F.every((f) => f.y - scrollY > innerHeight - 90 || f.y + f.h - scrollY < 20)) { const f = F[0]; if (plaetze(f.h * (ganzeSeite ? 0.78 : 1)).some((q) => q.i1 - q.i0 >= f.b + 4)) komm(false); }
 }
+let gescrollt = 0; takt.pruef = 0;
 export function start() {
-  if (buehne) return; buehne = document.createElement('div'); buehne.className = 'tiere'; buehne.setAttribute('aria-hidden', 'true'); document.body.append(buehne); naechster = Date.now() + zw(3000, 14000); setInterval(takt, 200);
-  /* Neue Seite: sie verschwinden, manchmal kommen dieselben kurz darauf nach */
-  addEventListener('hashchange', () => { if (!F.length) return; const l = F.map((f) => f.art); nr++; raeume(); naechster = Date.now() + zw(40000, 120000); if (folgt < 1 && Math.random() < 0.5) { folgt++; setTimeout(() => !F.length && !document.hidden && erlaubt() && besuch(l), 2200); } });
+  if (buehne) return; buehne = document.createElement('div'); buehne.className = 'tiere'; buehne.setAttribute('aria-hidden', 'true'); document.body.append(buehne); verteile(); setInterval(takt, 200);
+  addEventListener('scroll', () => { gescrollt = Date.now(); }, { passive: true });
+  /* Neue Seite: wer dort wohnt, sitzt schon da, sobald sie gezeichnet ist */
+  addEventListener('hashchange', () => { nr++; raeume(); naechster = Date.now() + 5000; clearTimeout(start.t); start.t = setTimeout(() => { if (!document.hidden && erlaubt() && !fenster()) komm(true); else naechster = 0; }, 350); });
 }
