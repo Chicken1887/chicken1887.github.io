@@ -12,7 +12,7 @@ import { lesen } from '../kern/ichlesen.js';
 import { befunde, zusammen, raster, GRUPPEN, SCHAETZ } from '../kern/ichrechnen.js';
 import { STUDIEN, FRAGEN, MERKMALE } from '../kern/ichstudien.js';
 import { schreibBericht, frage, proben } from '../kern/ichki.js';
-import { rechner } from '../kern/ichwerte.js';
+import { rechner, schirmTage } from '../kern/ichwerte.js';
 import { useVerlauf, nachrechnen } from './schach.js';
 import { imTresor, StudieFenster, StudienChips, Uebersicht, Gesundheit, Mental, Leistung } from './ichseiten.js';
 
@@ -114,7 +114,7 @@ function Offen({ kal, u }) {
   useEffect(() => { let seit = 0, letzte = Date.now(); const v = () => { if (document.hidden) { seit = Date.now(); sw(true); } else { if (seit && Date.now() - seit > PAUSE && besch.current <= 0) T.sperren(); seit = 0; sw(false); } }, e = () => { letzte = Date.now(); }, t = setInterval(() => { if (besch.current <= 0 && (Date.now() - letzte > RUHE || (seit && Date.now() - seit > PAUSE))) T.sperren(); }, 5000); document.addEventListener('visibilitychange', v); for (const x of ['pointerdown', 'keydown']) addEventListener(x, e); return () => { document.removeEventListener('visibilitychange', v); for (const x of ['pointerdown', 'keydown']) removeEventListener(x, e); clearInterval(t); }; }, []);
   const V = useVerlauf(); useEffect(nachrechnen, []);
   /* Der Rechner merkt sich jeden Tag, deshalb nur neu, wenn sich Daten ändern. Alle zehn Minuten wegen der Uhrzeit */
-  const S = SEITEN[u], R = useMemo(() => rechner(kal, Object.fromEntries(T.alle('stimmung').map((b) => [b.tag, b])), V), [stand, kal.untis.d, kal.abos.d, kal.spiel.d, kal.fer.d, V.length, heute(), Math.floor(Date.now() / 6e5)]);
+  const S = SEITEN[u], R = useMemo(() => rechner(kal, Object.fromEntries(T.alle('stimmung').map((b) => [b.tag, b])), V, schirmTage(T.alle('schirm'), T.alle('quelle'))), [stand, kal.untis.d, kal.abos.d, kal.spiel.d, kal.fer.d, V.length, heute(), Math.floor(Date.now() / 6e5)]);
   return html`<div class=${cx('innen inhalt', weg && 'verdeckt')}>${S ? html`<${S} key=${u} R=${R} kal=${kal} /><${Zu} />` : html`<${DeinBild} kal=${kal} arbeitet=${arbeitet} />`}</div>`;
 }
 /* Erst nach dem Passwort sichtbar. Auf dem iPhone kurz, damit alle vier Reiter nebeneinander passen */

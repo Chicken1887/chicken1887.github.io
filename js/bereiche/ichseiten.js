@@ -2,12 +2,12 @@
    Gerechnet wird in js/kern/ichwerte.js. Eigene Bewertungen liegen verschlüsselt im Tresor (sorte 'stimmung', id 'st-' + Tag) */
 import { html, Knopf, Karte, Ring, Balken, Linie, Segment, Wahl, Sicher, dialog, toast, cx, pl, zahl, useState, useEffect, useRef, useLayoutEffect } from '../kern/ui.js';
 import { wert, setWert, setze, hole, liste } from '../kern/store.js';
-import { heute, plus, wtag, fmt, relativ, TG, TAGE } from '../kern/zeit.js';
+import { heute, plus, wtag, fmt, relativ, stdMin, TG, TAGE } from '../kern/zeit.js';
 import { sportart } from '../kern/plan.js';
 import { reihe, lage } from '../kern/gesund.js';
 import * as T from '../kern/tresor.js';
 import { studie } from '../kern/ichstudien.js';
-import { BEREICHE, FAKTOREN, EIGEN, gruppen, einfluss, schnitt, empfehlungen, wortZu, klasse } from '../kern/ichwerte.js';
+import { BEREICHE, FAKTOREN, EIGEN, STUFEN, OHNE, grund, gruppen, einfluss, schnitt, empfehlungen, wortZu, klasse } from '../kern/ichwerte.js';
 import { TerminDialog } from './termin.js';
 const gehe = (...a) => globalThis.tagwerk.gehe(...a);
 
@@ -34,10 +34,11 @@ function Verlauf({ R, b, n }) {
 const Kreise = ({ r, unten, R, b = r.b, zeit: [n, sn] }) => { const Z = ZEIT.find((x) => x[0] === n), z = n === 7 ? { w: r.woche, tage: r.tage } : R.zeit(b, n); return html`<section class="ichk"><div>${[['Heute', r.w, wortZu(r.w)], [Z[2], z.w, z.tage ? `aus ${pl(z.tage, 'Tag', 'Tagen')}` : 'noch zu wenig Daten']].map(([n, v, t], i) => html`<button type="button" key=${n} onClick=${() => (i && n === 7 ? imTresor('Letzte 7 Tage', WocheFenster, { p: { r } }) : document.querySelector(i ? '.ichv' : '.ichf')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))} aria-label=${`${n}: ${v ?? 'kein Wert'}${v ? ' von 100' : ''}`}><${Ring} w=${(v || 0) / 100} g=${132} d=${12}><b>${v ?? '–'}</b><//><b>${n}</b><small>${t}</small></button>`)}</div><${Segment} class="eng" name="Zeitraum" wert=${n} tun=${sn} optionen=${ZEIT.map((x) => x.slice(0, 2))} />${unten && html`<p>${unten}</p>`}</section>${n !== 7 && html`<${Verlauf} R=${R} b=${b} n=${n} />`}`; };
 const nenn = (l) => l.map((f) => (f.t === 'schulfrei' ? 'Schulfrei' : f.n)).join(', ');
 function Einfluss({ r }) { const e = einfluss(r); if (r.daten === null) return null; return html`${e.hebt.length > 0 && html`Hebt: ${nenn(e.hebt)}. `}${e.senkt.length > 0 && html`Senkt: ${nenn(e.senkt)}.`}${!e.hebt.length && !e.senkt.length && 'Alles nah an deinem normalen Tag.'}`; }
-function FaktorFenster({ f }) { const F = FAKTOREN[f.k]; return html`<p><b class="gross">${f.w ?? '–'}</b></p><p class="leise">${f.t}</p><p>${F.x}</p><p>Gewicht: ${f.gew} von 100.${f.w !== null && Math.round(f.anteil) !== f.gew ? ` Weil heute anderes fehlt, zählt es ${zahl(f.anteil)} %.` : ''}${f.w === null ? ' Heute zählt es nicht mit.' : ''}</p>${F.st.length > 0 && html`<${StudienChips} l=${F.st} />`}`; }
+function FaktorFenster({ f }) { const F = FAKTOREN[f.k], G = grund(f.b, f.k); return html`<p><b class="gross">${f.w ?? '–'}</b></p><p class="leise">${f.t}</p><p>${F.x}</p><p>Gewicht: ${f.gew} von 100.${f.w !== null && Math.round(f.anteil) !== f.gew ? ` Weil heute anderes fehlt, zählt es ${zahl(f.anteil)} %.` : ''}${f.w === null ? ' Heute zählt es nicht mit.' : ''}</p><h4>Warum so viel?</h4><p>${G.t}</p>${!G.fest && html`<div class="zahlen ichst"><div><b>${STUFEN.w(G.w)}</b><span>Wirkung</span></div><div><b>${STUFEN.b[G.be]}</b><span>Belege</span></div><div><b>${STUFEN.m[G.m]}</b><span>Messung bei dir</span></div></div>`}${G.st.length > 0 && html`<${StudienChips} l=${G.st} />`}`; }
+const OhneFenster = () => html`<div class="stapel ichrat">${OHNE.map(([n, t, l]) => html`<div key=${n}><h4>${n}</h4><p>${t}</p><${StudienChips} l=${l} /></div>`)}</div>`;
 const Zeilen = ({ l }) => html`<div class="liste">${l.map((f) => html`<button type="button" class="zeile" key=${f.k} onClick=${() => imTresor(f.n, FaktorFenster, { p: { f } })}><div><b>${f.n}</b><small>${f.t}</small></div><small class="ichg">${f.gew} %</small><span class=${cx('ichw', f.w !== null && f.w < 45 && 'rot')}>${f.w ?? '–'}</span></button>`)}</div>`;
 function Faktoren({ r, eigen, kind }) {
-  return html`<${Karte} titel="Was in den Wert eingeht" class="ichf"><div>${gruppen(r).map((g) => html`<details key=${g.g} class="ichgr"><summary><span>${g.g}</span><div class="fort"><i style=${`width:${g.w || 0}%`}></i></div><b>${g.w ?? '–'}</b></summary><${Zeilen} l=${g.l} /></details>`)}${eigen}</div>${kind}<p class="leise klein">${r.da} von ${r.F.length} Faktoren haben heute einen Wert. 70 ist ein normaler Tag für dich. Wie viel jeder Faktor wiegt, ist eine Schätzung.</p><//>`;
+  return html`<${Karte} titel="Was in den Wert eingeht" class="ichf"><div>${gruppen(r).map((g) => html`<details key=${g.g} class="ichgr"><summary><span>${g.g}</span><div class="fort"><i style=${`width:${g.w || 0}%`}></i></div><b>${g.w ?? '–'}</b></summary><${Zeilen} l=${g.l} /></details>`)}${eigen}</div>${kind}<p class="leise klein">${r.da} von ${r.F.length} Faktoren haben heute einen Wert. 70 ist ein normaler Tag für dich. Je stärker die Wirkung in Studien, je besser belegt und je genauer gemessen, desto mehr zählt ein Faktor. Der genaue Anteil bleibt eine Schätzung. Tippe auf einen Faktor für die Gründe.</p><div class="reihe"><${Knopf} art="klein still" onClick=${() => imTresor('Was nicht zählt', OhneFenster)}>Was nicht zählt<//></div><//>`;
 }
 
 /* ---------- Empfehlungen ---------- */
@@ -95,6 +96,21 @@ function Bewertung() {
   return html`<${Karte} titel="Wie geht es dir?" rechts=${n > 0 && html`<${Knopf} art="klein still" onClick=${() => imTresor('Deine Bewertungen', Bewertungen)}>Frühere<//>`}><${Segment} name="Tag" wert=${g} tun=${sg} optionen=${[[0, 'Heute'], [1, 'Gestern']]} /><${Bogen} key=${tag} tag=${tag} /><//>`;
 }
 
+/* ---------- Bildschirmzeit: Das iPhone gibt sie an keine Webseite heraus, deshalb eintragen oder als Bildschirmfoto unter „Dein Bild“ (sorte 'schirm', n: Tage bis tag) ---------- */
+const SchirmListe = () => { const l = T.alle('schirm').sort((a, b) => (a.tag < b.tag ? 1 : -1)); return html`<div class="liste">${l.map((e) => html`<div class="zeile" key=${e.id}><div><b>${stdMin(e.min)}</b><small>${e.n > 1 ? `Schnitt der 7 Tage bis ${fmt(e.tag)}` : fmt(e.tag, { weekday: 'long', day: 'numeric', month: 'long' })}</small></div><${Sicher} art="klein still" frage="Löschen?" aria-label="Löschen" tun=${() => T.weg(e.id)} /></div>`)}${!l.length && html`<p class="leise">Noch nichts eingetragen.</p>`}</div>`; };
+function SchirmForm({ id, tag, n, da }) {
+  const [f, sf] = useState(da ? { h: Math.floor(da.min / 60), m: da.min % 60 } : { h: '', m: '' });
+  const los = async (e) => { e.preventDefault(); const min = (+f.h || 0) * 60 + (+f.m || 0); if (f.h === '' && f.m === '') return toast('Trag Stunden oder Minuten ein.', { art: 'warn' }); if (min > 1440) return toast('Ein Tag hat nur 24 Stunden.', { art: 'warn' }); try { await T.schreib({ id, sorte: 'schirm', tag, min, n, zeit: Date.now() }); toast('Gespeichert'); } catch (x) { if (T.istOffen()) toast(x?.msg || 'Speichern ging nicht.', { art: 'warn' }); } };
+  return html`<form class="reihe eng ichsf" onSubmit=${los}><input type="number" inputmode="numeric" min="0" max="24" aria-label="Stunden" value=${f.h} onInput=${(e) => { const h = e.target.value; sf((x) => ({ ...x, h })); }} /><span>Std.</span><input type="number" inputmode="numeric" min="0" max="59" aria-label="Minuten" value=${f.m} onInput=${(e) => { const m = e.target.value; sf((x) => ({ ...x, m })); }} /><span>Min.</span><${Knopf} art="haupt-k" type="submit">${da ? 'Ändern' : 'Eintragen'}<//></form>`;
+}
+function Schirm({ r }) {
+  const [n, sn] = useState(1), tag = plus(heute(), -1), id = `${n > 1 ? 'bw' : 'bz'}-${tag}`, da = T.lies(id), jetzt = r.F.find((x) => x.k === 'schirm'), l = T.alle('schirm').length;
+  return html`<${Karte} titel="Bildschirmzeit" rechts=${l > 0 && html`<${Knopf} art="klein still" onClick=${() => imTresor('Deine Bildschirmzeit', SchirmListe)}>Frühere<//>`}>${jetzt.w !== null && html`<p class="leise">${jetzt.t}, das ergibt ${jetzt.w}.</p>`}
+    <${Segment} name="Zeitraum der Bildschirmzeit" wert=${n} tun=${sn} optionen=${[[1, 'Gestern'], [7, 'Schnitt der Woche']]} />
+    <${SchirmForm} key=${id + (da?.min ?? '')} id=${id} tag=${tag} n=${n} da=${da} />
+    <p class="leise klein">Steht in den iPhone-Einstellungen unter „Bildschirmzeit“. Einmal pro Woche der Tagesdurchschnitt reicht. Statt zu tippen kannst du unter <a href="#/ich/bild">Dein Bild</a> ein Bildschirmfoto hineinlegen.</p><//>`;
+}
+
 /* ---------- Termine: heutige Wirkung und feste Termine ---------- */
 const TerminWirkung = ({ e }) => html`<p><b class="gross">${e.w}</b></p><p>Neutral ist 65. Dazu kommt an diesem Tag:</p><div class="liste">${e.G.map(([n, v]) => html`<div class="zeile" key=${n}><div><b>${n[0].toUpperCase() + n.slice(1)}</b></div><span class="ichw">${v > 0 ? '+' : ''}${v}</span></div>`)}${!e.G.length && html`<p class="leise">Nichts, was ihn verändert.</p>`}</div>`;
 const hatFest = (kal) => { const o = {}; for (let i = -6; i < 15; i++) for (const e of kal.tag(plus(heute(), i), { stunden: false })) if (['termin', 'abo', 'training'].includes(e.art) && e.t) o[klasse(e)] = 1; return o; };
@@ -112,7 +128,7 @@ export function Mental({ R, kal }) {
   const r = R.bereich('mental'), zeit = useZeit(), E = empfehlungen(R, kal).filter((x) => x.b.includes('mental')), tief = Array.from({ length: 7 }, (_, i) => T.lies(`st-${plus(heute(), -i)}`)).filter((b) => b?.mood && b.mood <= 3).length;
   return html`<${Kreise} R=${R} zeit=${zeit} r=${r} unten=${html`<${Einfluss} r=${r} />`} />
     ${tief >= 3 && html`<div class="kikasten"><p><b>Die letzten Tage waren für dich oft schwer.</b></p><p>Sprich mit jemandem, dem du vertraust. Die Nummer gegen Kummer erreichst du kostenlos unter <a href="tel:116111">116 111</a>, die Telefonseelsorge jederzeit unter <a href="tel:08001110111">0800 1110111</a>. Bei akuter Gefahr wähle 112.</p></div>`}
-    <div class="raster"><div class="ichsp"><${Bewertung} /><${Faktoren} r=${r} eigen=${html`<div class="ichgr fest"><span>Deine Bewertung</span><div class="fort"><i style=${`width:${r.eigen || 0}%`}></i></div><b>${r.eigen ?? '–'}</b></div>`} kind=${html`<p class="leise klein">${r.eigen === null ? `Bewertest du den Tag, zählt das ${EIGEN} %. Ohne Bewertung zählen nur die Daten.` : r.daten === null ? 'Heute zählt nur deine Bewertung, weil Daten fehlen.' : `Daten ${r.daten}, deine Bewertung ${r.eigen}. Sie zählt heute ${EIGEN} %.`}</p>`} /></div><div class="ichsp"><${Termine} R=${R} kal=${kal} /><${Rat} l=${E.slice(0, 2)} /></div></div>
+    <div class="raster"><div class="ichsp"><${Bewertung} /><${Faktoren} r=${r} eigen=${html`<div class="ichgr fest"><span>Deine Bewertung</span><div class="fort"><i style=${`width:${r.eigen || 0}%`}></i></div><b>${r.eigen ?? '–'}</b></div>`} kind=${html`<p class="leise klein">${r.eigen === null ? `Bewertest du den Tag, zählt das ${EIGEN} %. Ohne Bewertung zählen nur die Daten.` : r.daten === null ? 'Heute zählt nur deine Bewertung, weil Daten fehlen.' : `Daten ${r.daten}, deine Bewertung ${r.eigen}. Sie zählt heute ${EIGEN} %.`}</p>`} /></div><div class="ichsp"><${Schirm} r=${r} /><${Termine} R=${R} kal=${kal} /><${Rat} l=${E.slice(0, 2)} /></div></div>
     <p class="leise klein">Eine Schätzung aus deinen Tagen, keine Diagnose. Wie es dir wirklich geht, weißt du selbst am besten.</p>`;
 }
 
