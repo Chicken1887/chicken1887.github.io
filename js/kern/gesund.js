@@ -1,7 +1,7 @@
-/* Gesundheit: rechnet mit den Werten von Garmin auf dem Gerät (eigener Normalbereich, Zusammenhänge zwischen den Bereichen) und schreibt einmal am Tag eine Auswertung mit Studien */
+/* Gesundheit: rechnet mit den Werten von Garmin auf dem Gerät (eigener Normalbereich, Zusammenhänge zwischen den Bereichen) und schreibt auf Knopfdruck die Auswertung des Tages mit Studien. Ältere werden klein gemacht und je Monat zusammengefasst */
 import { useState, useEffect } from '../lib/preact.js';
-import { liste, hole, setze, loesche, wert, setWert } from './store.js';
-import { heute, plus, wtag, abstand, minuten, ausMinuten, fmt } from './zeit.js';
+import { liste, hole, setze, loesche, wert, setWert, abgleich } from './store.js';
+import { heute, plus, plusMonat, wtag, abstand, minuten, ausMinuten, fmt, useTakt } from './zeit.js';
 import { freiAm, summeProTag, stunden } from './plan.js';
 import { kiJson, worker, workerStand } from './ki.js';
 import { konto } from './konto.js';
@@ -90,7 +90,9 @@ const THEMEN = {
   belastung: ['Belastung steuern', 'TITLE:("training load" OR "workload") AND TITLE_ABS:(injury) AND TITLE_ABS:(youth OR adolescent OR soccer)', (L, p, M, E) => (E.viel ? 2 : 0)],
 };
 const schlecht = (L, k) => { const x = L.find((y) => y.k === k); return x?.art === 'schlecht' ? x.stufe + 0.5 : 0; };
-export const berichte = () => liste('berichte').sort((a, b) => (a.id < b.id ? 1 : -1));
+/* Sammlung berichte: ein Eintrag je Tag (id ist der Tag) und je älterem Monat eine Zusammenfassung (id 'monat-2026-10') */
+export const berichte = () => liste('berichte').filter((x) => !x.monat).sort((a, b) => (a.id < b.id ? 1 : -1));
+export const monatsberichte = () => liste('berichte').filter((x) => x.monat).sort((a, b) => (a.id < b.id ? 1 : -1));
 function thema(L, p, M, kal) {
   const E = { vor: [0, 1].some((i) => kal.tag(plus(heute(), i), { stunden: false }).some((e) => e.art === 'spiel')), nach: kal.tag(plus(heute(), -1), { stunden: false }).some((e) => e.art === 'spiel') }, sp = summeProTag('training'), s7 = (a) => { let s = 0; for (let i = a; i < a + 7; i++) s += sp[plus(heute(), -i)] || 0; return s; }; E.viel = s7(0) > 150 && s7(0) > ((s7(7) + s7(14) + s7(21)) / 3) * 1.5;
   const B = berichte(), her = (k) => { const b = B.find((x) => x.thema === k && x.id !== heute()); return b ? abstand(heute(), b.id) : 60; };
@@ -124,7 +126,7 @@ ${S.map((x, i) => `[${i + 1}] ${x.t} (${x.jahr}, ${x.typ || 'Studie'})\n${x.x.sl
 Regeln: Nur Zahlen aus den Daten und Aussagen aus den Studien. Sag ehrlich, wenn eine Studie nur bedingt zu ihm passt (Alter, Profis, wenige Teilnehmer). ${REGEL}
 Form: {"titel":"Kernaussage für ihn, höchstens 60 Zeichen","befund":"2 bis 3 Sätze: was an seinen Werten heute auffällt oder gut ist, mit Zahlen","forschung":[{"nr":1,"satz":"Was die Studie fand, mit Größe des Effekts wenn genannt, und wie belastbar das ist. Höchstens 2 Sätze"}],"heute":["1 bis 3 konkrete Dinge für heute oder heute Abend, passend zu seinen Zeiten"],"grenze":"1 Satz, was die Daten nicht sagen können"}
 Nimm nur Studien auf, die wirklich passen, höchstens 3.`, { stufe: 'stark', max: 2200, frisch: true, privat: true, form: (x) => typeof x.titel === 'string' && typeof x.befund === 'string' && Array.isArray(x.forschung) && Array.isArray(x.heute) });
-  const nr = j.forschung.filter((x) => S[x.nr - 1] && x.satz).slice(0, 3), alt = berichte(); alt.slice(70).forEach((x) => loesche('berichte', x.id));
+  const nr = j.forschung.filter((x) => S[x.nr - 1] && x.satz).slice(0, 3);
   return setze('berichte', { id: heute(), thema: k, name: THEMEN[k][0], titel: String(j.titel).slice(0, 90), befund: String(j.befund), forschung: nr.map((x) => ({ satz: String(x.satz), q: x.nr - 1 })), heute: j.heute.slice(0, 3).map(String), grenze: String(j.grenze || ''), quellen: S.map(({ id, t, jahr, au, quelle, x, zitiert, url, frei, typ, apa, doi }) => ({ id, t, jahr, au: au.slice(0, 7), quelle, x: x.slice(0, 1400), zitiert, url: url || doi, frei, typ, apa })), wer: `${anbieter}, ${modell}` });
 }
 
@@ -136,13 +138,33 @@ export function useGarmin(sagt = () => {}) {
   useEffect(() => { if (da && !holt && Date.now() - wert('garminzeit', 0) > 45 * 6e4) hol(wert('garminzeit', 0) ? 7 : 28); }, [da]); return { da, hol, ...q };
 }
 
-/* ---------- Einmal am Tag von selbst, höchstens zwei Versuche. Nur mit Zustimmung ---------- */
-const versuche = (dazu) => { let v = { tag: '', n: 0 }; try { v = JSON.parse(localStorage.getItem('tagwerk.bericht')) || v; } catch {} if (v.tag !== heute()) v = { tag: heute(), n: 0 }; if (dazu) { v.n++; try { localStorage.setItem('tagwerk.bericht', JSON.stringify(v)); } catch {} } return v.n; };
+/* ---------- Ablage: vergangene Tage ohne die langen Kurzfassungen der Studien speichern, Monate vor dem letzten zu einem Eintrag zusammenfassen ---------- */
+const kiDa = async () => wert('kiGesundheit', false) && !!konto() && (await workerStand())?.version >= 2;
+const klein = (b) => { const da = new Set(b.forschung.map((x) => x.q)); setze('berichte', { ...b, s: 1, quellen: b.quellen.map(({ x, ...q }, i) => (da.has(i) ? q : { id: q.id })) }); };
+/* Durchschnitt je Wert in einem Monat, nur mit mindestens fünf Tagen */
+const schnitte = (m) => { const T = liste('tag').filter((x) => x.id.startsWith(m)); return Object.fromEntries(Object.keys(WERTE).map((k) => [k, T.map((x) => x[k]).filter((v) => v > 0)]).filter((x) => x[1].length >= 5).map(([k, v]) => [k, Math.round(mittel(v) * 100) / 100])); };
+async function fasse(m, L) {
+  const id = `monat-${m}`, name = fmt(`${m}-01`, { month: 'long', year: 'numeric' }), W = schnitte(m), vor = schnitte(plusMonat(`${m}-01`, -1).slice(0, 7)), w = Object.entries(W).map(([k, v]) => [k, v, vor[k] ?? null]); let text = '', wer = '';
+  if (L.length > 2 && (await kiDa().catch(() => false))) try {
+    const { json: j, anbieter, modell } = await kiJson(`Fasse die Gesundheitsauswertungen eines Monats für einen jungen Menschen zusammen, der noch zur Schule geht. Deutsch, per Du, klar, ohne Floskeln.\n\nMonat: ${name}\nDurchschnitte: ${w.map(([k, v, a]) => `${WERTE[k][0]} ${z(v, WERTE[k][2])}${a ? ` (Vormonat ${z(a, WERTE[k][2])})` : ''}`).join(', ') || 'keine'}\n\nAuswertungen:\n${L.map((b) => `${fmt(b.id)}: ${b.titel}. ${b.befund}`).join('\n').slice(0, 9000)}\n\nRegeln: Nur was hier steht. ${REGEL}\nForm: {"text":"4 bis 6 Sätze: was sich wiederholt hat, was besser oder schlechter wurde, was am meisten geholfen hat"}`, { stufe: 'stark', max: 1200, privat: true, form: (x) => typeof x.text === 'string' && x.text.length > 40 });
+    text = j.text; wer = `${anbieter}, ${modell}`;
+  } catch {}
+  const l = L.filter((b) => hole('berichte', b.id)), alt = hole('berichte', id), P = [...(alt?.punkte || []), ...l.map((b) => ({ tag: b.id, name: b.name, titel: b.titel }))].filter((x, i, A) => A.findIndex((y) => y.tag === x.tag) === i).sort((a, b) => (a.tag < b.tag ? -1 : 1)); if (!l.length) return;
+  const F = [...(alt?.funde || []), ...l.flatMap((b) => b.forschung.filter((x) => b.quellen[x.q]?.t).slice(0, 1).map((x) => { const q = b.quellen[x.q]; return { name: b.name, satz: x.satz, t: q.t, jahr: q.jahr, typ: q.typ || '', url: q.url || '' }; }))].filter((x, i, A) => A.findIndex((y) => y.name === x.name) === i).slice(0, 8);
+  setze('berichte', { id, monat: m, titel: name, name: 'Zusammenfassung', befund: text || alt?.befund || '', wer: text ? wer : alt?.wer || '', n: P.length, werte: w.length ? w : alt?.werte || [], punkte: P, funde: F, forschung: [], heute: [], quellen: [], grenze: '' }); l.forEach((b) => loesche('berichte', b.id));
+}
+/* Zusammengefasst wird ein Monat, sobald der übernächste beginnt: der Januar am 1. März. Vorher einmal abgleichen, damit keine Auswertung vom anderen Gerät fehlt */
+let raeumt = null;
+export const raeumeAuf = () => (raeumt ??= (async () => {
+  berichte().filter((b) => b.id < heute() && !b.s && b.quellen).forEach(klein);
+  const G = {}, bis = plusMonat(heute(), -1); for (const b of berichte()) if (b.id < bis) (G[b.id.slice(0, 7)] ||= []).push(b); for (const m of Object.keys(G).sort()) await fasse(m, G[m]);
+})().finally(() => { raeumt = null; }));
+export function useAblage() { const da = !konto() || abgleich.zeit > 0; useEffect(() => { if (!da) return; const t = setTimeout(raeumeAuf, 1500); return () => clearTimeout(t); }, [da, heute()]); }
+
+/* ---------- Die Auswertung von heute. Am nächsten Tag verschwindet sie von der Übersicht und liegt dann unter Verlauf, eine neue startet der Nutzer selbst ---------- */
 let lauf = null;
-export function useBericht(kal, g) {
-  const b = hole('berichte', heute()), [st, s] = useState(''), [f, sf] = useState(''), an = wert('kiGesundheit', false), d = hole('tag', heute()), da = lage().length > 0;
-  const los = async () => { if (lauf) return; sf(''); versuche(true); try { lauf = schreibe(kal, s); await lauf; } catch (e) { sf(e?.msg || 'Die Auswertung hat nicht geklappt.'); } lauf = null; s(''); };
-  const bereit = an && !b && da && !!konto() && (d?.schlaf > 0 || new Date().getHours() >= 11 || !worker.stand?.garmin) && !g?.l && versuche() < 2;
-  useEffect(() => { if (!bereit) return; const t = setTimeout(async () => { if ((await workerStand())?.version >= 2) los(); }, 1800); return () => clearTimeout(t); }, [bereit]);
+export function useBericht(kal) {
+  useTakt(60000); useAblage(); const h = heute(), b = hole('berichte', h), [st, s] = useState(''), [f, sf] = useState(''), an = wert('kiGesundheit', false), da = lage().length > 0; useEffect(() => sf(''), [h]);
+  const los = async () => { if (lauf) return; sf(''); try { lauf = schreibe(kal, s); await lauf; } catch (e) { sf(e?.msg || 'Die Auswertung hat nicht geklappt.'); } lauf = null; s(''); };
   return { b, l: st || (lauf ? 'Schreibt' : ''), f, los, an, da };
 }

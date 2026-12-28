@@ -38,17 +38,23 @@ export const STUFE = { n: ['Standard', -100], s: ['Schwer', 50], x: ['Sehr schwe
 export const stufe = () => (STUFE[wert('puzzlestufe')] ? wert('puzzlestufe') : 'n');
 const streu = () => (Math.random() + Math.random() + Math.random() - 1.5) * 90;
 
-/* ---------- Stand: Sammlung puzzle mit den Einträgen stand, weg (zuletzt gestellte Aufgaben) und rush ---------- */
+/* ---------- Stand: Sammlung puzzle mit den Einträgen stand, weg (zuletzt gestellte Aufgaben), rush und stat ---------- */
 export const stand = () => hole('puzzle', 'stand');
 const wegListe = () => new Set((hole('puzzle', 'weg')?.l || '').split(' ').filter(Boolean));
 export const beginne = (r, rd, q = {}) => setze('puzzle', { id: 'stand', r: Math.max(200, Math.min(3000, Math.round(r))), rd, t: Date.now(), n: 0, ok: 0, v: [], ...q });
 /* Eine angefangene Aufgabe bleibt stehen, bis sie gewertet ist. So lässt sich eine schwere nicht durch Neuladen überspringen */
 export async function naechste() { const s = stand(); if (s.p) return aus(s.p); const p = await waehle(s.r + STUFE[stufe()][1] + streu(), wegListe()); setze('puzzle', { ...stand(), p: p.z }); return p; }
-export function verbuche(p, ok) {
+/* Für die Statistik: l die letzten 1000 Puzzles (Tag, Wertung der Aufgabe, gelöst, Sekunden, Motive, eigene Wertung), t Summen je Tag (Anzahl, gelöst, Sekunden), sb längste Serie */
+export const puzzleStat = () => hole('puzzle', 'stat') || { l: [], t: [] };
+function notiere(p, ok, sek, r, serie) {
+  const s = puzzleStat(), h = heute(), t = [...(s.t || [])], [tag, n, o, z] = (t.at(-1) || '').split(' '), da = tag === h; if (da) t.pop(); t.push(`${h} ${(da ? +n : 0) + 1} ${(da ? +o : 0) + (ok ? 1 : 0)} ${(da ? +z : 0) + sek}`);
+  setze('puzzle', { ...s, id: 'stat', ab: s.ab || h, sb: Math.max(s.sb || 0, serie), l: [...(s.l || []), `${h} ${p.r} ${ok ? 1 : 0} ${sek} ${p.k || '-'} ${r}`].slice(-1000), t: t.slice(-400) });
+}
+export function verbuche(p, ok, sek = 0) {
   const s = stand(), n = rechneNeu(s, p.r, ok), h = heute(), v = [...(s.v || [])], r = Math.round(n.r); if (v.at(-1)?.startsWith(h)) v[v.length - 1] = `${h} ${r}`; else v.push(`${h} ${r}`);
   const tag = s.am === h ? { hn: (s.hn || 0) + 1, ho: (s.ho || 0) + (ok ? 1 : 0) } : { hn: 1, ho: ok ? 1 : 0 };
   setze('puzzle', { ...s, ...n, p: '', n: (s.n || 0) + 1, ok: (s.ok || 0) + (ok ? 1 : 0), serie: ok ? (s.serie || 0) + 1 : 0, best: Math.max(s.best || 0, r), am: h, ...tag, v: v.slice(-180) });
-  setze('puzzle', { id: 'weg', l: [...wegListe(), p.id].slice(-3000).join(' ') }); return r - Math.round(s.r);
+  setze('puzzle', { id: 'weg', l: [...wegListe(), p.id].slice(-3000).join(' ') }); notiere(p, ok, Math.max(0, Math.min(600, Math.round(sek))), Math.round(s.r), (s.serie || 0) + (ok ? 1 : 0)); return r - Math.round(s.r);
 }
 
 /* ---------- Startwert aus dem Profil bei Chess.com ----------
@@ -71,5 +77,5 @@ export const rushVorladen = async () => { for (let b = VON; b <= BIS; b += 100) 
 export const rushStand = () => hole('puzzle', 'rush') || {};
 export function rushErgebnis(art, punkte) {
   const s = rushStand(), a = s['m' + art] || {}, neu = punkte > (a.b || 0), h = heute();
-  setze('puzzle', { ...s, id: 'rush', ['m' + art]: { b: Math.max(a.b || 0, punkte), am: neu ? h : a.am || h, n: (a.n || 0) + 1 }, l: [...(s.l || []), `${h} ${art} ${punkte}`].slice(-60) }); return neu;
+  setze('puzzle', { ...s, id: 'rush', ['m' + art]: { b: Math.max(a.b || 0, punkte), am: neu ? h : a.am || h, n: (a.n || 0) + 1 }, l: [...(s.l || []), `${h} ${art} ${punkte}`].slice(-200) }); return neu;
 }

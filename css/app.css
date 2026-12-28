@@ -300,7 +300,7 @@ dialog.vollbild{max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;m
 /* Gesundheit */
 .gkopf{display:grid;gap:14px;padding-block:10px 4px;position:relative;z-index:2}.gringe{display:flex;gap:14px;justify-content:space-between;max-width:390px}.gringe button{display:grid;justify-items:center;gap:5px}.gringe small{font-size:14px}.gringe .ring circle:first-child{stroke:var(--rand)}@media(min-width:760px){.gkopf{grid-template-columns:1fr auto;align-items:center}.gringe{gap:26px}}
 .btitel{font-size:25px;font-weight:680;letter-spacing:-.02em;line-height:1.15}.gfund{display:grid;gap:7px;justify-items:start;padding:12px 14px;border-radius:16px;background:var(--fl2)}.karte.farbig .gfund{background:var(--fl2)}.gfund .chip{white-space:normal}.gfund b{margin-right:2px}
-.werteliste .zeile{gap:10px}.werteliste .wz_{min-width:58px;text-align:right;font-size:21px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.werteliste small.rot{color:var(--rot)}.werteliste small.gut{color:var(--gut)}.mini{flex:none}
+.werteliste .zeile{gap:10px}.werteliste .wz_{min-width:58px;text-align:right;font-size:21px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.werteliste small.rot{color:var(--rot)}.werteliste small.gut{color:var(--gut)}.minil{flex:none}
 /* Das Wichtigste, Schultag, Hochladen */
 .wichtig .zeile>.ic{flex:none;color:var(--a)}.wichtig .zeile.warn>.ic{color:var(--rot)}.wichtig .zeile{border-color:color-mix(in srgb,var(--tinte) 14%,transparent)}
 .tagpl .zeile{min-height:46px;padding-block:7px}.tagpl .zeit_{width:52px;font-variant-numeric:tabular-nums}.tagpl small.rot{color:var(--rot)}
@@ -329,6 +329,13 @@ dialog.vollbild{max-width:100%;max-height:100dvh;height:100dvh;border-radius:0;m
 .wtage{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}.wtage .chip{padding:0;justify-content:center}.ich .kikasten .chip:not([aria-pressed=true]){background:var(--fl)}.ich .kikasten input{background:var(--fl)}
 /* Auswahl zwischen Edu-KI und Claude Pro */
 .proopt{display:flex;gap:12px;align-items:flex-start;width:100%;min-height:52px;padding:11px 14px;text-align:left;border-radius:14px;background:var(--fl2);border:1.5px solid transparent}.proopt[aria-checked=true]{border-color:var(--tinte)}.proopt i{flex:none;width:20px;height:20px;margin-top:2px;border-radius:50%;border:1.5px solid var(--leise)}.proopt[aria-checked=true] i{border:6px solid var(--tinte)}.proopt b{font-weight:600}.proopt small{display:block;color:var(--leise);font-size:14px}
+
+/* Statistik Schach und Ablage der Auswertungen */
+.sfil{display:flex;flex-wrap:wrap;gap:8px}.sfil select{width:auto;flex:1 1 140px;min-width:0;max-width:340px}.innen>.stapel>.stapel>.sfil select,.innen>.stapel>.sfil select{background-color:var(--fl)}
+.ables{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;min-height:62px;align-content:center}.ables>div{display:flex;flex-wrap:wrap;gap:4px 16px;flex:1 1 100%}.ables span{display:inline-flex;align-items:baseline;gap:6px}.ables b{font-size:24px;font-weight:640;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.ables small{color:var(--leise);font-size:14px}.ables span i{width:14px;height:3px;border-radius:2px;align-self:center}.ables>.knopf{margin-left:auto}
+.kurve{touch-action:pan-y;cursor:crosshair;border-radius:8px}.kurve .faden{stroke:var(--leise);stroke-width:1}.kurve .punktr{stroke:var(--fl);stroke-width:2}
+.sbalk{display:grid;gap:12px}.sbalk>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:baseline}.sbalk>div>i{grid-column:1/-1;height:8px;border-radius:4px;background:var(--fl2);overflow:hidden}.sbalk>div>i>i{display:block;height:100%;background:var(--a);border-radius:0 4px 4px 0}.sbalk b{font-weight:640;font-variant-numeric:tabular-nums}.sbalk small{grid-column:1/-1;color:var(--leise);font-size:14px}
+.pana{margin-top:6px}
 
 /* ---------- Auswählen und löschen ---------- */
 .ueberl{margin-top:6px}.ueberl h3{font-size:19px;font-weight:620}
