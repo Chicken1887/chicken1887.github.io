@@ -18,7 +18,9 @@ export const minuten = (z) => { const [h, m] = String(z || '0:0').split(':').map
 export const ausMinuten = (m) => `${p2(Math.floor(((m % 1440) + 1440) % 1440 / 60))}:${p2(Math.round(m) % 60)}`;
 export const TAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 export const TG = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-export const fmt = (tag, o = { weekday: 'short', day: 'numeric', month: 'short' }) => (tag ? datum(tag).toLocaleDateString('de-DE', o) : '');
+/* Intl-Formate sind teuer, deshalb je Angabe nur eines */
+const FORM = {}, form = (o) => (FORM[JSON.stringify(o)] ||= new Intl.DateTimeFormat('de-DE', o));
+export const fmt = (tag, o = { weekday: 'short', day: 'numeric', month: 'short' }) => (tag ? form(o).format(datum(tag)) : '');
 export const lang = (tag) => fmt(tag, { weekday: 'long', day: 'numeric', month: 'long' });
 export const kurz = (tag) => fmt(tag, { day: 'numeric', month: 'numeric' });
 export const relativ = (tag) => {

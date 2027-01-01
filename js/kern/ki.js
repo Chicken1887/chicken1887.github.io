@@ -70,10 +70,10 @@ export async function workerStand(neu) {
 }
 export async function workerRuf(pfad, body, o = {}) {
   if (!konto()) throw { code: 'login', msg: 'Melde dich an, um das zu nutzen.' };
-  let r; try { r = await fetch(WORKER + pfad, { method: 'POST', signal: o.signal || AbortSignal.timeout(o.ms || 30000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (await token()) }, body: JSON.stringify(body) }); } catch (e) { throw e?.msg ? e : { code: 'offline', msg: 'Der Cloudflare-Worker war nicht erreichbar.' }; }
+  let r; try { r = await fetch(WORKER + pfad, { method: 'POST', signal: o.signal || AbortSignal.timeout(o.ms || 30000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (await token()) }, body: JSON.stringify(body) }); } catch (e) { throw e?.msg ? e : { code: 'offline', msg: 'Die KI war gerade nicht erreichbar. Versuch es gleich noch einmal.' }; }
   if (o.roh && r.ok) return r;
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw { status: r.status, code: j.fehler, msg: j.text || { login: 'Melde dich neu an.', konto: 'Dein Konto ist im Worker nicht freigeschaltet (ERLAUBT).', limit: 'Dein Tageslimit im Worker ist erreicht.', voll: 'Das Tageskontingent ist aufgebraucht.', einrichten: 'Das ist im Worker noch nicht eingerichtet.', gross: 'Das ist zu groß.' }[j.fehler] || 'Der Dienst hat gerade nicht geantwortet.' };
+  if (!r.ok) throw { status: r.status, code: j.fehler, msg: j.text || { login: 'Melde dich neu an.', konto: 'Dein Konto ist auf dem Server noch nicht freigeschaltet. Die Schritte stehen unter Einstellungen, Verbindungen.', limit: 'Dein Tageslimit ist erreicht, morgen geht es weiter.', voll: 'Das Tageskontingent ist aufgebraucht.', einrichten: 'Das ist noch nicht eingerichtet. Die Schritte stehen unter Einstellungen, Verbindungen.', gross: 'Das ist zu groß.' }[j.fehler] || 'Der Dienst hat gerade nicht geantwortet.' };
   return j;
 }
 
@@ -95,8 +95,8 @@ export async function ki(frage, o = {}) {
   if (key && gleich.has(key)) { const g = gleich.get(key); roh?.(g.text); return g; }
   const st = konto() ? await workerStand() : null, da = !!st?.version; let klein = zeichen(ohne) <= OVHMAX ? knapp(frage, o.system) : null; if (!klein && !da && o.kurz) klein = knapp(o.kurz.slice(0, OVHMAX - 10));
   const wk = da ? ['worker'] : [], ov = klein && ovhFrei() ? ['ovh'] : [], vor = o.zuerst || wert('kiVorzug', 'auto'), kette = vor !== 'auto' || st?.claude ? [...wk, ...ov] : [...ov, ...wk];
-  if (o.privat) { kette.splice(0, 9, ...wk); if (da && st.version < 8 && (st.anbieter || []).some((a) => ['OpenRouter', 'NVIDIA', 'Gemini'].includes(a))) throw { code: 'alt', msg: 'Dafür braucht dein Worker die neue Fassung 8, damit nur Anbieter antworten, die deine Eingaben nicht zum Training nutzen.' }; }
-  if (!kette.length) throw navigator.onLine === false ? { code: 'offline', msg: 'Du bist offline. Die KI braucht Internet.' } : klein && !o.privat ? { code: 'ki', msg: 'Ohne Anmeldung sind 2 kurze Fragen pro Minute möglich. Warte kurz oder melde dich an.' } : { code: 'login', msg: konto() ? 'Dein Cloudflare-Worker ist gerade nicht erreichbar.' : 'Dafür braucht die KI deine Anmeldung. Dann antwortet dein eigener Cloudflare-Worker.' };
+  if (o.privat) { kette.splice(0, 9, ...wk); if (da && st.version < 8 && (st.anbieter || []).some((a) => ['OpenRouter', 'NVIDIA', 'Gemini'].includes(a))) throw { code: 'alt', msg: 'Dafür braucht dein Server eine neuere Fassung, damit nur Anbieter antworten, die deine Eingaben nicht zum Training nutzen. Die Schritte stehen unter Einstellungen, Verbindungen.' }; }
+  if (!kette.length) throw navigator.onLine === false ? { code: 'offline', msg: 'Du bist offline. Die KI braucht Internet.' } : klein && !o.privat ? { code: 'ki', msg: 'Ohne Anmeldung sind 2 kurze Fragen pro Minute möglich. Warte kurz oder melde dich an.' } : { code: 'login', msg: konto() ? 'Die KI für private Fragen ist gerade nicht erreichbar.' : 'Für private Fragen braucht die KI deine Anmeldung.' };
   let letzter = null;
   for (const k of kette) {
     if (o.signal?.aborted) throw { code: 'abgebrochen', msg: 'Abgebrochen.' };
@@ -116,7 +116,7 @@ export async function ki(frage, o = {}) {
       roh?.(a.text); return a;
     } catch (e) { if (o.signal?.aborted) throw { code: 'abgebrochen', msg: 'Abgebrochen.' }; if (k === 'worker' && e?.code === 'konto' && o.kurz && !klein && ovhFrei()) { klein = knapp(o.kurz.slice(0, OVHMAX - 10)); kette.push('ovh'); } letzter = e; notiere(k === 'ovh' ? 'OVHcloud' : 'Worker', e?.voll ? 'gerade belegt' : e?.leer ? 'leere Antwort' : e?.form ? 'falsches Format' : e?.name === 'AbortError' ? 'zu langsam' : [e?.status, e?.grund || e?.msg || e?.message].filter(Boolean).join(' ') || 'nicht erreichbar'); zaehle(k === 'ovh' ? 'OVHcloud' : 'Worker', false); }
   }
-  throw { code: 'ki', msg: navigator.onLine === false ? 'Du bist offline. Die KI braucht Internet.' : letzter?.form ? 'Die KI hat nicht im richtigen Format geantwortet. Versuch es noch einmal.' : letzter?.code === 'voll' ? `Das Gratis-Kontingent für heute ist aufgebraucht. Kurze Fragen gehen weiter, alles andere wieder ab ${neuAb()} Uhr.` : letzter?.code && letzter.msg ? letzter.msg : da ? 'Gerade hat keine KI geantwortet. Versuch es in einer Minute noch einmal.' : 'Gerade ist kein Platz frei. Warte eine Minute oder melde dich an, dann antwortet dein eigener Worker.' };
+  throw { code: 'ki', msg: navigator.onLine === false ? 'Du bist offline. Die KI braucht Internet.' : letzter?.form ? 'Die KI hat nicht im richtigen Format geantwortet. Versuch es noch einmal.' : letzter?.code === 'voll' ? `Das Gratis-Kontingent für heute ist aufgebraucht. Kurze Fragen gehen weiter, alles andere wieder ab ${neuAb()} Uhr.` : letzter?.code && letzter.msg ? letzter.msg : da ? 'Gerade hat keine KI geantwortet. Versuch es in einer Minute noch einmal.' : 'Gerade ist kein Platz frei. Warte eine Minute oder melde dich an, dann hast du deine eigene KI.' };
 }
 export function alsJson(t) {
   const roh = t.replace(/```(?:json)?/g, '');
@@ -131,7 +131,7 @@ export async function kiJson(frage, o = {}) { const a = await ki(frage + '\n\nAn
 
 /* Sprache zu Text über den eigenen Worker (Whisper bei Cloudflare). Im Gespräch wird zuerst die Spracherkennung des Browsers benutzt */
 export async function diktat(blob) {
-  if (!konto() || (await workerStand())?.version < 2) throw { msg: 'Spracheingabe braucht hier den neuen Worker. Nutze so lange das Mikrofon auf der Tastatur.' };
+  if (!konto() || (await workerStand())?.version < 2) throw { msg: 'Spracheingabe geht hier noch nicht. Nutze so lange das Mikrofon auf der Tastatur.' };
   const b = new Uint8Array(await blob.arrayBuffer()); let t = ''; for (let i = 0; i < b.length; i += 32768) t += String.fromCharCode(...b.subarray(i, i + 32768));
   const j = await workerRuf('hoer', { ton: btoa(t) }, { ms: 60000 }); zaehle('Cloudflare', true, 46.63 * Math.max(0.2, (blob.size * 8) / 32000 / 60)); if (!j.text) throw { msg: 'Ich habe nichts verstanden.' }; return j.text;
 }

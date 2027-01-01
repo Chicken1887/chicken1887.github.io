@@ -38,7 +38,7 @@ const plan = async () => { const d = (await cacheHole('ferien:DE-BY'))?.d, frei 
 export const pushPlan = async () => workerRuf('push/plan', await plan());
 export const pushStatus = () => ({ kann: 'PushManager' in window && 'serviceWorker' in navigator, an: pushAn(), erlaubt: globalThis.Notification?.permission });
 export async function pushEin() {
-  const st = await workerStand(true); if (!st?.push) throw { msg: 'Der Worker hat noch keinen Speicher für Push. Die Anleitung steht unter Verbindungen.' };
+  const st = await workerStand(true); if (!st?.push) throw { msg: 'Mitteilungen sind noch nicht eingerichtet. Die Schritte stehen unter Einstellungen, Verbindungen.' };
   if ((await Notification.requestPermission()) !== 'granted') throw { msg: 'Mitteilungen sind für diese Seite nicht erlaubt.' };
   const r = await navigator.serviceWorker.ready, key = Uint8Array.from(atob(st.push.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
   const abo = (await r.pushManager.getSubscription()) || (await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));

@@ -1,7 +1,7 @@
 /* Können messen: eigene Klavieraufnahmen mit einer Vorlage vergleichen. Umfang, Harmonik, Melodik, Rhythmik in Prozent.
    Vorlage: freie Aufnahme von Wikimedia Commons, eigene Audiodatei (z. B. von IMSLP) oder MIDI-Datei. YouTube gibt den Ton
    nicht heraus (auch die Nutzungsregeln verbieten es), dort kann man nur daneben anhören. Gespeichert werden nur erkannte Töne, kein Ton */
-import { html, Icon, Knopf, Karte, Feld, Wahl, Segment, Sicher, Haken, Ring, Linie, toast, cx, pl, zahl, waehlen, useState, useEffect, useRef } from '../kern/ui.js';
+import { html, Icon, Knopf, Karte, Feld, Wahl, Segment, Sicher, Haken, Ring, Linie, toast, pl, zahl, waehlen, useState, useEffect, useRef } from '../kern/ui.js';
 import { liste, hole, setze, aendere, loesche, uid } from '../kern/store.js';
 import { entferne } from '../kern/weg.js';
 import { heute, fmt } from '../kern/zeit.js';
@@ -9,7 +9,7 @@ import { wach } from '../kern/stoppuhr.js';
 import { json } from '../kern/quellen.js';
 import { spiele, useSpieler } from '../kern/spieler.js';
 import { DE, DEKREUZ } from '../kern/ton.js';
-import { KiHilfe } from '../assistent.js';
+import '../assistent.js';
 import { vergleiche, gesamt, befund, midiLesen, packen, auspacken, zeit } from '../kern/vergleich.js';
 import { imslpSuche } from './blaetter.js';
 import { Player, ytId } from './video.js';
@@ -98,8 +98,7 @@ function Ergebnis({ s, L }) {
     <p class="leise klein">${L.length > 1 ? `Durchschnitt aus ${L.length} Aufnahmen. ` : 'Eine Aufnahme. '}Harmonik, Melodik und Rhythmik gelten für die Teile, die du gespielt hast.</p>
     <div class="abschnitte" role="group" aria-label="Abschnitte des Stücks">${Array.from({ length: V.n }, (_, i) => html`<button type="button" key=${i} aria-pressed=${k === i} aria-label=${`${t(i)} bis ${t(i + 1)}: ${V.leer[i] ? 'Pause' : Z(R.k[i])}`} style=${`--h:${V.leer[i] ? 6 : Math.max(10, R.k[i] ?? 10)}%;--f:${V.leer[i] ? 'var(--rand)' : farbe(R.k[i])}`} onClick=${() => sk(k === i ? null : i)}><i></i></button>`)}</div><div class="reihe zw leise klein"><span>0:00</span><span>${k === null ? 'Tippe auf einen Abschnitt' : ''}</span><span>${zeit(V.dauer)}</span></div>
     ${k !== null && html`<p><b>${t(k)} bis ${t(k + 1)}</b>: ${V.leer[k] ? 'Pause in der Vorlage' : R.k[k] === null ? 'noch nicht aufgenommen' : `Töne ${Z(R.k[k])}, Harmonik ${Z(R.h[k])}, Melodik ${Z(R.m[k])}, Rhythmik ${Z(R.r[k])}`}</p>`}<//>
-    <${Karte} titel="Daran arbeiten" i="list-checks">${B.length ? html`<div class="liste">${B.map((b) => html`<div class="zeile" key=${b.titel}><${Icon} n=${{ stelle: 'target', stocken: 'pause', ton: 'music', tempo: 'timer', fehlt: 'mic' }[b.art]} /><div><b>${b.titel}</b><small>${b.text}</small></div>${b.stelle && html`<${Knopf} art="nur klein still" i=${schon.has(b.stelle) ? 'check' : 'plus'} disabled=${schon.has(b.stelle)} aria-label="Als schwere Stelle merken" onClick=${() => { aendere('stuecke', s.id, { stellen: [...(s.stellen || []), { id: uid(), t: b.stelle }] }); toast('Bei den schweren Stellen gemerkt'); }} />`}</div>`)}</div><p class="leise klein">Zeiten ohne Zusatz gelten für die Vorlage. Mit Plus merkst du eine Stelle beim Üben vor.</p>` : html`<p>Keine auffällige Schwachstelle. Nimm dir jetzt Tempo, Lautstärke und Ausdruck vor, die misst die Seite nicht.</p>`}
-      <${KiHilfe} knopf="Übeplan aus dem Ergebnis" frage=${() => `Ich übe am Klavier „${s.t}“${s.wer ? ` von ${s.wer}` : ''}. Messung: ${G.umfang} % des Stücks, Harmonik ${Z(G.har)}, Melodik ${Z(G.mel)}, Rhythmik ${Z(G.rhy)}. Auffällig: ${B.slice(0, 4).map((b) => b.titel).join('; ') || 'nichts'}. Mach daraus einen Übeplan für 20 Minuten mit konkreten Methoden, höchstens 6 Punkte. Erfinde keine Taktzahlen.`.slice(0, 940)} /><//>
+    <${Karte} titel="Daran arbeiten" i="list-checks">${B.length ? html`<div class="liste">${B.map((b) => html`<div class="zeile" key=${b.titel}><${Icon} n=${{ stelle: 'target', stocken: 'pause', ton: 'music', tempo: 'timer', fehlt: 'mic' }[b.art]} /><div><b>${b.titel}</b><small>${b.text}</small></div>${b.stelle && html`<${Knopf} art="nur klein still" i=${schon.has(b.stelle) ? 'check' : 'plus'} disabled=${schon.has(b.stelle)} aria-label="Als schwere Stelle merken" onClick=${() => { aendere('stuecke', s.id, { stellen: [...(s.stellen || []), { id: uid(), t: b.stelle }] }); toast('Bei den schweren Stellen gemerkt'); }} />`}</div>`)}</div><p class="leise klein">Zeiten ohne Zusatz gelten für die Vorlage. Mit Plus merkst du eine Stelle beim Üben vor.</p>` : html`<p>Keine auffällige Schwachstelle. Nimm dir jetzt Tempo, Lautstärke und Ausdruck vor, die misst die Seite nicht.</p>`}<//>
     ${L.length > 1 && html`<${Karte} titel="Verlauf" i="trending-up"><${Linie} reihen=${[{ n: 'Stück', p: L.map((p) => [p.tag, p.umfang]) }, { n: 'Schnitt aus H, M, R', p: L.map((p) => { const w = [p.har, p.mel, p.rhy].filter((x) => x !== null); return [p.tag, w.length ? w.reduce((a, b) => a + b) / w.length : null]; }), strich: '5 4' }]} von=${0} bis=${100} x=${(d) => fmt(d, { day: 'numeric', month: 'numeric' })} fmtY=${(v) => `${zahl(v)} %`} /><//>`}`;
 }
 function NeuesStueck({ fertig }) {

@@ -127,12 +127,12 @@ export function ics(t, von = plus(heute(), -45), bis = plus(heute(), 400)) {
   return aus.sort((a, b) => (a.tag + a.von < b.tag + b.von ? -1 : 1));
 }
 export async function kalenderAbo(url) {
-  if (!(await mitWorker())) throw { code: 'worker', msg: 'braucht den neuen Worker' };
+  if (!(await mitWorker())) throw { code: 'worker', msg: 'Dein Server ist gerade nicht erreichbar' };
   const j = await workerRuf('hole', { url: url.replace(/^webcals?:/i, 'https:'), als: 'text' }); if (!/BEGIN:VCALENDAR/.test(j.text || '')) throw { msg: 'Unter der Adresse liegt kein Kalender.' };
   return ics(j.text);
 }
 /* Stundenplan über den Zugang der Untis-App. Der Schlüssel liegt nur im Worker */
-export const untisApp = async () => { if (!(await mitWorker())) throw { code: 'worker', msg: 'braucht den neuen Worker' }; return (await workerRuf('untis', {})).stunden; };
+export const untisApp = async () => { if (!(await mitWorker())) throw { code: 'worker', msg: 'Dein Server ist gerade nicht erreichbar' }; return (await workerRuf('untis', {})).stunden; };
 export async function ferien(land = 'DE-BY') { const v = plus(heute(), -30), b = plus(heute(), 420), u = (x) => json(`https://openholidaysapi.org/${x}?countryIsoCode=DE&subdivisionCode=${land}&languageIsoCode=DE&validFrom=${v}&validTo=${b}`), [s, f] = await Promise.all([u('SchoolHolidays'), u('PublicHolidays')]); const m = (l) => l.map((x) => ({ t: x.name[0].text, von: x.startDate, bis: x.endDate })); return { ferien: m(s), feiertage: m(f) }; }
 
 /* ---------- Nachrichten, Kanäle, Trends ---------- */

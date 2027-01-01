@@ -1,6 +1,6 @@
 /* Tests: aus Fotos alter Tests, Unterrichtsmaterial und der eigenen Einschätzung einen neuen Test machen. Gespeichert wird nur der fertige Test */
 import { html, Icon, Knopf, Karte, Leer, Segment, Feld, Wahl, toast, cx, pl, waehlen, bildKlein, pdfText, useState, useEffect } from '../kern/ui.js';
-import { liste, hole, setze, aendere, wert, setWert } from '../kern/store.js';
+import { liste, hole, setze, wert, setWert } from '../kern/store.js';
 import { entferne, useAuswahl, AuswahlKnopf, AuswahlLeiste } from '../kern/weg.js';
 import { faecher, fach, fachAus, fachFarbe } from '../kern/plan.js';
 import { ki, kiJson } from '../kern/ki.js';

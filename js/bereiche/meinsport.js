@@ -1,7 +1,8 @@
 /* Eigene Sportart: Spiele und Wettkämpfe selbst eintragen, für alles außer dem automatischen BFV-Spielplan */
-import { html, Icon, Knopf, Karte, Leer, Segment, Feld, Wahl, Sicher, dialog, cx, pl, zahl, useState } from '../kern/ui.js';
-import { liste, hole, setze, loesche } from '../kern/store.js';
-import { heute, plus, fmt, relativ, abstand } from '../kern/zeit.js';
+import { entferne } from '../kern/weg.js';
+import { html, Knopf, Karte, Leer, Segment, Feld, Wahl, Sicher, dialog, pl, zahl, useState } from '../kern/ui.js';
+import { liste, hole, setze} from '../kern/store.js';
+import { heute, fmt, relativ, abstand } from '../kern/zeit.js';
 import { sportart, istRennen, wettTitel } from '../kern/plan.js';
 import { KiHilfe } from '../assistent.js';
 
@@ -13,7 +14,7 @@ function WettDialog({ zu, x }) {
     <${Feld} name="Tag"><input type="date" value=${f.tag} onInput=${(e) => e.target.value && set({ tag: e.target.value })} /><//><${Feld} name="Uhrzeit"><input type="time" value=${f.zeit} onInput=${(e) => set({ zeit: e.target.value })} /><//><${Feld} name="Ort"><input value=${f.ort} onInput=${(e) => set({ ort: e.target.value })} /><//></div>
     ${war && html`<h4>Ergebnis</h4>${!R && html`<${Segment} name="Ausgang" wert=${f.aus} tun=${(aus) => set({ aus: f.aus === aus ? '' : aus })} optionen=${[['S', 'Gewonnen'], ...(SATZ.includes(sp) ? [] : [['U', 'Unentschieden']]), ['N', 'Verloren']]} />`}<div class="formular"><${Feld} name=${R ? 'Zeit oder Wertung' : 'Ergebnis'}><input value=${f.erg} placeholder=${R ? 'z. B. 48:20' : SATZ.includes(sp) ? 'z. B. 6:4 3:6 10:8' : 'z. B. 3:1'} onInput=${(e) => set({ erg: e.target.value })} /><//>${R && html`<${Feld} name="Platz"><input inputmode="numeric" value=${f.platz} onInput=${(e) => set({ platz: e.target.value.replace(/\D/g, '') })} /><//>`}<${Feld} name="Minuten"><input type="number" min="0" max="900" value=${f.min} onInput=${(e) => set({ min: +e.target.value || '' })} /><//></div>`}
     <${Feld} name=${war ? 'Was lief gut, was nicht?' : 'Notiz'}><textarea value=${f.notiz} onInput=${(e) => set({ notiz: e.target.value })}></textarea><//>
-    <div class="finfuss"><${Knopf} art="haupt-k" disabled=${!(R ? f.t : f.gegner).trim()} onClick=${() => { const n = setze('wettkampf', f); if (f.min > 0 && war && !liste('training').some((t) => t.spiel === n.id)) setze('training', { tag: f.tag, art: sp, min: +f.min, rpe: 8, t: wettTitel(f), spiel: n.id }); zu(); }}>Speichern<//>${x?.id && html`<${Sicher} tun=${() => { loesche('wettkampf', x.id); zu(); }}>Löschen<//>`}</div>`;
+    <div class="finfuss"><${Knopf} art="haupt-k" disabled=${!(R ? f.t : f.gegner).trim()} onClick=${() => { const n = setze('wettkampf', f); if (f.min > 0 && war && !liste('training').some((t) => t.spiel === n.id)) setze('training', { tag: f.tag, art: sp, min: +f.min, rpe: 8, t: wettTitel(f), spiel: n.id }); zu(); }}>Speichern<//>${x?.id && html`<${Sicher} tun=${() => { entferne([['wettkampf', x.id]], 'Eintrag'); zu(); }}>Löschen<//>`}</div>`;
 }
 export const wettOeffnen = (id) => { const x = hole('wettkampf', id); if (x) wettDialog(x); };
 

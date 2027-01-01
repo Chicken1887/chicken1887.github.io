@@ -1,6 +1,6 @@
 /* Knopf „Alles neu laden“ im Kopf jedes Bereichs: holt alles, was sich ändert, gleichzeitig neu und sagt, was nicht ging. Was sonst noch offen war, lädt beim nächsten Öffnen frisch */
 import { html, Knopf, Icon, dialog, toast, standZeit, useState, useEffect } from './ui.js';
-import { wert, setWert, abgleich, abgleichen } from './store.js';
+import { wert, abgleich, abgleichen } from './store.js';
 import { konto } from './konto.js';
 import { workerStand } from './ki.js';
 import { quellenNeu, allesAlt } from './quellen.js';
@@ -39,7 +39,7 @@ export async function neuLaden() {
 const GRENZEN = [
   ['Garmin', 'Die Werte sind so neu wie die letzte Übertragung der Uhr. Öffne kurz die App Garmin Connect, warte bis sie fertig ist, und lade dann neu.'],
   ['Schachpartien analysieren', 'Neue Partien kommen von selbst. Die Analyse rechnet dein Gerät und dauert, deshalb startest du sie unter Schach, Partien.'],
-  ['WebUntis', 'Vertretungen erscheinen erst, wenn die Schule sie einträgt. Der Worker merkt sich den Plan bis zu zwei Minuten.'],
+  ['WebUntis', 'Vertretungen erscheinen erst, wenn die Schule sie einträgt. Der Plan kann bis zu zwei Minuten alt sein.'],
   ['Noten und Prüfungen', 'Noten gibt es nicht zum Abrufen, du trägst sie ein. Prüfungen kommen nur, wenn sie in WebUntis stehen.'],
   ['WhatsApp, TikTok, Bildschirmzeit', 'Diese Apps geben nichts an Webseiten heraus. Du legst eine neue Datei oder ein Bildschirmfoto unter Ich, Dein Bild hinein.'],
   ['Deine Bewertung des Tages', 'Die gibst nur du ab. Aus einer anderen App lässt sie sich nicht holen.'],

@@ -14,7 +14,7 @@ const holen = async (url, als) => (als === 'json' ? workerRuf('hole', { url, als
 const direkt = (url) => new Promise((ok, nein) => {
   const f = document.createElement('iframe'), weg = () => { clearTimeout(w); removeEventListener('message', h); f.remove(); }, h = (e) => { if (e.source !== f.contentWindow) return; weg(); e.data?.j && typeof e.data.j === 'object' ? ok(e.data.j) : nein({ msg: 'IMSLP antwortet gerade nicht.' }); }, w = setTimeout(() => { weg(); nein({ msg: 'IMSLP antwortet gerade nicht.' }); }, 20000);
   f.sandbox = 'allow-scripts'; f.hidden = true; f.title = 'Abfrage bei IMSLP'; addEventListener('message', h);
-  f.srcdoc = `<script>fertig=(j)=>parent.postMessage({j},'*')</${''}script><script src="${`${url}&callback=fertig`.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" onerror="parent.postMessage({},'*')"></${''}script>`; document.body.append(f);
+  f.src = `imslp.html#${encodeURIComponent(url)}`; document.body.append(f);
 });
 /* Zuerst direkt aus dem Browser, das geht ohne Anmeldung. Klappt das nicht, über den eigenen Worker */
 const gemerkt = new Map(); let frei = 0;          // IMSLP bittet um zwei Sekunden Abstand zwischen Abfragen
@@ -148,7 +148,7 @@ export default function Blaetter() {
   const w = useAuswahl();
   const [q, s] = useState(merk.q), [e, se] = useState(merk.e), [l, sl] = useState(false), nr = useRef(0), [fuer, sfu] = useState(hole('stuecke', merk.fuer) ? merk.fuer : ''), fs = hole('stuecke', fuer), setz = (id) => { merk.fuer = id; sfu(id); }, M = liste('blaetter').sort((a, b) => b.u - a.u), S = liste('stuecke').filter((x) => x.status !== 'fertig').slice(0, 6);
   const los = async (t) => {
-    t = rein(t); if (!t) return; const n = ++nr.current; s(t); sl(true); se(null); const st = konto() ? await workerStand() : null, neu = st?.version >= 6, warum = neu ? '' : !konto() ? 'Melde dich an, dann sucht die Seite auch bei Mutopia.' : 'Für Mutopia braucht die Seite deinen Worker. Prüfe die Verbindungen in den Einstellungen.';
+    t = rein(t); if (!t) return; const n = ++nr.current; s(t); sl(true); se(null); const st = konto() ? await workerStand() : null, neu = st?.version >= 6, warum = neu ? '' : !konto() ? 'Melde dich an, dann sucht die Seite auch bei Mutopia.' : 'Mutopia ist gerade nicht erreichbar. Prüfe die Verbindungen in den Einstellungen.';
     const [i, m, c] = await Promise.allSettled([imslpSuche(t), neu ? mutopia(t) : null, commons(t)]), k = knapp(t), en = englisch(k), o = { q: t, warum, i: i.value, m: m.value || [], c: c.value || [], fi: i.status === 'rejected' ? i.reason?.msg || 'IMSLP antwortet gerade nicht.' : '', fc: c.status === 'rejected' }; if (n !== nr.current) return;
     if (k && (k !== t || (en !== k && o.i))) { const [i2, m2, c2] = await Promise.allSettled([o.i && o.i.length < (en === k ? 1 : 8) ? mehr(o.i, t, k, en) : null, neu && !o.m.length ? mutopia(k) : null, !o.c.length ? commons(k) : null]); if (n !== nr.current) return; if (i2.value) o.i = i2.value; if (m2.value) o.m = m2.value; if (c2.value) { o.c = c2.value; o.fc = false; } }
     merk = { ...merk, q: t, e: o }; se(o); sl(false);

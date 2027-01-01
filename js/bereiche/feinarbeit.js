@@ -3,7 +3,7 @@
    Die KI schlägt nur Änderungen je Takt vor (Schreibweise in notentext.js). Eingesetzt, geprüft und rückgängig gemacht wird hier.
    Am Lied: befund { wer, zeit, wert, kurz, quelle, wunsch, L: [{ t, neu, alt, was, art, schwere 1–3, sicher 0–1, an, ein fehlende Takte }], falsch: [[Takt, Grund]], spiel, spielAlt, spielWas, spielAn }.
    Takte zählen hier ab 0, für die KI und den Nutzer wie auf dem Blatt (taktNr) */
-import { html, Icon, Knopf, Feld, Segment, toast, dialog, cx, pl, useState, useEffect } from '../kern/ui.js';
+import { html, Knopf, Feld, Segment, toast, dialog, pl, useState, useEffect } from '../kern/ui.js';
 import { hole, setze, wert, setWert } from '../kern/store.js';
 import { usePro, proStart, proStand, proPruefen, auftraege, proWeg, lang as dauer, ProWahl } from '../kern/claudepro.js';
 import { kiJson, alsJson } from '../kern/ki.js';

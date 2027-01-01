@@ -1,10 +1,10 @@
 /* Puzzles und Puzzle Rush: Aufgaben auf dem Brett lösen, eigene Wertung, Startwert aus dem Konto bei Chess.com. Gerechnet wird in js/kern/puzzle.js */
-import { html, Icon, Knopf, Karte, Segment, Linie, dialog, toast, cx, pl, zahl, useState, useEffect, useMemo, useRef } from '../kern/ui.js';
+import { html, Icon, Knopf, Karte, Segment, Linie, dialog, toast, cx, zahl, useState, useEffect, useMemo, useRef } from '../kern/ui.js';
 import { wert, setWert, setze, abgleich } from '../kern/store.js';
 import { konto } from '../kern/konto.js';
 import { fmt, iso, heute } from '../kern/zeit.js';
 import { Chess } from '../kern/schach.js';
-import { THEMA, STUFE, stufe, stand, beginne, naechste, verbuche, unsicher, schaetze, lade, RUSH, LEBEN, rushAufgabe, rushVorladen, rushStand, rushErgebnis, rushZiel } from '../kern/puzzle.js';
+import { THEMA, STUFE, stufe, stand, beginne, naechste, verbuche, unsicher, schaetze, lade, RUSH, LEBEN, rushAufgabe, rushVorladen, rushStand, rushErgebnis} from '../kern/puzzle.js';
 import { Brett, NameFeld, useSpieler_ } from './schach.js';
 const gehe = (...a) => globalThis.tagwerk.gehe(...a), vz = (d) => `${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d)}`, tag = (t) => fmt(iso(new Date(t * 1000)), { day: 'numeric', month: 'long', year: 'numeric' });
 const UM = { q: 'Dame', r: 'Turm', b: 'Läufer', n: 'Springer' };

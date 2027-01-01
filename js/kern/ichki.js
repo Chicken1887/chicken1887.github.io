@@ -1,6 +1,6 @@
 /* Der Bericht im Bereich „Ich“: Die KI bekommt nur ausgerechnete Befunde, geprüfte Studien und Zusammenfassungen der Dateien. Zusammengefasst wird jede Datei nur einmal, das spart Kontingent.
    Danach prüft das Programm jede Aussage: ohne Beleg oder mit einer Zahl, die nirgends steht, fliegt sie raus */
-import { ki, kiJson, claudeDa, schoen } from './ki.js';
+import { ki, kiJson, schoen } from './ki.js';
 import { STUDIEN } from './ichstudien.js';
 import { heute, fmt, iso } from './zeit.js';
 import { gewicht, kurzfassung, INFOS } from './ichlesen.js';

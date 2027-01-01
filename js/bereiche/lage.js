@@ -10,7 +10,7 @@ import { konto } from '../kern/konto.js';
 import { ki, vorlesen } from '../kern/ki.js';
 import { entferne } from '../kern/weg.js';
 import { KiHilfe } from '../assistent.js';
-import { SEITEN, GRUSS, phase, wetterTag, schulbus, meldungen, saetze, geraetText, kurzText, berichtVon, schreibBericht, bereit, einesHeute, waehleEines, nichtMehr, wirkung, THEMA, zusammen, belegt, gemerkt, gerechnet, merke, MERKMAX, leiste, tausch, kw_, um, hoch, und } from '../kern/jarvis.js';
+import { SEITEN, GRUSS, wetterTag, schulbus, meldungen, saetze, geraetText, kurzText, berichtVon, schreibBericht, bereit, einesHeute, waehleEines, nichtMehr, wirkung, THEMA, zusammen, belegt, gemerkt, gerechnet, merke, MERKMAX, leiste, tausch, kw_, um, hoch, und } from '../kern/jarvis.js';
 import { usePost, postAn, ordne, einordnung, GRUPPEN, trageEin } from '../kern/post.js';
 import { useBus } from './heute.js';
 const gehe = (...a) => globalThis.tagwerk.gehe(...a), darf = () => wert('kiGesundheit', false);

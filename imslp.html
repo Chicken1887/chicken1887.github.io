@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Abfrage bei IMSLP</title><meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://imslp.org">
+</head><body><script>
+/* IMSLP antwortet fremden Seiten nur als Skript. Es läuft hier in einem Rahmen ohne eigene Herkunft und kommt so nie an gespeicherte Daten. Außerhalb dieses Rahmens tut die Seite nichts */
+const u = decodeURIComponent(location.hash.slice(1));
+if (self.origin === 'null' && parent !== self && u.startsWith('https://imslp.org/')) { globalThis.fertig = (j) => parent.postMessage({ j }, '*'); const s = document.createElement('script'); s.src = u + '&callback=fertig'; s.onerror = () => parent.postMessage({}, '*'); document.body.append(s); }
+</script></body></html>

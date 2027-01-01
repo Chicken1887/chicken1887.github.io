@@ -1,5 +1,5 @@
 /* Musiktheorie: Tonleitern, Akkorde, Quintenzirkel, Akkordfolgen */
-import { html, Knopf, Karte, Segment, Wahl, cx, useState, useRef, useEffect } from '../kern/ui.js';
+import { html, Knopf, Segment, Wahl, cx, useState, useRef, useEffect } from '../kern/ui.js';
 import { note, akkord, audio } from '../kern/ton.js';
 import { KiHilfe } from '../assistent.js';
 import { Klavier } from './klavier.js';

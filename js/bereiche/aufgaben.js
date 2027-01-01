@@ -1,6 +1,7 @@
 /* Aufgaben und Hausaufgaben, von Heute und Schule benutzt */
+import { entferne } from '../kern/weg.js';
 import { html, Knopf, Feld, Wahl, Sicher, Haken, Icon, dialog, toast, cx, useState } from '../kern/ui.js';
-import { setze, loesche, aendere, uid } from '../kern/store.js';
+import { setze, aendere, uid } from '../kern/store.js';
 import { heute, relativ, plus, fmt, montag, abstand } from '../kern/zeit.js';
 import { faecher, fach, fachFarbe, useUntis, useFerien, naechsteStunde } from '../kern/plan.js';
 
@@ -25,6 +26,6 @@ function AufgabeDialog({ zu, x, vor }) {
       ${nt && html`<div class="reihe breit"><button type="button" class="chip" aria-pressed=${f.faellig === nt} onClick=${() => set({ faellig: nt })}>Nächste Stunde: ${fmt(nt)}</button></div>`}
       <${Feld} name="Wichtigkeit"><${Wahl} value=${f.prio || 0} onChange=${(e) => set({ prio: +e.target.value })} optionen=${[[0, 'Normal'], [1, 'Wichtig'], [2, 'Sehr wichtig']]} /><//><${Feld} name="Wiederholen"><${Wahl} value=${f.wdh || ''} onChange=${(e) => set({ wdh: e.target.value })} optionen=${[['', 'Nie'], ['tag', 'Täglich'], ['woche', 'Jede Woche'], ['2wochen', 'Alle zwei Wochen'], ['monat', 'Jeden Monat']]} /><//></div>
     <div class="feld"><span>Teilschritte</span><div class="liste">${(f.unter || []).map((u, i) => html`<div class=${cx('zeile', u.ok && 'fertig')} key=${u.id}><${Haken} an=${u.ok} name=${u.t} tun=${(ok) => set({ unter: f.unter.map((y, k) => (k === i ? { ...y, ok } : y)) })} /><div><b>${u.t}</b></div><${Knopf} art="nur klein still" i="x" aria-label="Entfernen" onClick=${() => set({ unter: f.unter.filter((_, k) => k !== i) })} /></div>`)}</div><div class="reihe eng"><input placeholder="Teilschritt" aria-label="Teilschritt" value=${n} onInput=${(e) => sn(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); if (n.trim()) set({ unter: [...(f.unter || []), { id: uid(), t: n.trim() }] }); sn(''); } }} /><${Knopf} i="plus" aria-label="Teilschritt hinzufügen" onClick=${() => { if (n.trim()) set({ unter: [...(f.unter || []), { id: uid(), t: n.trim() }] }); sn(''); }} /></div></div>
-    <${Feld} name="Notiz"><textarea value=${f.notiz || ''} onInput=${(e) => set({ notiz: e.target.value })}></textarea><//><div class="finfuss"><button class="knopf haupt-k">Speichern</button>${x?.id && html`<${Sicher} tun=${() => { loesche('aufgaben', x.id); zu(); }}>Löschen<//>`}</div></form>`;
+    <${Feld} name="Notiz"><textarea value=${f.notiz || ''} onInput=${(e) => set({ notiz: e.target.value })}></textarea><//><div class="finfuss"><button class="knopf haupt-k">Speichern</button>${x?.id && html`<${Sicher} tun=${() => { entferne([['aufgaben', x.id]], 'Aufgabe'); zu(); }}>Löschen<//>`}</div></form>`;
 }
 export { Icon, abstand };

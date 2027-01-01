@@ -1,5 +1,5 @@
 /* Statistik im Bereich Schach: einstellbare Verläufe, alle Partien, eigene Züge, Puzzles und die Liste der Analysen zum Löschen. Gerechnet wird in js/kern/schachzahlen.js */
-import { html, Icon, Knopf, Karte, Leer, Segment, Wahl, useBreite, dialog, cx, pl, zahl, useState, useMemo } from '../kern/ui.js';
+import { html, Knopf, Karte, Leer, Segment, Wahl, useBreite, dialog, pl, zahl, useState, useMemo } from '../kern/ui.js';
 import { wert, setWert, useStore } from '../kern/store.js';
 import { useAuswahl, AuswahlKnopf, AuswahlLeiste } from '../kern/weg.js';
 import { fmt, iso, datum, heute, plus } from '../kern/zeit.js';

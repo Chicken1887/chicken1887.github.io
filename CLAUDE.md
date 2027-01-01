@@ -63,7 +63,7 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/bereiche/vortrag.js` | rechnet aus den Noten, was gespielt wird: Dynamik, Tempo, Wörter wie „rit.“, Bögen, Verzierungen, Pedal, Wiederholungen. Hier neue Vortragsangaben ergänzen (`REGELN`) |
 | `js/kern/fluegel.js`, `klavier/` | drei Klaviere aus Aufnahmen, Abspielen, WAV und MIDI. `js/bereiche/spielen.js` verbindet beides mit dem Notenbild. Die Tonausgabe steckt in `js/kern/ton.js`: Safari lässt sie manchmal hängen, deshalb immer `audio()`, `ziel()` und `laeuft()` benutzen, nie einen eigenen AudioContext |
 | `js/bereiche/feinarbeit.js`, `notentext.js` | Claude prüft eingelesene Noten und nimmt Hinweise an (Feld `befund` am Lied), Noten als Text und zurück. Taktnummern gehen immer durch `taktNr`, ein Auftakt ist Takt 0 |
-| `js/bereiche/komponist.js` | Notenblatt mit „Bearbeiten“: Einzeln oder Akkord, zugleich gedrückte Tasten werden ein Akkord (`mit` in `klavier.js`), zweite Stimme in derselben Zeile mit `stimmeDazu` |
+| `js/bereiche/komponist.js` | Notenblatt mit „Bearbeiten“: Einzeln oder Akkord, zugleich gedrückte Tasten werden ein Akkord (`mit` in `klavier.js`), zweite Stimme in derselben Zeile mit `stimmeDazu`. Beim Schreiben blendet `body.fokus` auf dem Handy Kopf und Leiste aus, `Vollbild` zeigt nur die Noten |
 | `js/bereiche/kinoten.js` | Komponieren mit KI, Begleitstile |
 | `js/kern/anpassen.js` | Karten der Übersichten ausblenden und sortieren |
 | `js/suche.js`, `js/assistent.js` | **Ein Feld für alles** (`Frag` unter jedem Bereichskopf): `treffer` zeigt beim Tippen, was möglich ist (eintragen, einstellen, öffnen, finden, fragen), die erste Möglichkeit nimmt die Eingabetaste. Kein zweites Plus und keine zweite Suche einbauen. `mehrDialog` ist „Mehr“ in der Leiste, `assistent.js` das Gespräch mit Jarvis |
@@ -80,7 +80,7 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 ## Datenquellen
 
 - **Direkt aus dem Browser:** Open-Meteo (Wetter, Orte), Transitous und MVG (Haltestellen), Tagesschau, OpenLigaDB, BFV, Chess.com, Lichess, Wikipedia, Wikimedia Commons, Europe PMC (Studien), Ferien-API, Firebase (Konto und Abgleich), OVHcloud (kurze KI-Fragen).
-- **IMSLP:** nur Suche und Ausgabenliste über die offene Schnittstelle `api.php`, direkt aus dem Browser in einem abgeschotteten Rahmen (`imslp` in `blaetter.js`), sonst über den Worker. Zwei Sekunden Abstand halten. Hinweis, Wartezeit und Prüfung beim PDF macht der Nutzer selbst auf imslp.org, nie automatisch umgehen.
+- **IMSLP:** nur Suche und Ausgabenliste über die offene Schnittstelle `api.php`, direkt aus dem Browser in einem abgeschotteten Rahmen (`imslp.html`, `direkt` in `blaetter.js`), sonst über den Worker. Zwei Sekunden Abstand halten. Hinweis, Wartezeit und Prüfung beim PDF macht der Nutzer selbst auf imslp.org, nie automatisch umgehen.
 - **Über den Worker `edu-ki`:** MVV-Echtzeit, WebUntis, Garmin, YouTube, Instagram, Kalender, RSS, Mutopia, BTV. Erlaubte Adressen stehen in `OFFEN`.
 - Laden immer über `useQuelle` (`js/kern/quellen.js`), das speichert zwischen und meldet Fehler.
 
@@ -125,7 +125,8 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 
 - ES-Module, `html`-Vorlagen von Preact, deutsche Namen, dichter Stil wie im Bestand. Kommentare nur, wo der Grund nicht offensichtlich ist.
 - Fehler als `throw { msg: 'Text für den Nutzer' }`, angezeigt mit `toast`.
-- Fremde Inhalte nie als HTML einsetzen.
+- Fremde Inhalte nie als HTML einsetzen. `index.html` erlaubt nur eigene Skripte (Content-Security-Policy), fremder Code läuft höchstens in einem abgeschotteten Rahmen wie `imslp.html`.
+- Technikwörter wie Worker, Schlüssel oder Neurons stehen nur unter „Für Betreuer“ (`Betreuer` in `einstellungen.js`), nie in Meldungen für den Alltag.
 
 ## Tempo
 
@@ -135,7 +136,9 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 
 ## Testen
 
-`python3 -m http.server 8000` starten und mit einem Browser (zum Beispiel Playwright mit Chrome) prüfen:
+**Zuerst die fertigen Prüfungen**, sie dauern zusammen unter einer Minute: `node pruefung/dateien.cjs` (Dateien, Importe, `KERN`, Schlüssel) und `node pruefung/seite.cjs` (alle Seiten, Sprache, Eintragen mit erfundenen Daten, braucht Playwright). GitHub führt beide nach jedem Hochladen selbst aus (`.github/workflows/pruefung.yml`). Neue Seiten und neue Regeln für Sprache dort ergänzen.
+
+Für alles andere `python3 -m http.server 8000` starten und mit einem Browser (zum Beispiel Playwright mit Chrome) prüfen:
 
 1. Ohne Anmeldung öffnen: `localStorage.setItem('tagwerk.ohne', '1')`, Service Worker im Test blockieren.
 2. Den geänderten Ablauf einmal ganz durchspielen, danach neu laden und schauen, ob alles gespeichert ist.

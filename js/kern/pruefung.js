@@ -26,16 +26,16 @@ export async function pruefen() {
   /* Zweiter Versuch, damit ein kurzer Aussetzer nicht als Problem gilt */
   const dienst = async (id, name, f, ziel, wasTun) => { for (let i = 0; i < 2; i++) try { const t = await f(); return neu(id, name, Array.isArray(t) ? t[0] : 'gut', Array.isArray(t) ? t[1] : t || 'läuft', ziel); } catch (e) { if (i) return neu(id, name, 'warn', `${e?.msg || 'nicht erreichbar'}. ${wasTun || 'Das liegt meist am Anbieter und gibt sich von selbst.'}`, ziel); await pause(2500); } };
   const st = await workerStand(true), an = !!konto(), arbeit = [];
-  if (!st.version) neu('worker', 'Cloudflare-Worker', 'fehler', 'Der Worker antwortet nicht. Sieh bei Cloudflare nach, ob edu-ki noch läuft.', VERB);
-  else if (st.version < WORKERNEU) neu('worker', 'Cloudflare-Worker', 'warn', 'Für den Worker liegt neuer Code bereit. Bis dahin fehlen neuere Funktionen, zum Beispiel der genaue KI-Verbrauch.', VERB);
-  else if (!st.erlaubt) neu('worker', 'Cloudflare-Worker', 'warn', 'Deine Konto-ID fehlt noch unter ERLAUBT.', VERB);
-  else neu('worker', 'Cloudflare-Worker', 'gut', `Version ${st.version} läuft`, VERB);
+  if (!st.version) neu('worker', 'Eigener Server', 'fehler', 'Er antwortet nicht. Garmin, WebUntis und die KI gehen so lange nicht. Prüfe zuerst dein Internet.', VERB);
+  else if (st.version < WORKERNEU) neu('worker', 'Eigener Server', 'warn', 'Dafür liegt eine neue Fassung bereit. Die Schritte stehen unter Verbindungen, Für Betreuer.', VERB);
+  else if (!st.erlaubt) neu('worker', 'Eigener Server', 'warn', 'Dein Konto ist dort noch nicht freigeschaltet. Die Schritte stehen unter Verbindungen, Für Betreuer.', VERB);
+  else neu('worker', 'Eigener Server', 'gut', `Version ${st.version} läuft`, VERB);
   if (!an) neu('konto', 'Konto', 'aus', 'Du benutzt Tagwerk ohne Anmeldung.', ['einstellungen', 'daten']);
   else if (abgleich.zustand === 'login') neu('konto', 'Konto', 'fehler', 'Deine Anmeldung ist abgelaufen. Melde dich neu an.', ['einstellungen', 'daten']);
   else if (abgleich.zustand === 'fehler' || abgleich.zuGross) neu('konto', 'Konto und Sicherung', 'warn', abgleich.zuGross ? 'Ein Teil deiner Daten ist zu groß für das Konto und liegt nur auf diesem Gerät.' : 'Der Abgleich klemmt gerade.', ['einstellungen', 'daten']);
   else neu('konto', 'Konto und Sicherung', 'gut', 'Alles gesichert', ['einstellungen', 'daten']);
   if (!geraetOk()) neu('speicher', 'Speicher auf diesem Gerät', 'fehler', 'Dieser Browser speichert gerade nichts dauerhaft.');
-  if (an && st.version >= 5 && st.erlaubt) arbeit.push(workerRuf('pruefung', { ab: letzte() > bericht.zeit ? letzte() : Date.now() - 6e4 }, { ms: 60000 }).then((r) => { r.punkte.forEach((p) => P.push({ ...p, ziel: VERB })); if (!st.push) neu('nacht', 'Prüfung bei geschlossener Seite', 'aus', 'Braucht KV und Cron im Worker, die Schritte stehen bei den Mitteilungen.', VERB); }).catch((e) => neu('schluessel', 'Schlüssel im Worker', 'warn', e?.msg || 'Die Prüfung ist fehlgeschlagen.', VERB)));
+  if (an && st.version >= 5 && st.erlaubt) arbeit.push(workerRuf('pruefung', { ab: letzte() > bericht.zeit ? letzte() : Date.now() - 6e4 }, { ms: 60000 }).then((r) => { r.punkte.forEach((p) => P.push({ ...p, ziel: VERB })); if (!st.push) neu('nacht', 'Prüfung bei geschlossener Seite', 'aus', 'Dafür fehlt noch ein Schritt, er steht bei den Mitteilungen.', VERB); }).catch((e) => neu('schluessel', 'Schlüssel auf dem Server', 'warn', e?.msg || 'Die Prüfung ist fehlgeschlagen.', VERB)));
   const bis = wert('garminBis', ''); if (st.garmin && bis) { const n = abstand(bis); if (n < 22) neu('garminbis', 'Laufzeit des Garmin-Schlüssels', n < 0 ? 'fehler' : 'warn', n < 0 ? 'Der Schlüssel ist abgelaufen. Erstelle bei Garmin einen neuen.' : `Der Schlüssel läuft in ${n} ${n === 1 ? 'Tag' : 'Tagen'} ab.`, VERB); else neu('garminbis', 'Laufzeit des Garmin-Schlüssels', 'gut', `noch ${n} Tage`, VERB); }
   const ort = wert('ort', null), F = wert('bus', {}).fenster || [], T = wert('bfv', ''), un = wert('untis', ''), K = wert('kalender', []).filter((k) => k.an !== false);
   if (ort) arbeit.push(dienst('wetter', 'Wetter', async () => { await wetter(ort); return `Daten für ${ort.name}`; }, ['heute', 'wetter']));
