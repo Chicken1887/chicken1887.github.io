@@ -32,17 +32,27 @@ export const Stand = ({ q }) => html`<span class="stand">${q.fehler ? html`<${Ic
 
 /* ---------- Fenster und Meldungen ---------- */
 const ebenen = []; let neuZeichnen = () => {};
+/* Die Zurück-Taste schließt das oberste Fenster, statt die Seite zu wechseln. Dafür bekommt jedes offene Fenster einen Eintrag im Verlauf (state.fen: wie viele offen sind).
+   angleichen räumt Einträge weg, zu denen es kein Fenster mehr gibt, aber erst nach dem Tipp: Hat der die Seite gewechselt, gibt es dort keinen mehr */
+const tief = () => history.state?.fen || 0, auffuellen = () => { while (tief() < ebenen.length) history.pushState({ fen: tief() + 1 }, ''); };
+/* history.go wirkt erst später. Geht in der Zwischenzeit ein neues Fenster auf, darf das Ankommen es nicht gleich wieder schließen */
+let raeumt = 0; const angleichen = () => { if (!raeumt && tief() > ebenen.length) { raeumt = setTimeout(() => { raeumt = 0; }, 800); history.go(ebenen.length - tief()); } };
+addEventListener('popstate', () => { if (raeumt) { clearTimeout(raeumt); raeumt = 0; auffuellen(); return angleichen(); } const n = tief(); if (n > ebenen.length) return angleichen(); while (ebenen.length > n) { const e = ebenen.at(-1); if (e.offen?.()) { history.pushState({ fen: ebenen.length }, ''); return e.fragt(); } e.zu(); } }); setTimeout(angleichen);
+/* Kurz nach dem Schließen trifft ein zweiter Tipp sonst die Leiste darunter */
+let zuletzt = 0; addEventListener('click', (x) => { if (Date.now() - zuletzt < 350 && x.detail && x.target.closest?.('nav.leiste')) { x.preventDefault(); x.stopPropagation(); } }, true);
 export function dialog(titel, Inhalt, o = {}) {
   return new Promise((ok) => {
-    const e = { titel, Inhalt, o, id: Math.random(), von: document.activeElement, zu: (w) => { const i = ebenen.indexOf(e); if (i < 0) return; ebenen.splice(i, 1); neuZeichnen(); e.von?.focus?.({ preventScroll: true }); ok(w); } };
-    ebenen.push(e); neuZeichnen();
+    const e = { titel, Inhalt, o, id: Math.random(), von: document.activeElement, zu: (w) => { const i = ebenen.indexOf(e); if (i < 0) return; ebenen.splice(i, 1); zuletzt = Date.now(); setTimeout(angleichen); neuZeichnen(); (e.von?.isConnected && e.von !== document.body ? e.von : document.querySelector('main h1'))?.focus?.({ preventScroll: true }); ok(w); } };
+    ebenen.push(e); if (!raeumt) auffuellen(); neuZeichnen();
   });
 }
 const Fenster = ({ e }) => {
-  const r = useRef();
-  useEffect(() => { const d = r.current; if (!d.open) { d.showModal(); d.focus({ preventScroll: true }); } }, []);
-  return html`<dialog ref=${r} tabindex="-1" class=${cx('fenster', e.o.class)} aria-label=${e.titel} onCancel=${(x) => { x.preventDefault(); e.zu(); }} onClick=${(x) => { if (x.target === r.current && !e.o.fest) e.zu(); }}>
-    <div class="fin"><header><h2>${e.titel}</h2><button type="button" class="knopf nur still" aria-label="Schließen" onClick=${() => e.zu()}><${Icon} n="x" /></button></header><div class="finhalt"><${e.Inhalt} zu=${e.zu} ...${e.o.p} /></div></div></dialog>`;
+  const r = useRef(), [frag, s] = useState(false), neu = useRef(false);
+  /* Ungespeicherte Eingaben: nur in Fenstern, die man mit „Speichern“ oder „Eintragen“ abschließt */
+  e.offen = () => neu.current && !e.o.egal && [...(r.current?.querySelectorAll('.finhalt .haupt-k') || [])].some((b) => /Speichern|Eintragen/.test(b.textContent)); e.fragt = () => s(true); const weg = () => (e.offen() ? s(true) : e.zu());
+  useEffect(() => { const d = r.current; if (!d.open) { d.showModal(); (d.querySelector('[data-zuerst]') || d).focus({ preventScroll: true }); } }, []);
+  return html`<dialog ref=${r} tabindex="-1" class=${cx('fenster', e.o.class)} aria-label=${e.titel} onInput=${() => { neu.current = true; }} onCancel=${(x) => { x.preventDefault(); weg(); }} onClick=${(x) => { if (x.target === r.current && !e.o.fest) weg(); }}>
+    <div class="fin"><header><h2>${e.titel}</h2><button type="button" class="knopf nur still" aria-label="Schließen" onClick=${weg}><${Icon} n="x" /></button></header>${frag && html`<div class="verwerf" role="alertdialog" aria-label="Eingaben verwerfen?"><b>Noch nicht gespeichert</b><div class="reihe eng"><${Knopf} art="klein haupt-k" onClick=${() => s(false)}>Weiter bearbeiten<//><${Knopf} art="klein still" onClick=${() => e.zu()}>Verwerfen<//></div></div>`}<div class="finhalt"><${e.Inhalt} zu=${e.zu} ...${e.o.p} /></div></div></dialog>`;
 };
 let melde = [];
 export function toast(text, o = {}) {
