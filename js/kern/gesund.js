@@ -2,7 +2,7 @@
 import { useState, useEffect } from '../lib/preact.js';
 import { liste, hole, setze, loesche, wert, setWert, abgleich } from './store.js';
 import { heute, plus, plusMonat, wtag, abstand, minuten, ausMinuten, fmt, useTakt } from './zeit.js';
-import { freiAm, summeProTag, stunden } from './plan.js';
+import { freiAm, summeProTag, stunden, planBekannt } from './plan.js';
 import { kiJson, worker, workerStand } from './ki.js';
 import { konto } from './konto.js';
 import { pmc, studien } from './quellen.js';
@@ -30,11 +30,12 @@ export function lage() {
 export const lageWort = (x) => (x.m === undefined ? 'noch zu wenig Tage' : !x.stufe ? 'normal für dich' : `${x.stufe > 1 ? 'deutlich' : 'etwas'} ${x.q > 0 ? 'höher' : 'niedriger'} als sonst`);
 export function form(l = lage()) {
   const w = l.filter((x) => ['schlaf', 'schlafnote', 'hrv', 'ruhepuls', 'bb', 'stress'].includes(x.k) && x.q !== undefined); if (w.length < 2) return null;
-  const p = w.reduce((a, x) => a + (x.art === 'schlecht' ? x.stufe : x.art === 'gut' ? -x.stufe * 0.5 : 0), 0), wer = w.filter((x) => x.art === 'schlecht').map((x) => x.kurz);
-  return p >= 3 ? { s: 2, t: 'Dein Körper braucht heute Ruhe', x: wer.join(', ') + ' schlechter als sonst' } : p >= 1.5 ? { s: 1, t: 'Heute eher locker', x: wer.join(', ') + ' schlechter als sonst' } : { s: 0, t: p <= -1.5 ? 'Du bist richtig gut erholt' : 'Du bist normal erholt', x: wer.length ? wer.join(', ') + ' etwas schlechter als sonst' : 'Alle Werte in deinem Bereich' };
+  const p = w.reduce((a, x) => a + (x.art === 'schlecht' ? x.stufe : x.art === 'gut' ? -x.stufe * 0.5 : 0), 0), wer = ((l) => (l.length > 3 ? `${l.slice(0, 2).join(', ')} und ${l.length - 2} weitere Werte` : l.length > 1 ? `${l.slice(0, -1).join(', ')} und ${l.at(-1)}` : l.join('')))(w.filter((x) => x.art === 'schlecht').map((x) => x.kurz));
+  return p >= 3 ? { s: 2, t: 'Dein Körper braucht heute Ruhe', x: wer + ' schlechter als sonst' } : p >= 1.5 ? { s: 1, t: 'Heute eher locker', x: wer + ' schlechter als sonst' } : { s: 0, t: p <= -1.5 ? 'Du bist richtig gut erholt' : 'Du bist normal erholt', x: wer ? wer + ' etwas schlechter als sonst' : 'Alle Werte in deinem Bereich' };
 }
 
-/* ---------- Zusammenhänge: vergleicht zwei Gruppen eigener Tage. Zufall wird durch 2000-faches Mischen abgeschätzt ---------- */
+/* ---------- Zusammenhänge: vergleicht zwei Gruppen eigener Tage. Zufall wird durch 2000-faches Mischen abgeschätzt. Weil viele Paare geprüft werden,
+   muss er deutlich unwahrscheinlicher sein als bei einem (Benjamini-Hochberg, 5 %) ---------- */
 export function tafel(kal, n = 240) {
   const sport = summeProTag('training'), S = {}, o = []; for (const p of liste('partien')) { const a = p.acc?.[p.ich === 'w' ? 0 : 1], t = p.t && new Date(p.t < 1e12 ? p.t * 1000 : p.t); if (a > 0 && t) { const d = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; (S[d] ||= []).push(a); } }
   for (let i = 0; i < n; i++) { const t = plus(heute(), -i), d = hole('tag', t); if (!d) continue; const g = plus(t, -1); o.push({ ...d, tag: t, gestern: sport[g] || (hole('tag', g) ? 0 : null), gschritte: hole('tag', g)?.schritte, schach: S[t] ? mittel(S[t]) : null, schule: kal?.fer?.d ? wtag(t) < 5 && !freiAm(kal.fer, t) : null, spaet: d.bett ? nacht(d.bett) : null }); }
@@ -61,17 +62,30 @@ export function muster(kal) {
     ['spaetnote', (x) => (x.spaet > 0 && sp ? x.spaet > sp : null), 'schlafnote', (v) => `Schläfst du nach ${ausMinuten((Math.round(sp / 5) * 5 + 1080) % 1440)} Uhr ein, ist deine Schlafnote ${z(v.ma)}, sonst ${z(v.mb)}.`, ['Einschlafzeit', 'Schlafnote']],
     ['spaethrv', (x) => (x.spaet > 0 && sp ? x.spaet > sp : null), 'hrv', (v) => `Schläfst du nach ${ausMinuten((Math.round(sp / 5) * 5 + 1080) % 1440)} Uhr ein, liegt deine HRV bei ${W('hrv', v.ma)}, sonst bei ${W('hrv', v.mb)}.`, ['Einschlafzeit', 'HRV']],
   ]; const l = []; let n = 0;
-  for (const [id, wo, k, text, paar] of A) { const a = [], b = []; for (const x of T) { const g = wo(x), v = x[k]; if (g === null || g === undefined || !(v > 0)) continue; (g ? a : b).push(v); } if (a.length < 6 || b.length < 6) continue; n++; const v = pruefe(a, b); if (v.p < 0.05) l.push({ id, paar, t: text(v), ...v, sicher: v.p < 0.01 ? 'deutlich' : 'schwach' }); }
-  return { l: l.sort((a, b) => a.p - b.p), n, tage: T.length };
+  for (const [id, wo, k, text, paar] of A) { const a = [], b = []; for (const x of T) { const g = wo(x), v = x[k]; if (g === null || g === undefined || !(v > 0)) continue; (g ? a : b).push(v); } if (a.length < 6 || b.length < 6) continue; n++; const v = pruefe(a, b); l.push({ id, paar, t: text(v), ...v, sicher: v.p < 0.005 ? 'deutlich' : 'schwach' }); }
+  l.sort((a, b) => a.p - b.p); return { l: l.slice(0, l.reduce((m, x, i) => (x.p <= (0.05 * (i + 1)) / n ? i + 1 : m), 0)), n, tage: T.length, grenze: G };
 }
 
-/* ---------- Schlafenszeit für morgen: aus erster Stunde, eigenem Bus oder gewohnter Aufstehzeit ---------- */
-export function schlafplan(kal) {
-  const jetzt = new Date(), t = jetzt.getHours() < 5 ? heute() : plus(heute(), 1), s = stunden(t, kal.untis, kal.fer).filter((x) => x.status !== 'entfall')[0], ziel = wert('schlafziel', 8.5), alle = Array.from({ length: 28 }, (_, i) => hole('tag', plus(heute(), -i))).filter((x) => x?.auf);
-  const wach = alle.filter((x) => (wtag(x.tag || x.id) < 5 && !freiAm(kal.fer, x.id)) === !!s).map((x) => minuten(x.auf)), bus = s && (wert('bus', {}).fenster || []).filter((f) => f.tage?.includes(wtag(t))).flatMap((f) => (f.ziele || []).map((q) => minuten(q) - (f.weg || 5))).filter((m) => m < minuten(s.von) && m > minuten(s.von) - 120).sort((a, b) => b - a)[0];
-  const auf = s ? Math.min(...[bus !== undefined && bus - 50, minuten(s.von) - 100, wach.length > 4 && mitte(wach) + 15].filter((x) => x !== false && x > 0)) : wach.length > 3 ? mitte(wach) : null; if (!auf) return null;
-  const B = alle.map((x) => x.bett).filter(Boolean).map(nacht); return { tag: t, auf: ausMinuten(Math.round(auf / 5) * 5), bett: ausMinuten((Math.round((auf - ziel * 60 - 15) / 5) * 5 + 2880) % 1440), ziel, erste: s?.von || '', schwankt: B.length > 6 ? Math.round(Math.sqrt(mittel(B.map((x) => (x - mittel(B)) ** 2)))) : null };
+/* ---------- Schlafenszeit für morgen ---------- */
+/* Wann er aufstehen muss. An Schultagen zählt, wie lange vor der ersten Stunde er sonst aufsteht: Fällt sie aus, rückt der Wecker mit */
+export function weckzeit(kal, t, von) {
+  const erste = (x) => stunden(x, kal.untis, kal.fer).filter((q) => q.status !== 'entfall')[0], frei = (x) => wtag(x) > 4 || !!freiAm(kal.fer, x), s = von === undefined ? erste(t) : von && { von }, T = Array.from({ length: 42 }, (_, i) => hole('tag', plus(heute(), -i))).filter((x) => x?.auf && minuten(x.auf) > 240 && minuten(x.auf) < 780), W = (f) => T.filter((x) => frei(x.id) === f).slice(0, 20).map((x) => minuten(x.auf));
+  if (!s && frei(t)) { const w = W(true); return w.length > 3 ? mitte(w) : 545; }
+  const w = W(false); if (!s) return w.length > 3 ? mitte(w) : 420;      // Werktag, aber der Stundenplan fehlt: nicht als frei behandeln
+  const m = minuten(s.von), ab = T.filter((x) => !frei(x.id)).slice(0, 20).map((x) => { const e = erste(x.id); return e ? minuten(e.von) - minuten(x.auf) : 0; }).filter((x) => x > 20 && x < 200); if (ab.length > 3) return m - mitte(ab);
+  const bus = (wert('bus', {}).fenster || []).filter((f) => f.tage?.includes(wtag(t))).flatMap((f) => (f.ziele || []).map((q) => minuten(q) - (f.weg || 5))).filter((q) => q < m && q > m - 120).sort((p, q) => q - p)[0];
+  return Math.min(w.length > 3 ? mitte(w) : 1440, bus === undefined ? m - 75 : bus - 40);
 }
+/* bett: nie später als sonst und höchstens 45 Minuten früher, sonst hält sich keiner daran. std: so viel Schlaf wird es dann. spaet: die Zeit ist schon vorbei, rest sagt, was noch bleibt */
+export function schlafplan(kal, d = new Date()) {
+  const m = d.getHours() * 60 + d.getMinutes(), t = m < 300 ? heute() : plus(heute(), 1), s = stunden(t, kal.untis, kal.fer).filter((x) => x.status !== 'entfall')[0], ziel = wert('schlafziel', 8.5), frei = (x) => wtag(x) > 4 || !!freiAm(kal.fer, x), N = Array.from({ length: 28 }, (_, i) => hole('tag', plus(heute(), -i))).filter((x) => x?.bett), auf = Math.round(weckzeit(kal, t) / 5) * 5;
+  const B = N.map((x) => nacht(x.bett)), wie = N.filter((x) => frei(x.id) === (!s && frei(t))).map((x) => nacht(x.bett)), ueblich = wie.length > 4 ? mitte(wie) : B.length > 4 ? mitte(B) : null, spaetestens = !s && frei(t) ? 345 : 300, wunsch = auf + 360 - ziel * 60 - 15;      // Minuten nach 18 Uhr, 345 ist 23:45
+  let b = Math.min(wunsch, spaetestens, ueblich ?? 1e9); if (ueblich !== null) b = Math.max(b, Math.min(ueblich, spaetestens) - 45); b = Math.ceil(b / 5) * 5;
+  const jetzt = (m - 1080 + 1440) % 1440, spaet = jetzt < 660 && jetzt > b + 10, std = (x) => Math.round(((auf + 360 - x - 15) / 60) * 10) / 10;
+  return { tag: t, auf: ausMinuten(auf), bett: ausMinuten((b + 1080) % 1440), ziel, std: std(b), spaet, rest: spaet ? Math.max(0, std(jetzt)) : null, frueher: ueblich === null ? 0 : Math.max(0, Math.round((ueblich - b) / 5) * 5), erste: s?.von || '', unklar: !s && !frei(t) && !planBekannt(kal, t), schwankt: B.length > 6 ? Math.round(Math.sqrt(mittel(B.map((x) => (x - mittel(B)) ** 2)))) : null };
+}
+const um = (t) => t.replace(/^0/, '');
+export const bettSatz = (p) => (p.spaet ? `Leg dich jetzt hin, dann sind es noch etwa ${z(p.rest, 1)} Stunden Schlaf bis ${um(p.auf)}.` : `Geh um ${um(p.bett)} ins Bett, dann sind es etwa ${z(p.std, 1)} Stunden Schlaf bis ${um(p.auf)}.`);
 
 /* ---------- Themen der Tagesauswertung. Die Suche nach Studien steht fest, damit sie nicht von der KI abhängt ---------- */
 const THEMEN = {
@@ -107,7 +121,7 @@ export async function studienZu(k) {
 /* Alles, was die KI über die Gesundheit wissen darf, als Text */
 export function gesundText(kal, L = lage(), M = muster(kal)) {
   const zeile = (d) => { const x = hole('tag', d); return x && Object.keys(WERTE).some((k) => x[k] > 0) ? `${fmt(d)}: ${Object.entries(WERTE).filter(([k]) => x[k] > 0).map(([k, w]) => `${w[4]} ${z(x[k], w[2])}`).join(', ')}${x.bett ? `, eingeschlafen ${x.bett}, wach ${x.auf || '?'}` : ''}` : ''; }, tr = liste('training').filter((x) => abstand(heute(), x.tag) < 10).sort((a, b) => (a.tag < b.tag ? 1 : -1)), p = schlafplan(kal);
-  return [L.length ? 'Werte im Vergleich zum eigenen Normalbereich: ' + L.map((x) => `${x.n} ${z(x.v, x.s)} ${x.e}${x.m !== undefined ? ` (Schnitt ${z(x.m, x.s)}, ${lageWort(x)})` : ''}`).join('; ') : 'Keine aktuellen Messwerte.', 'Letzte Nächte und Tage:\n' + Array.from({ length: 7 }, (_, i) => zeile(plus(heute(), -i))).filter(Boolean).join('\n'), tr.length ? 'Training: ' + tr.map((x) => `${fmt(x.tag)} ${x.art} ${x.min} Min.${x.km > 0 ? ` ${z(x.km, 1)} km` : ''}${x.puls ? ` Puls ${x.puls}` : ''}`).join('; ') : '', M.l.length ? 'Zusammenhänge in seinen Daten: ' + M.l.map((x) => `${x.t} (${x.na} gegen ${x.nb} Tage, ${x.sicher})`).join(' ') : '', p ? `Nächster Morgen: aufstehen etwa ${p.auf}${p.erste ? `, erste Stunde ${p.erste}` : ', frei'}. Für ${z(p.ziel, 1)} Stunden Schlaf wäre Zubettgehen um ${p.bett}.${p.schwankt ? ` Einschlafzeit schwankt um ${p.schwankt} Minuten.` : ''}` : ''].filter(Boolean).join('\n');
+  return [L.length ? 'Werte im Vergleich zum eigenen Normalbereich: ' + L.map((x) => `${x.n} ${z(x.v, x.s)} ${x.e}${x.m !== undefined ? ` (Schnitt ${z(x.m, x.s)}, ${lageWort(x)})` : ''}`).join('; ') : 'Keine aktuellen Messwerte.', 'Letzte Nächte und Tage:\n' + Array.from({ length: 7 }, (_, i) => zeile(plus(heute(), -i))).filter(Boolean).join('\n'), tr.length ? 'Training: ' + tr.map((x) => `${fmt(x.tag)} ${x.art} ${x.min} Min.${x.km > 0 ? ` ${z(x.km, 1)} km` : ''}${x.puls ? ` Puls ${x.puls}` : ''}`).join('; ') : '', M.l.length ? 'Zusammenhänge in seinen Daten: ' + M.l.map((x) => `${x.t} (${x.na} gegen ${x.nb} Tage, ${x.sicher})`).join(' ') : '', p ? `Nächster Morgen: aufstehen etwa ${p.auf}${p.erste ? `, erste Stunde ${p.erste}` : ', frei'}. Vorschlag: um ${p.bett} ins Bett, das sind ${z(p.std, 1)} Stunden Schlaf, sein Ziel sind ${z(p.ziel, 1)}.${p.schwankt ? ` Einschlafzeit schwankt um ${p.schwankt} Minuten.` : ''}` : ''].filter(Boolean).join('\n');
 }
 export const REGEL = 'Keine Diagnosen, keine Medikamente, keine Nahrungsergänzung, keine Kalorien und kein Gewicht. Sind Werte über mehrere Tage auffällig oder gibt es Beschwerden, rate zu einem Gespräch mit Arzt, Eltern oder Trainer.';
 export async function schreibe(kal, schritt = () => {}) {

@@ -33,6 +33,6 @@ export async function garminAbgleich(n) {
   const im = (await workerStand())?.version >= 10, art = im ? 2 : 1, nach = wert('garminfelder', 0) < art, g = await holGarmin(nach ? Math.max(n || 28, 28) : n); let neu = 0; if (nach && !g.fehlt.length) setWert('garminfelder', art);
   for (const [t, o] of Object.entries(g.T)) { const a = hole('tag', t) || { id: t, tag: t }, x = { ...a, ...o, g: 1 }; if (JSON.stringify({ ...a, u: 0 }) !== JSON.stringify({ ...x, u: 0 })) setze('tag', x); }
   const da = new Map(liste('training').filter((x) => x.gid).map((x) => [x.gid, x]));
-  for (const a of g.akt) { if (da.has(a.gid)) continue; const h = liste('training').find((x) => !x.gid && x.tag === a.tag && x.art === a.art && Math.abs(x.min - a.min) < 30); if (h) setze('training', { ...h, ...a, rpe: h.rpe, t: h.t || a.name, min: a.min, quelle: 'Garmin' }); else { setze('training', { ...a, rpe: ANSTR(a), t: a.name, quelle: 'Garmin' }); neu++; } }
+  for (const a of g.akt) { if (da.has(a.gid)) continue; const h = liste('training').find((x) => !x.gid && x.tag === a.tag && x.art === a.art && Math.abs(x.min - a.min) < 30); if (h) setze('training', { ...h, ...a, rpe: h.rpe, t: h.t || a.name, min: a.min, quelle: 'Garmin' }); else { setze('training', { ...a, id: a.gid, rpe: ANSTR(a), t: a.name, quelle: 'Garmin' }); neu++; } }
   setWert('garminvo2', g.vo2.slice(-30)); return { neu, tage: Object.keys(g.T).length, fehlt: g.fehlt };
 }

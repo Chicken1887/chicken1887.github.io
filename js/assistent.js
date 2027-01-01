@@ -7,6 +7,7 @@ import { useKalender, fach, summeProTag, dieseWoche } from './kern/plan.js';
 import { wikiSuche, wikiText, studien, pmc, nachrichten } from './kern/quellen.js';
 import { gesundText, REGEL } from './kern/gesund.js';
 import { konto } from './kern/konto.js';
+import { entferne } from './kern/weg.js';
 import { useWetter } from './kern/standort.js';
 
 /* ---------- Was die KI über den Bereich wissen darf ---------- */
@@ -39,6 +40,7 @@ const unterlagenText = (l) => l.map((n) => `Unterlage „${n.t}“${fach(n.fach)
 const REGELN = `Du bist Jarvis, der persönliche Assistent eines Schülers in der Oberstufe, und lebst in Tagwerk, seiner Alltagsseite. Antworte auf Deutsch, per Du, kompetent und knapp: zuerst die Antwort, dann höchstens das, was sie ändert. Denk mit: Passt etwas im Stand nicht zusammen oder wird etwas knapp, sag es in einem Satz. Verbinde Bereiche, wenn das hilft, zum Beispiel Schlaf vor einer Prüfung oder den Bus zur ersten Stunde. Schreibe Formeln als normalen Text mit Unicode (x², √, ∫), kein LaTeX. Bei Schulstoff erklärst du den Weg, nicht nur das Ergebnis. Keine Lern- oder Trainingspläne von dir aus. Stützt du dich auf eine seiner Unterlagen, nenne ihren Titel. Mails verschicken kannst du nicht, nur Entwürfe schreiben. Der Bereich „Ich“ ist verschlüsselt, du siehst ihn nicht. ${REGEL}`;
 
 /* ---------- Was Jarvis tun kann, kommt erst beim ersten Gebrauch. Bis dahin fehlen nur die Blöcke der Antwort ---------- */
+let Dk = null; const direktDa = () => (Dk ? Promise.resolve(Dk) : import('./kern/direkt.js').then((m) => (Dk = m)).catch(() => null));
 let T = null; const tunDa = () => (T ? Promise.resolve(T) : import('./kern/tun.js').then((m) => (T = m))), ohneBlock = (t) => t.replace(/```(aktion|nachsehen)[\s\S]*?(```|$)/g, '').replace(/`{1,3}[a-z]{0,9}$/, '').trim();
 export const aktionen = (t) => (T ? T.zerlege(t) : { text: ohneBlock(t), l: [] });
 const gehe = (z) => globalThis.tagwerk.gehe(...z);
@@ -130,24 +132,32 @@ export function Assistent({ b: b0 = 'heute', text = '', modus: m0 = 'chat', los:
     if ((!t && !dran.length) || (l && dran === an)) return; const bild = dran.filter((x) => x.url).map((x) => x.url), dt = dran.filter((x) => x.text).map((x) => `Datei „${x.n}“:\n${x.text.slice(0, 40000)}`).join('\n\n'), alt = stand.current.c;
     const n = { ...alt, m: [...alt.m, { r: 'user', t: t || 'Trag ein, was darin wichtig ist.', d: dran.map((x) => x.n), dt: dt.slice(0, 12000) }] }; sc(n); se(''); san([]); ctl.current = new AbortController(); const sig = ctl.current.signal, live = (x) => sc({ ...n, m: [...n.m, { r: 'ki', t: x, live: 1 }] });
     try {
-      let a, tat = [], nach = []; await tunDa();
+      let a, tat = [], nach = [], fr = false; await tunDa();
+      /* Eindeutiges erledigt das Gerät selbst: sofort, ohne KI und ohne Netz */
+      const D = !dran.length && modus === 'chat' && t ? await direktDa() : null, g = D?.deute(t).find((x) => x.sicher);
+      if (g?.art === 'seite') { sc(alt); sl(''); zu(); gehe(g.z); return; }
+      if (g) { const ta = T.tu(g.a); merk({ ...n, m: [...n.m, { r: 'ki', t: '', wer: 'Auf deinem Gerät erledigt', tat: [ta] }] }); return; }
       if (modus === 'recherche' && !claudeDa()) { a = await recherche(t, { schritt: sl, beiText: live, signal: sig, b, eigen: b === 'sport' && wert('kiGesundheit') ? gesundText(kal) : '' }); a = { ...a, text: ohneBlock(a.text) }; }
       else {
         sl('Denkt nach'); const U = ausUnterlagen(t, b === 'schule' ? 3 : 2), v = n.m.slice(-12).map((x, i, z) => ({ role: x.r === 'user' ? 'user' : 'assistant', content: (x.dt && i > z.length - 5 && i < z.length - 1 ? x.dt + '\n\n' : '') + (i === z.length - 1 && dt ? dt + '\n\n' : '') + (i === z.length - 1 && !t ? WIRF : x.t) + (x.tat?.length ? `\n(Schon ausgeführt: ${x.tat.filter((y) => !y.f && !y.z && !y.wartet).map((y) => `${y.n} ${y.t}${y.alt?.[0] && y.alt[0][0] !== 'ein' ? ` [${y.alt[0][0]} ${y.alt[0][1]}]` : ''}`).join('; ') || 'nichts'})` : '') }));
-        /* Gesundheitswerte gehen nur nach Zustimmung und nur an Anbieter, die nicht damit trainieren. Sind die nicht da, antwortet er ohne diese Werte */
-        let darf = wert('kiGesundheit', false) && !!konto(), privat = darf, fremd = modus === 'recherche', geheim = false, q;
+        /* Alles über den Nutzer geht nur an Anbieter, die nicht damit trainieren, Gesundheit nur nach Zustimmung. Antwortet keiner davon, geht höchstens die nackte Frage ohne seine Daten an den Ersatz (nackt).
+           Waren Mails, Texte aus dem Netz oder Anhänge im Spiel, gilt das fürs ganze Gespräch, denn sie stehen weiter im Verlauf */
+        let darf = wert('kiGesundheit', false) && !!konto(), privat = !!konto(), fremd = modus === 'recherche' || n.m.some((x) => x.fr), geheim = false, nackt = false, q; const anhang = dran.length > 0 || n.m.slice(-12).some((x) => x.dt || x.d?.length);
         for (let runde = 0; ; runde++) {
           const { kal: k, w: wt } = stand.current, sys = `${REGELN}\n${T.KANN}${modus === 'recherche' ? '\nSuche im Netz nach guten Quellen, bei Gesundheit nach Studien, und stütze dich darauf.' : ''}\n\nStand:\n${T.ueberblick(k, wt, darf, b)}${b !== 'heute' ? `\n\nBereich:\n${kontext(b, k)}` : ''}${U.length ? `\n\nPassende Unterlagen:\n${unterlagenText(U)}` : ''}`;
-          try { a = await ki(v, { bereich: b, system: sys, stufe: 'stark', suche: modus === 'recherche', privat: privat || geheim, beiSuche: () => sl('Sucht im Netz'), bilder: bild, beiText: live, signal: sig, frisch: true, kurz: runde ? undefined : `${t}\n(Formeln in Unicode, kein LaTeX)` }); } catch (x) { if (!privat || geheim || ['abgebrochen', 'offline'].includes(x.code)) throw x; privat = darf = false; continue; }
-          q = T.zerlege(a.text); if (!q.sieh.length || runde > 3) break;
+          try { a = await ki(nackt ? t : v, { bereich: b, system: nackt ? `${REGELN}\nDu siehst gerade keine seiner Daten. Brauchst du sie für die Antwort, sag das in einem Satz.` : sys, stufe: 'stark', suche: modus === 'recherche', privat: privat || geheim, beiSuche: () => sl('Sucht im Netz'), bilder: bild, beiText: live, signal: sig, frisch: true, kurz: runde ? undefined : `${t}\n(Formeln in Unicode, kein LaTeX)` }); } catch (x) { if (!privat || geheim || !t || bild.length || dt || ['abgebrochen', 'offline'].includes(x.code)) throw x; privat = darf = false; nackt = true; continue; }
+          q = T.zerlege(a.text); if (nackt) q.l = []; if (nackt || !q.sieh.length || runde > 3) break;
           sc(n); sl(`Sieht nach`); const r = await T.nachsehen(q.sieh, { kal: k, w: wt }, darf); nach.push(...r.n); fremd ||= r.fremd; geheim ||= r.privat;
           v.push({ role: 'assistant', content: a.text }, { role: 'user', content: `Ergebnis vom Nachsehen:\n\n${r.t}\n\nErledige jetzt meine Bitte von oben.${runde > 1 ? ' Nicht noch einmal nachsehen.' : ''}` });
         }
-        tat = q.l.length ? T.fuehreAus(q.l, { fremd, anhang: dran.length > 0 }) : []; a = { ...a, text: q.text || (tat.length ? '' : 'Dazu habe ich gerade keine Antwort gefunden. Frag es noch einmal anders.') };
+        tat = q.l.length ? T.fuehreAus(q.l, { fremd, anhang }) : []; fr = fremd; a = { ...a, text: q.text || (tat.length ? '' : 'Dazu habe ich gerade keine Antwort gefunden. Frag es noch einmal anders.') };
       }
       const auf = tat.length === 1 && tat[0].auf && !tat[0].f ? tat[0].ziel : null;
-      merk({ ...n, m: [...n.m, { r: 'ki', t: a.text, wer: `${a.anbieter}, ${a.modell}`, q: a.quellen, ...(tat.length ? { tat } : {}), ...(nach.length ? { nach: [...new Set(nach)] } : {}) }] }); if (auf) { zu(); gehe(auf); }
-    } catch (x) { sc(alt); se(t); if (dran.length) san(dran); if (x.code !== 'abgebrochen') toast(x.msg || 'Das hat nicht geklappt.', { art: 'warn' }); }
+      merk({ ...n, m: [...n.m, { r: 'ki', t: a.text, wer: `${a.anbieter}, ${a.modell}`, q: a.quellen, ...(tat.length ? { tat } : {}), ...(nach.length ? { nach: [...new Set(nach)] } : {}), ...(fr ? { fr: 1 } : {}) }] }); if (auf) { zu(); gehe(auf); }
+    } catch (x) {
+      /* Keine KI da: einfache Fragen zum Tag beantwortet das Gerät */
+      const q = x.code !== 'abgebrochen' && t && !dran.length && (await direktDa())?.antwort(t, stand.current.kal, stand.current.w); if (q) { merk({ ...n, m: [...n.m, { r: 'ki', t: q, wer: 'Von deinem Gerät, ohne KI' }] }); sl(''); return; }
+      sc(alt); se(t); if (dran.length) san(dran); if (x.code !== 'abgebrochen') toast(x.msg || 'Das hat nicht geklappt.', { art: 'warn' }); }
     sl('');
   };
   const tatSetzen = (i, k, r) => merk({ ...c, m: c.m.map((m, j) => (j === i ? { ...m, tat: m.tat.map((y, g) => (g === k ? r : y)) } : m)) });
@@ -159,7 +169,7 @@ export function Assistent({ b: b0 = 'heute', text = '', modus: m0 = 'chat', los:
     const st = hoerZu((t) => se(vor + t), (f) => { sr(null); if (['service-not-allowed', 'language-not-supported', 'network'].includes(f)) aufnehmen(); else if (f === 'not-allowed') toast('Das Mikrofon ist nicht freigegeben.', { art: 'warn' }); });
     if (st) sr(() => st); else aufnehmen();
   };
-  if (alte) return html`<div class="stapel"><${Knopf} i="arrow-left" art="klein" onClick=${() => salt(false)}>Zurück<//><div class="liste">${liste('chat').sort((p, q) => q.u - p.u).map((x) => html`<div class="zeile" key=${x.id}><button type="button" style="flex:1" onClick=${() => { sc(x); salt(false); }}><b>${x.titel}</b><small>${new Date(x.u).toLocaleDateString('de-DE')}, ${x.m.length} Nachrichten</small></button><${Knopf} art="nur klein still" i="trash-2" aria-label="Löschen" onClick=${() => loesche('chat', x.id)} /></div>`)}</div>${!liste('chat').length && html`<${Leer} i="message-circle">Hier erscheinen deine Gespräche.<//>`}</div>`;
+  if (alte) return html`<div class="stapel"><${Knopf} i="arrow-left" art="klein" onClick=${() => salt(false)}>Zurück<//><div class="liste">${liste('chat').sort((p, q) => q.u - p.u).map((x) => html`<div class="zeile" key=${x.id}><button type="button" style="flex:1" onClick=${() => { sc(x); salt(false); }}><b>${x.titel}</b><small>${new Date(x.u).toLocaleDateString('de-DE')}, ${x.m.length} Nachrichten</small></button><${Knopf} art="nur klein still" i="trash-2" aria-label="Löschen" onClick=${() => entferne([['chat', x.id]], 'Gespräch')} /></div>`)}</div>${!liste('chat').length && html`<${Leer} i="message-circle">Hier erscheinen deine Gespräche.<//>`}</div>`;
   return html`<${WerAntwortet} b=${b} kal=${kal} zu=${zu} frage=${() => e || c.m.filter((x) => x.r === 'user').at(-1)?.t || ''} /><div class="reihe zw"><${Segment} name="Art" wert=${modus} tun=${sm} optionen=${[['chat', 'Gespräch', 'message-circle'], ['recherche', 'Recherche', 'globe']]} /><div class="reihe"><${Knopf} art="klein still" i="history" aria-label="Frühere Gespräche" onClick=${() => salt(true)}>Früher<//>${c.m.length > 0 && html`<${Knopf} art="klein still" i="plus" onClick=${() => { ctl.current?.abort(); sc({ id: uid(), m: [] }); }}>Neu<//>`}</div></div>
     <div class="gespraech" aria-live="polite">${!c.m.length && html`<p class="leise">${modus === 'recherche' ? 'Ich suche in Studien, Wikipedia und Nachrichten und antworte mit Quellen.' : 'Ich kenne deinen Tag und sehe in jedem Bereich nach. Sag mir, was ich eintragen, ändern oder einstellen soll, oder gib mir ein Foto. Alles lässt sich zurücknehmen.'}</p><div class="vorschlaege">${(modus === 'recherche' ? ['Wie wirkt Golden Rice gegen Vitamin-A-Mangel?', 'Was war das Baseler Programm von 1897?', 'Wie schläft man nachweislich besser?'] : ideen(b)).map((t) => html`<button type="button" class="chip" onClick=${() => los(t)}>${t}</button>`)}</div>`}
       ${c.m.map((m, i) => { if (m.r === 'user') return html`<div class="ich" key=${i}><span class="pre">${m.t}</span>${m.d?.length > 0 && html`<div class="klein leise">${m.d.join(', ')}</div>`}</div>`; const v = aktionen(m.t), G = (m.tat || []).filter((x) => x.alt?.length && !x.z && !x.f); return html`<div class="sie" key=${i}>${v.text && html`<${Text} t=${v.text} />`}${m.q && html`<${Quellen} l=${m.q} />`}${!m.live && (v.l.length > 0 || m.tat) && html`<div class="kikasten tat">${m.tat?.map((r, k) => (r.wartet ? T && html`<${AktionsZeile} key=${'w' + k} a=${r.a} tun=${(x) => tatSetzen(i, k, x)} />` : html`<${Getan} key=${k} r=${r} zu=${zu} tun=${() => { T.zurueck(r); tatSetzen(i, k, { ...r, z: 1 }); }} />`))}${v.l.map((x, k) => html`<${AktionsZeile} key=${k} a=${x} />`)}${G.length > 2 && html`<${Knopf} art="klein still" i="undo-2" onClick=${() => alleZurueck(i)}>Alles rückgängig<//>`}</div>`}${!m.live && html`<div class="wer"><span>${m.wer}${m.nach ? `. Nachgesehen: ${m.nach.join(', ')}` : ''}</span>${v.text && html`<button type="button" onClick=${() => kopieren(v.text)}><${Icon} n="copy" g=${15} />Kopieren</button><button type="button" onClick=${() => vorlesen(v.text)}><${Icon} n="volume-2" g=${15} />Vorlesen</button>`}</div>`}</div>`; })}

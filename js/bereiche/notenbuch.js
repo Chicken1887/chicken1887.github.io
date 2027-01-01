@@ -1,6 +1,7 @@
 /* Noten: eintragen, einscannen, gewichten, Schnitte rechnen */
 import { html, Icon, Knopf, Karte, Leer, Segment, Feld, Wahl, Schalter, Sicher, Linie, dialog, toast, cx, pl, zahl, waehlen, bildKlein, pdfText, useState, FARBEN } from '../kern/ui.js';
-import { liste, hole, setze, loesche, wert, setWert, uid } from '../kern/store.js';
+import { liste, hole, setze, wert, setWert, uid } from '../kern/store.js';
+import { entferne } from '../kern/weg.js';
 import { heute, fmt } from '../kern/zeit.js';
 import { fach, faecher, fachAus } from '../kern/plan.js';
 import { kiJson } from '../kern/ki.js';
@@ -13,7 +14,7 @@ export const PRUEFARTEN = ['Klausur', 'Schulaufgabe', 'Kurzarbeit', 'Stegreifauf
 export const NOTENARTEN = [...PRUEFARTEN, 'Mündliche Note', 'Praktische Note', 'Projekt', 'Sonstige'], ZEUGNIS = 'Zeugnisnote';
 const GROSS = ['Klausur', 'Schulaufgabe', 'Abiturprüfung'];
 export const punkte = () => wert('notenart', 'punkte') === 'punkte';
-const regeln = () => ({ gew: 1, arten: {}, gruppen: {}, zeugnis: true, ...wert('gewichte', {}) });
+const regeln = () => ({ gew: 'auto', arten: {}, gruppen: {}, zeugnis: true, ...wert('gewichte', {}) });
 /* Reihenfolge: Einstellung im Fach, dann die allgemeine, dann der Standard */
 export const gruppeVon = (typ, fid) => fach(fid)?.gruppen?.[typ] || regeln().gruppen[typ] || (GROSS.includes(typ) ? 'gross' : 'klein');
 export const gewichtVon = (typ, fid) => fach(fid)?.arten?.[typ] ?? regeln().arten[typ] ?? 1;
@@ -27,7 +28,9 @@ const hjName = (h) => { const [y, n] = h.split('-'); return `${n}. Halbjahr ${y.
 const hjTag = (h) => { const [y, n] = h.split('-'), t = `${+y + 1}-${n === '1' ? '02-12' : '07-28'}`; return hjVon(heute()) === h && t > heute() ? heute() : t; };
 const mittel = (l) => { const g = l.reduce((s, n) => s + gewicht(n), 0); return g > 0 ? l.reduce((s, n) => s + n.wert * gewicht(n), 0) / g : null; };
 function einzeln(fid, n) {
-  const v = teilungVon(fid); if (v === 'direkt') return mittel(n);
+  let v = teilungVon(fid); if (v === 'direkt') return mittel(n);
+  /* § 28 GSO: Ab drei Schulaufgaben im Schuljahr zählen sie doppelt. In der Oberstufe mit Punkten gibt es nie so viele */
+  if (v === 'auto') { const J = new Set(n.map((x) => hjVon(x.tag).slice(0, 4))); v = !punkte() && liste('noten').filter((x) => x.fach === fid && gruppe(x) === 'gross' && x.typ !== ZEUGNIS && J.has(hjVon(x.tag).slice(0, 4))).length > 2 ? 2 : 1; }
   const g = mittel(n.filter((x) => gruppe(x) === 'gross')), k = mittel(n.filter((x) => gruppe(x) !== 'gross')); return g === null ? k : k === null ? g : (g * v + k) / (v + 1);
 }
 export function fachSchnitt(fid, l = notenJetzt()) {
@@ -42,7 +45,7 @@ export const notenJetzt = (h = wert('hj', '') || hjVon(heute())) => liste('noten
 export const schnitte = () => wert('schnitte', [{ id: 'gesamt', name: 'Gesamtschnitt', g: {} }]);
 const schnittAn = () => schnitte().find((s) => s.id === wert('schnittAn', 'gesamt')) || schnitte()[0];
 export function gesamt(l = notenJetzt(), s = schnittAn()) {
-  let a = 0, b = 0; for (const f of new Set(l.map((n) => n.fach))) { const g = s.g[f] ?? 1, w = fachSchnitt(f, l); if (w === null || !g) continue; a += w * g; b += g; } return b ? a / b : null;
+  let a = 0, b = 0; for (const f of new Set(l.map((n) => n.fach))) { if (!fach(f)) continue; const g = s.g[f] ?? 1, w = fachSchnitt(f, l); if (w === null || !g) continue; a += w * g; b += g; } return b ? a / b : null;
 }
 export const alsNote = (p) => Math.max(1, (17 - p) / 3);
 
@@ -58,7 +61,7 @@ function NoteDialog({ zu, x }) {
   const P = punkte(), [f, s] = useState({ fach: '', wert: P ? 10 : 2, tag: heute(), t: '', ...x, typ: x.typ || (x.id ? (x.art === 'gross' ? 'Schulaufgabe' : 'Sonstige') : wert('letzteArt', 'Kurzarbeit')) }), set = (o) => s({ ...f, ...o }), z = f.typ === ZEUGNIS;
   return html`<div class="formular"><${Feld} name="Fach"><${FachWahl} value=${f.fach} onChange=${(e) => set({ fach: e.target.value })} /><//><${Feld} name="Art" hinweis=${z ? 'Gilt als Ergebnis des Halbjahres' : `${gruppeVon(f.typ, f.fach) === 'gross' ? 'Großer' : 'Kleiner'} Nachweis, zählt ${zahl(gewichtVon(f.typ, f.fach), 2)}-fach`}><${Wahl} value=${f.typ} onChange=${(e) => set({ typ: e.target.value })} optionen=${[...NOTENARTEN, ZEUGNIS]} /><//></div><div class="feld"><span>${P ? 'Punkte' : 'Note'}</span><div class="punktw">${(P ? Array.from({ length: 16 }, (_, i) => 15 - i) : [1, 2, 3, 4, 5, 6]).map((n) => html`<button type="button" aria-pressed=${+f.wert === n} onClick=${() => set({ wert: n })}>${n}</button>`)}</div></div>
     <div class="formular"><${Feld} name="Datum"><input type="date" value=${f.tag} onInput=${(e) => e.target.value && set({ tag: e.target.value })} /><//><${Feld} name="Thema"><input value=${f.t} placeholder="z. B. Integralrechnung" onInput=${(e) => set({ t: e.target.value })} /><//>${!z && html`<${Feld} name="Nur diese Note"><${Wahl} value=${f.gewk || 1} onChange=${(e) => set({ gewk: +e.target.value })} optionen=${GEW.slice(1)} /><//>`}</div>
-    <div class="finfuss"><${Knopf} art="haupt-k" disabled=${!f.fach} onClick=${() => { setze('noten', { ...f, art: z ? 'gross' : gruppeVon(f.typ, f.fach) }); if (!x.id) setWert('letzteArt', z ? 'Kurzarbeit' : f.typ); zu(); }}>Speichern<//>${x.id && html`<${Sicher} tun=${() => { loesche('noten', x.id); zu(); }}>Löschen<//>`}</div>`;
+    <div class="finfuss"><${Knopf} art="haupt-k" disabled=${!f.fach} onClick=${() => { setze('noten', { ...f, art: z ? 'gross' : gruppeVon(f.typ, f.fach) }); if (!x.id) setWert('letzteArt', z ? 'Kurzarbeit' : f.typ); zu(); }}>Speichern<//>${x.id && html`<${Sicher} tun=${() => { entferne([['noten', x.id]], 'Note'); zu(); }}>Löschen<//>`}</div>`;
 }
 
 /* ---------- Einscannen ---------- */
@@ -88,7 +91,7 @@ function ScanDialog({ zu }) {
     try { for (const x of d) if (/pdf$/i.test(x.type + x.name)) { const p = await pdfText(x, 6); text += p.text + '\n'; if (p.text.trim().length < 80) bi.push(...p.bilder); } else bi.push(await bildKlein(x, 1900, 0.85)); } catch { sl(''); return toast('Eine Datei ließ sich nicht lesen.', { art: 'warn' }); }
     const pakete = []; for (let i = 0; i < Math.min(8, bi.length); i += 2) pakete.push([bi.slice(i, i + 2), '']); if (text.trim().length >= 80) pakete.push([[], text.slice(0, 20000)]);
     const alle = []; let kopf = null, fehl = 0, msg = '';
-    for (const [i, [b, t]] of pakete.entries()) { sl(pakete.length > 1 ? `Liest Teil ${i + 1} von ${pakete.length} …` : 'Liest die Noten …'); try { const { json } = await kiJson(FRAGE() + (t ? `\n\nText aus dem PDF:\n${t}` : ''), { ...(b.length ? { bilder: b, stufe: 'bild' } : { stufe: 'stark' }), max: 5000, frisch: true, form: (j) => Array.isArray(j.noten) }); const a = auslesen(json); kopf ||= a; alle.push(...a.l); } catch (x) { fehl++; msg = x?.msg || ''; } }
+    for (const [i, [b, t]] of pakete.entries()) { sl(pakete.length > 1 ? `Liest Teil ${i + 1} von ${pakete.length} …` : 'Liest die Noten …'); try { const { json } = await kiJson(FRAGE() + (t ? `\n\nText aus dem PDF:\n${t}` : ''), { ...(b.length ? { bilder: b, stufe: 'bild' } : { stufe: 'stark' }), privat: true, max: 5000, frisch: true, form: (j) => Array.isArray(j.noten) }); const a = auslesen(json); kopf ||= a; alle.push(...a.l); } catch (x) { fehl++; msg = x?.msg || ''; } }
     sl(''); if (!alle.length) return toast(msg || 'Ich habe keine Noten erkannt. Versuch es mit einem schärferen, geraden Bild.', { art: 'warn', ms: 7000 }); if (fehl) toast('Ein Teil der Bilder ließ sich nicht lesen.', { art: 'warn', ms: 6000 });
     se(markiere({ ...kopf, zeugnis: kopf.zeugnis, l: alle, tag: '' }));
   };
@@ -108,8 +111,8 @@ function ScanDialog({ zu }) {
 }
 
 /* ---------- Gewichtung ---------- */
-const TEIL = [['0.5', '1 : 2'], ['1', '1 : 1'], ['1.5', '3 : 2'], ['2', '2 : 1'], ['3', '3 : 1'], ['direkt', 'Keine Trennung, nur nach Art']];
-const teil = (v) => (v === '' ? undefined : v === 'direkt' ? v : +v);
+const TEIL = [['auto', 'Automatisch: 1 : 1, ab drei Schulaufgaben 2 : 1'], ['0.5', '1 : 2'], ['1', '1 : 1'], ['1.5', '3 : 2'], ['2', '2 : 1'], ['3', '3 : 1'], ['direkt', 'Keine Trennung, nur nach Art']];
+const teil = (v) => (v === '' ? undefined : v === 'direkt' || v === 'auto' ? v : +v);
 /* Eine Zeile je Art. o: { arten, gruppen }, leer heißt: wie allgemein */
 const ArtZeilen = ({ o, set, fid }) => html`<div class="gewl"><div class="gewz leise klein"><span>Art</span><span>Gruppe</span><span>Gewicht</span></div>${NOTENARTEN.map((t) => { const allg = regeln(), G = allg.gruppen[t] || (GROSS.includes(t) ? 'gross' : 'klein'), W = allg.arten[t] ?? 1, setz = (k, v) => { const n = { ...o[k] }; v === '' || v === undefined ? delete n[t] : (n[t] = v); set({ [k]: n }); }; return html`<div class="gewz" key=${t}><span>${t}</span><${Wahl} aria-label=${`Gruppe von ${t}`} value=${fid ? o.gruppen?.[t] || '' : G} onChange=${(e) => setz('gruppen', e.target.value)} optionen=${[...(fid ? [['', `(${G === 'gross' ? 'groß' : 'klein'})`]] : []), ['gross', 'groß'], ['klein', 'klein']]} /><${Wahl} aria-label=${`Gewicht von ${t}`} value=${fid ? o.arten?.[t] ?? '' : W} onChange=${(e) => setz('arten', e.target.value === '' ? '' : +e.target.value)} optionen=${[...(fid ? [['', `(${GEW.find((x) => x[0] === W)?.[1] || zahl(W, 1)})`]] : []), ...GEW]} /></div>`; })}</div>`;
 function GewichtDialog({ zu }) {
@@ -129,12 +132,19 @@ function SchnittDialog({ zu, id }) {
 }
 const schnittNeu = () => { const id = uid(); setWert('schnitte', [...schnitte(), { id, name: `Schnitt ${schnitte().length + 1}`, g: {} }]); setWert('schnittAn', id); dialog('Schnitt bearbeiten', SchnittDialog, { p: { id } }); };
 
+/* Ein anderes Notensystem rechnet die vorhandenen Noten um. vorher merkt sich den alten Wert, damit hin und zurück nichts verloren geht */
+function systemWechsel(x) {
+  const P = punkte(), nach = x === 'punkte', L = liste('noten'); if (nach === P) return; setWert('notenart', x); if (!L.length) return;
+  L.forEach((n) => { const w = n.vorher && n.vorher.p === nach && n.vorher.e === n.wert ? n.vorher.w : notenWert(n.wert, P, nach) ?? n.wert; setze('noten', { ...n, wert: w, vorher: { w: n.wert, p: P, e: w } }); });
+  toast(`${pl(L.length, 'Note', 'Noten')} umgerechnet`, { knopf: 'Rückgängig', ms: 8000, tun: () => { L.forEach((n) => setze('noten', n)); setWert('notenart', P ? 'punkte' : 'noten'); } });
+}
+
 /* ---------- Ansicht ---------- */
 export default function Noten() {
   const P = punkte(), h = wert('hj', '') || hjVon(heute()), l = notenJetzt(h), S = schnitte(), an = schnittAn(), g = gesamt(l), HJ = [...new Set([hjVon(heute()), h, ...liste('noten').map((n) => hjVon(n.tag))])].filter((x) => x !== 'alle').sort().reverse(), F = faecher().filter((f) => l.some((n) => n.fach === f.id)), zu = (v) => (v === null ? 0 : P ? v / 15 : (6 - v) / 5), verlauf = [...l].sort((a, b) => (a.tag < b.tag ? -1 : 1)).map((n, i, a) => [n.tag, gesamt(a.slice(0, i + 1))]).filter((x) => x[1] !== null);
   return html`<div class="raster"><section class="karte farbig voll"><div class="reihe zw"><div>${g !== null ? html`<p class="gross">${zahl(g, 2)}</p><p>${an.name}${P ? `, entspricht Note ${zahl(alsNote(g), 2)}` : ''}</p>` : html`<p class="mittel">Noch keine Noten</p>`}</div><div class="reihe"><${Wahl} style="width:210px" aria-label="Zeitraum" value=${h} onChange=${(e) => setWert('hj', e.target.value === hjVon(heute()) ? '' : e.target.value)} optionen=${[...HJ.map((x) => [x, hjName(x)]), ['alle', 'Alle Halbjahre']]} /><${Knopf} i="camera" onClick=${scanDialog}>Einscannen<//><${Knopf} art="haupt-k" i="plus" onClick=${() => noteDialog()}>Note<//></div></div></section>
     <${Karte} titel="Fächer" i="book-open">${F.length ? F.map((f) => { const s = fachSchnitt(f.id, l), n = l.filter((x) => x.fach === f.id).sort((a, b) => (a.tag < b.tag ? -1 : 1)); return html`<div class="notenz" key=${f.id} style=${`--p:${f.farbe}`}><div class="reihe zw"><b>${f.name}</b><span class="reihe eng"><b class="mittel">${zahl(s, 1)}</b><${Zahnrad} name=${`Gewichtung in ${f.name}`} tun=${() => fachGewicht(f)} /></span></div><div class="fort"><i style=${`width:${zu(s) * 100}%`}></i></div><div class="reihe">${n.map((x) => html`<button type="button" class=${cx('notec', gruppe(x) === 'gross' && 'gr', x.typ === ZEUGNIS && 'zg')} title=${[x.typ, x.t].filter(Boolean).join(', ')} aria-label=${`${x.wert}, ${[x.typ, x.t].filter(Boolean).join(' ')} ${fmt(x.tag)}`} onClick=${() => noteDialog(x)}><b>${zahl(x.wert, 1)}</b>${x.typ && html`<small>${KURZ[x.typ] ?? x.typ.slice(0, 3)}</small>`}</button>`)}<button type="button" class="notec plus" aria-label="Note dazu" onClick=${() => noteDialog({ fach: f.id })}>+</button></div></div>`; }) : html`<${Leer} i="trending-up" knopf=${html`<${Knopf} i="camera" onClick=${scanDialog}>Zeugnis oder Screenshot einscannen<//>`}>Trag Noten ein oder scanne sie, dann siehst du Schnitt und Verlauf.<//>`}<//>
-    <div class="stapel"><${Karte} titel="Schnitte" i="trending-up"><p class="leise klein">Jeder Schnitt gewichtet die Fächer auf seine Art, zum Beispiel nur Naturwissenschaften oder Leistungsfach doppelt.</p><div class="liste">${S.map((s) => html`<div class="zeile" key=${s.id}><button type="button" style="flex:1" aria-pressed=${s.id === an.id} onClick=${() => setWert('schnittAn', s.id)}><b>${s.name}</b><small>${s.id === an.id ? 'wird oben angezeigt' : 'antippen zum Anzeigen'}</small></button><b class="mittel">${zahl(gesamt(l, s), 2)}</b><${Zahnrad} name=${s.name} tun=${() => dialog('Schnitt bearbeiten', SchnittDialog, { p: { id: s.id } })} /></div>`)}</div><div class="reihe"><${Knopf} i="plus" onClick=${schnittNeu}>Neuer Schnitt<//><${Knopf} i="sliders-horizontal" onClick=${() => dialog('Gewichtung', GewichtDialog)}>Gewichtung der Arten<//></div><//><${Brauche} l=${l} P=${P} key=${P} />${verlauf.length > 2 && html`<${Karte} titel="Verlauf des Schnitts" i="trending-up"><${Linie} reihen=${[{ p: verlauf }]} x=${(t) => fmt(t, { day: 'numeric', month: 'numeric' })} von=${P ? 0 : 1} bis=${P ? 15 : 6} fmtY=${(v) => zahl(v, 0)} /><//>`}<${Karte} titel="Notensystem" i="settings"><${Segment} name="Notensystem" wert=${P ? 'punkte' : 'noten'} tun=${(x) => setWert('notenart', x)} optionen=${[['punkte', '0 bis 15 Punkte'], ['noten', 'Noten 1 bis 6']]} /><//></div></div>`;
+    <div class="stapel"><${Karte} titel="Schnitte" i="trending-up"><p class="leise klein">Jeder Schnitt gewichtet die Fächer auf seine Art, zum Beispiel nur Naturwissenschaften oder Leistungsfach doppelt.</p><div class="liste">${S.map((s) => html`<div class="zeile" key=${s.id}><button type="button" style="flex:1" aria-pressed=${s.id === an.id} onClick=${() => setWert('schnittAn', s.id)}><b>${s.name}</b><small>${s.id === an.id ? 'wird oben angezeigt' : 'antippen zum Anzeigen'}</small></button><b class="mittel">${zahl(gesamt(l, s), 2)}</b><${Zahnrad} name=${s.name} tun=${() => dialog('Schnitt bearbeiten', SchnittDialog, { p: { id: s.id } })} /></div>`)}</div><div class="reihe"><${Knopf} i="plus" onClick=${schnittNeu}>Neuer Schnitt<//><${Knopf} i="sliders-horizontal" onClick=${() => dialog('Gewichtung', GewichtDialog)}>Gewichtung der Arten<//></div><//><${Brauche} l=${l} P=${P} key=${P} />${verlauf.length > 2 && html`<${Karte} titel="Verlauf des Schnitts" i="trending-up"><${Linie} reihen=${[{ p: verlauf }]} x=${(t) => fmt(t, { day: 'numeric', month: 'numeric' })} von=${P ? 0 : 1} bis=${P ? 15 : 6} fmtY=${(v) => zahl(v, 0)} /><//>`}<${Karte} titel="Notensystem" i="settings"><${Segment} name="Notensystem" wert=${P ? 'punkte' : 'noten'} tun=${systemWechsel} optionen=${[['punkte', '0 bis 15 Punkte'], ['noten', 'Noten 1 bis 6']]} /><//></div></div>`;
 }
 const KURZ = { Klausur: 'KL', Schulaufgabe: 'SA', Kurzarbeit: 'KA', Stegreifaufgabe: 'Ex', Referat: 'Ref', Abfrage: 'Abf', 'Abiturprüfung': 'Abi', 'Prüfung': 'Prf', 'Mündliche Note': 'mdl', 'Praktische Note': 'prk', Projekt: 'Prj', Sonstige: 'sonst', [ZEUGNIS]: 'Zg' };
 function Brauche({ l, P }) {

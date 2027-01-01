@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef } from '../lib/preact.js';
 import { cacheHole, cacheSetze, cacheWeg } from './store.js';
 import { workerStand, workerRuf, worker } from './ki.js';
-import { iso, uhr, datum, plus, heute, montag } from './zeit.js';
+import { iso, uhr, datum, plus, heute, montag, wtag } from './zeit.js';
 
 export const quellen = new Map();            // für die Übersicht in den Einstellungen: name -> { ok, zeit, fehler, titel }
 const mem = new Map(), wartet = new Map();
@@ -99,6 +99,8 @@ const icsZeit = (v, p = '') => {
   if (/VALUE=DATE(;|$|:)/.test(p + ';') || /^\d{8}$/.test(v)) return { tag: `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}`, zeit: '' };
   const m = v.match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)?(Z)?/); if (!m) return null;
   if (m[7]) { const d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5])); return { tag: iso(d), zeit: uhr(d) }; }
+  /* Andere Zeitzone: so lange verschieben, bis die Uhrzeit dort stimmt */
+  const zone = p.match(/TZID="?([^";:]+)/)?.[1]; if (zone && /^[A-Z][a-z]+\/\w/.test(zone) && zone !== Intl.DateTimeFormat().resolvedOptions().timeZone) try { const soll = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]), dort = (t) => { const q = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(t).map((x) => [x.type, +x.value])); return Date.UTC(q.year, q.month - 1, q.day, q.hour, q.minute); }; let t = soll; for (let i = 0; i < 2; i++) t += soll - dort(t); return { tag: iso(new Date(t)), zeit: uhr(new Date(t)) }; } catch {}
   return { tag: `${m[1]}-${m[2]}-${m[3]}`, zeit: `${m[4]}:${m[5]}` };
 };
 const icsText = (v) => v.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1');
@@ -107,6 +109,7 @@ export function ics(t, von = plus(heute(), -45), bis = plus(heute(), 400)) {
   const ev = [];
   for (const l of L) {
     if (l === 'BEGIN:VEVENT') { e = { ex: [] }; continue; } if (l === 'END:VEVENT') { if (e?.s) ev.push(e); e = null; continue; } if (!e) continue;
+    if (l === 'BEGIN:VALARM') e.al = 1; else if (l === 'END:VALARM') e.al = 0; if (e.al) continue;      // die Erinnerung hat einen eigenen Titel, der gehört nicht zum Termin
     const i = l.indexOf(':'), k = l.slice(0, i), v = l.slice(i + 1), [n, ...pp] = k.split(';'), p = pp.join(';');
     if (n === 'DTSTART') e.s = icsZeit(v, p); else if (n === 'DTEND') e.e = icsZeit(v, p); else if (n === 'SUMMARY') e.t = icsText(v); else if (n === 'LOCATION') e.ort = icsText(v); else if (n === 'DESCRIPTION') e.x = icsText(v); else if (n === 'UID') e.id = v; else if (n === 'RRULE') e.r = Object.fromEntries(v.split(';').map((q) => q.split('='))); else if (n === 'EXDATE') v.split(',').forEach((q) => { const z = icsZeit(q, p); if (z) e.ex.push(z.tag); }); else if (n === 'STATUS') e.st = v; else if (n === 'RECURRENCE-ID') e.rid = icsZeit(v, p)?.tag; else if (n === 'CATEGORIES') e.kat = icsText(v);
   }
@@ -118,7 +121,7 @@ export function ics(t, von = plus(heute(), -45), bis = plus(heute(), 400)) {
     const iv = +(x.r.INTERVAL || 1), end = x.r.UNTIL ? icsZeit(x.r.UNTIL)?.tag || bis : bis, max = x.r.COUNT ? +x.r.COUNT : 1e9, wt = (x.r.BYDAY || '').split(',').map((q) => BY[q.slice(-2)]).filter((q) => q !== undefined); let n = 0;
     const nimm = (tag) => { if (tag < x.s.tag || tag > end || n >= max) return; n++; if (!x.ex.includes(tag) && !aend.has(x.id + tag)) add(x, tag); };
     for (let i = 0, g = 0; g < 4000 && n < max; i += iv, g++) {
-      if (x.r.FREQ === 'DAILY') { const d = plus(x.s.tag, i); if (d > end || d > bis) break; nimm(d); } else if (x.r.FREQ === 'WEEKLY') { const m = plus(montag(x.s.tag), 7 * i); if (m > end || m > bis) break; (wt.length ? [...wt].sort() : [(datum(x.s.tag).getDay() + 6) % 7]).forEach((q) => nimm(plus(m, q))); } else if (x.r.FREQ === 'MONTHLY' || x.r.FREQ === 'YEARLY') { const d = datum(x.s.tag), tagImMonat = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + i * (x.r.FREQ === 'YEARLY' ? 12 : 1)); const o = x.r.BYDAY?.match(/^(-?\d)(\w\w)$/); let t2; if (o) { const w = BY[o[2]], a = Array.from({ length: 31 }, (_, k) => new Date(d.getFullYear(), d.getMonth(), k + 1)).filter((q) => q.getMonth() === d.getMonth() && (q.getDay() + 6) % 7 === w); t2 = a.at(+o[1] > 0 ? +o[1] - 1 : +o[1]); } else { t2 = new Date(d.getFullYear(), d.getMonth(), tagImMonat); if (t2.getMonth() !== d.getMonth()) continue; } if (!t2) continue; const s = iso(t2); if (s > end || s > bis) break; nimm(s); } else break;
+      if (x.r.FREQ === 'DAILY') { const d = plus(x.s.tag, i); if (d > end || d > bis) break; if (!wt.length || wt.includes(wtag(d))) nimm(d); } else if (x.r.FREQ === 'WEEKLY') { const m = plus(montag(x.s.tag), 7 * i); if (m > end || m > bis) break; (wt.length ? [...wt].sort() : [(datum(x.s.tag).getDay() + 6) % 7]).forEach((q) => nimm(plus(m, q))); } else if (x.r.FREQ === 'MONTHLY' || x.r.FREQ === 'YEARLY') { const d = datum(x.s.tag), tagImMonat = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + i * (x.r.FREQ === 'YEARLY' ? 12 : 1)); const o = x.r.BYDAY?.match(/^(-?\d)(\w\w)$/); let t2; if (o) { const w = BY[o[2]], a = Array.from({ length: 31 }, (_, k) => new Date(d.getFullYear(), d.getMonth(), k + 1)).filter((q) => q.getMonth() === d.getMonth() && (q.getDay() + 6) % 7 === w); t2 = a.at(+o[1] > 0 ? +o[1] - 1 : +o[1]); } else { t2 = new Date(d.getFullYear(), d.getMonth(), tagImMonat); if (t2.getMonth() !== d.getMonth()) continue; } if (!t2) continue; const s = iso(t2); if (s > end || s > bis) break; nimm(s); } else break;
     }
   }
   return aus.sort((a, b) => (a.tag + a.von < b.tag + b.von ? -1 : 1));

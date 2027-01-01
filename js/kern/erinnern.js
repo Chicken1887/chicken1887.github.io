@@ -14,7 +14,7 @@ export function faellig(tage = 7) {
   const o = [];
   for (let i = 0; i <= tage; i++) {
     const tag = plus(heute(), i);
-    for (const t of liste('termine')) if (t.erinnern !== undefined && t.erinnern !== '' && terminAm(t, tag)) o.push({ id: t.id + tag, um: datum(tag, t.von || '08:00') - t.erinnern * 6e4, titel: t.art === 'geburtstag' ? `Geburtstag: ${t.t}` : t.t, text: t.von ? `${t.von} Uhr${t.ort ? ', ' + t.ort : ''}` : 'Heute' });
+    for (const t of liste('termine')) if (t.erinnern !== undefined && t.erinnern !== '' && terminAm(t, tag) && (t.wdh || tag === t.tag)) o.push({ id: t.id + tag, um: datum(tag, t.von || '08:00') - t.erinnern * 6e4, titel: t.art === 'geburtstag' ? `Geburtstag: ${t.t}` : t.t, text: t.von ? `${t.von} Uhr${t.ort ? ', ' + t.ort : ''}` : 'Heute' });
     for (const a of liste('aufgaben')) if (!a.fertig && a.faellig === tag && a.zeit) o.push({ id: a.id, um: +datum(tag, a.zeit), titel: a.t, text: a.fach ? fach(a.fach)?.name || '' : 'Aufgabe fällig' });
     for (const p of liste('pruefungen')) if (p.tag === tag) o.push({ id: p.id, um: +datum(plus(tag, -1), wert('abends', '17:00')), titel: `Morgen: ${p.art || 'Prüfung'} ${fach(p.fach)?.name || ''}`, text: p.t || '' });
   }
