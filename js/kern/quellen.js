@@ -1,6 +1,6 @@
 /* Live-Daten aus dem Internet. Jede Quelle wird zwischengespeichert, regelmäßig und beim Zurückkehren zur Seite erneuert. */
 import { useState, useEffect, useRef } from '../lib/preact.js';
-import { cacheHole, cacheSetze } from './store.js';
+import { cacheHole, cacheSetze, cacheWeg } from './store.js';
 import { workerStand, workerRuf, worker } from './ki.js';
 import { iso, uhr, datum, plus, heute, montag } from './zeit.js';
 
@@ -9,6 +9,10 @@ const mem = new Map(), wartet = new Map();
 /* Für den Knopf „Alles neu laden“ (neuladen.js): jede Quelle, die seit dem Öffnen gebraucht wurde, und die gerade sichtbaren. Was vor „ab“ geladen wurde, gilt danach als alt */
 const gesehen = new Map(), offen = new Map(); let ab = 0;
 async function holen(key, f) { return wartet.get(key) || (() => { const p = f().finally(() => wartet.delete(key)); wartet.set(key, p); return p; })(); }
+
+/* Eine Antwort zählt nur, wenn das Nötigste darin steht. Sonst bliebe etwas Kaputtes gespeichert und die Seite auch nach dem Neuladen hängen */
+const L_ = Array.isArray, PRUEF = { wetter: (d) => L_(d.hourly?.time) && L_(d.hourly.temperature_2m) && L_(d.hourly.precipitation_probability) && L_(d.hourly.weather_code) && L_(d.daily?.time) && ['sunrise', 'sunset', 'weather_code', 'temperature_2m_min', 'temperature_2m_max'].every((k) => L_(d.daily[k])) && Number.isFinite(d.current?.temperature_2m) && L_(d.warnungen), ferien: (d) => L_(d.ferien) && L_(d.feiertage), untis: (d) => L_(d) && d.every((x) => x.tag && x.t), abos: (d) => L_(d) && d.every((x) => x.tag && x.t), bfv: (d) => L_(d.spiele) && L_(d.tabelle), bus: L_, alle: L_, news: (d) => L_(d) && d.every((x) => x.t), stoerungen: L_, feeds: L_, post: L_, kanaele: L_ };
+const heil = (key, d) => { const p = PRUEF[key.split(':')[0]]; try { return !p || !!p(d); } catch { return false; } }, sicher = (key, d) => { if (!heil(key, d)) throw { msg: 'unvollständige Antwort' }; return d; };
 
 /* key: eindeutiger Name (null = aus), alle: Abstand in Sekunden */
 export function useQuelle(key, f, { alle = 900, titel } = {}) {
@@ -19,11 +23,11 @@ export function useQuelle(key, f, { alle = 900, titel } = {}) {
     const hol = async (zwang) => {
       if (!zwang && e.zeit && Date.now() - e.zeit < alle * 1000 && (e.zeit >= ab || alle > 172800)) { if (e.laedt) { e.laedt = false; if (da) mal(); } return; }
       e.laedt = true; mal();
-      try { const d = await holen(key, f); Object.assign(e, { d, zeit: Date.now(), fehler: '' }); mem.set(key, { d, zeit: e.zeit }); cacheSetze(key, { d, zeit: e.zeit }); if (titel) quellen.set(titel, { ok: true, zeit: e.zeit }); } catch (x) { e.fehler = x?.msg || 'nicht erreichbar'; e.code = x?.code; if (titel) quellen.set(titel, { ok: false, zeit: Date.now(), fehler: e.fehler }); }
+      try { const d = sicher(key, await holen(key, f)); Object.assign(e, { d, zeit: Date.now(), fehler: '' }); mem.set(key, { d, zeit: e.zeit }); cacheSetze(key, { d, zeit: e.zeit }); if (titel) quellen.set(titel, { ok: true, zeit: e.zeit }); } catch (x) { e.fehler = x?.msg || 'nicht erreichbar'; e.code = x?.code; if (titel) quellen.set(titel, { ok: false, zeit: Date.now(), fehler: e.fehler }); }
       e.laedt = false; if (da) mal();
     };
     e.neu = () => hol(true); gesehen.set(key, { f, titel, alle }); const M = offen.get(key) || new Set(); offen.set(key, M); M.add(e.neu);
-    (async () => { if (!e.zeit) { const c = await cacheHole(key); if (c && !e.zeit) { Object.assign(e, c); if (da) mal(); } } hol(); })();
+    (async () => { if (!e.zeit) { let c = await cacheHole(key); if (c && !heil(key, c.d)) { cacheWeg(key); c = null; } if (c && !e.zeit) { Object.assign(e, c); if (da) mal(); } } hol(); })();
     const t = setInterval(() => { if (!document.hidden) hol(); }, Math.min(alle, 60) * 1000), v = () => { if (!document.hidden) hol(); };
     document.addEventListener('visibilitychange', v); addEventListener('online', v);
     return () => { da = false; M.delete(e.neu); clearInterval(t); document.removeEventListener('visibilitychange', v); removeEventListener('online', v); };
@@ -33,7 +37,7 @@ export function useQuelle(key, f, { alle = 900, titel } = {}) {
 export const allesAlt = () => { ab = Date.now(); };
 /* Lädt alles Gesehene neu. Haltestellen einer Linie und Ortsnamen ändern sich kaum und bleiben. Ergebnis: [{ key, titel, ok, fehler }] */
 export const quellenNeu = () => Promise.all([...gesehen].filter(([, q]) => q.alle <= 172800).map(async ([key, { f, titel }]) => {
-  offen.get(key)?.forEach((n) => n()); let r; try { const d = await holen(key, f), zeit = Date.now(); mem.set(key, { d, zeit }); cacheSetze(key, { d, zeit }); r = { ok: true, zeit }; } catch (x) { r = { ok: false, zeit: Date.now(), fehler: x?.msg || 'nicht erreichbar' }; }
+  offen.get(key)?.forEach((n) => n()); let r; try { const d = sicher(key, await holen(key, f)), zeit = Date.now(); mem.set(key, { d, zeit }); cacheSetze(key, { d, zeit }); r = { ok: true, zeit }; } catch (x) { r = { ok: false, zeit: Date.now(), fehler: x?.msg || 'nicht erreichbar' }; }
   if (titel) quellen.set(titel, r); return { key, titel, ...r };
 }));
 export async function json(url, o = {}) {
@@ -72,7 +76,7 @@ async function transitous(stop, um) {
 }
 export async function abfahrten(stop, um) {
   const w = []; if (await mitWorker()) w.push(mvv); w.push(mvg, transitous); let e;
-  for (const f of w) try { const l = await f(stop, um); if (l.length) return l; e = null; } catch (x) { e = x; }
+  for (const f of w) try { const l = (await f(stop, um)).filter((x) => x.linie && !Number.isNaN(+new Date(x.echt))).map((x) => ({ ...x, linie: String(x.linie), ziel: String(x.ziel || '') })); if (l.length) return l; e = null; } catch (x) { e = x; }
   if (e) throw { msg: 'Abfahrten nicht erreichbar' }; return [];
 }
 export { abf };

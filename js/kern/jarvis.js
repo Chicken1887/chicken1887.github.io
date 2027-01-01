@@ -1,8 +1,8 @@
 /* Jarvis rechnet: was gerade wichtig ist, die Tageszeit, Lagebericht, das eine für heute, Warnungen, Nutzung und Gedächtnis.
    Alles entsteht zuerst auf dem Gerät. Die KI formuliert nur den Bericht und darf keine Zahl nennen, die hier nicht steht */
 import { liste, hole, setze, aendere, loesche, wert, setWert, abgleich } from './store.js';
-import { heute, plus, iso, wtag, abstand, minuten, ausMinuten, relativ, fmt, lang, TAGE, TG } from './zeit.js';
-import { stunden, schultag, freiAm, fach, naechstes, summeProTag, dieseWoche, sportart } from './plan.js';
+import { heute, plus, iso, wtag, abstand, minuten, ausMinuten, relativ, fmt, lang, uhr, TAGE, TG } from './zeit.js';
+import { stunden, schultag, freiAm, fach, naechstes, summeProTag, dieseWoche, sportart, planBekannt, planVeraltet } from './plan.js';
 import { lage, form, lageWort, schlafplan, reihe, mitte, nacht, pruefe, muster, REGEL } from './gesund.js';
 import { wcode } from './quellen.js';
 import { ki } from './ki.js';
@@ -32,7 +32,7 @@ export function aufstehen(tag, fer) {
 export function phase(kal, d = new Date()) {
   const m = d.getHours() * 60 + d.getMinutes(), S = stunden(heute(), kal.untis, kal.fer).filter((s) => s.status !== 'entfall'), frei = !S.length, von = frei ? 0 : Math.min(...S.map((s) => minuten(s.von))), bis = frei ? 0 : Math.max(...S.map((s) => minuten(s.bis)));
   const k = m < 240 ? 'abend' : !frei && m < von ? 'morgen' : !frei && m < bis ? 'schule' : frei && m < 690 ? 'morgen' : m < 1140 ? 'nachmittag' : 'abend';
-  return { k, frei, von, bis, m, S, next: m < 240 ? heute() : plus(heute(), 1) };
+  return { k, frei, von, bis, m, S, next: m < 240 ? heute() : plus(heute(), 1), weiss: planBekannt(kal) };      // weiss: false, wenn „frei“ nur geraten wäre
 }
 export const GRUSS = { morgen: 'Guten Morgen', schule: 'Hallo', nachmittag: 'Hallo', abend: 'Guten Abend' };
 /* Reihenfolge der Karten je Tageszeit. Ausgeblendetes bleibt weg, eine feste Reihenfolge geht vor (heute.js) */
@@ -105,6 +105,8 @@ export function saetze(kal, w, d = new Date(), P = phase(kal, d)) {
     const L = st.l, e = L[0], r = st.tag === h || st.tag === n0 ? relativ(st.tag) : lang(st.tag).split(',')[0], alle = stunden(st.tag, kal.untis, kal.fer), aus = alle.filter((q) => q.status === 'entfall'), neu = alle.filter((q) => ['neu', 'raum'].includes(q.status));
     if (abstand(st.tag) < 4) { S(st.tag === h ? 98 : spaet ? 94 : 70, 'schule', `${hoch(r)} beginnt die Schule um ${um(e.von)} mit ${e.t}${e.raum ? ` in Raum ${e.raum}` : ''} und endet um ${um(schluss(L))}.`); if (aus.length) S(st.tag === h ? 97 : 88, 'entfall', `${und([...new Set(aus.map((q) => q.t))])} ${new Set(aus.map((q) => q.t)).size > 1 ? 'entfallen' : 'entfällt'}.`); if (neu.length) S(st.tag === h ? 96 : 86, 'vertretung', neu.slice(0, 3).map((q) => `${q.t} um ${um(q.von)} ${q.status === 'raum' ? `ist in Raum ${q.raum}` : `ist Vertretung${q.raum ? ` in Raum ${q.raum}` : ''}`}`).join(', ') + '.'); const b = (st.tag === h || st.tag === n0) && schulbus(st.tag, e.von); if (b && (st.tag !== h || minuten(b.q) >= P.m)) S(st.tag === h ? 95 : 84, 'bus', `Dein Bus ${b.f.linie} fährt um ${um(b.q)}.`); }
   }
+  const pt = spaet ? n0 : h; if (!planBekannt(kal, pt) && !kal.untis?.laedt && !wert('ohnePlan')) S(72, 'plan', wert('untis', '') ? `WebUntis antwortet gerade nicht. Ob ${relativ(pt)} Schule ist, weiß ich deshalb nicht.` : 'Deinen Stundenplan kenne ich noch nicht.');
+  const pv = planVeraltet(kal); if (pv && st && abstand(st.tag) < 2) S(91, 'planalt', `Der Stundenplan ist vom Stand ${abstand(iso(new Date(pv))) ? fmt(iso(new Date(pv))) : 'heute'} um ${um(uhr(new Date(pv)))}, WebUntis antwortet gerade nicht.`);
   const f0 = freiAm(kal.fer, spaet ? n0 : h); if (f0) S(70, 'frei', `${hoch(relativ(spaet ? n0 : h))} ist frei: ${f0.t}.`);
   if (W) { const t = spaet ? n0 : h, x = wetterTag(W, t, spaet ? 6 : Math.min(21, d.getHours())); if (x) S(P.k === 'morgen' ? 90 : spaet ? 66 : 60, 'wetter', `${spaet ? `${hoch(relativ(t))} werden es` : `Draußen sind es ${Math.round(W.current.temperature_2m)} Grad, heute`} ${x.von} bis ${x.bis} Grad, ${nassSatz(x, spaet ? 0 : d.getHours())}.`); if (W.warnungen[0]) S(99, 'unwetter', `Achtung: ${W.warnungen[0].t.replace(/^Amtliche /, '')}.`); }
   const T = (t) => kal.tag(t, { stunden: false }).filter((e) => ['spiel', ...TERMIN].includes(e.art) && !e.fertig && (t !== h || e.ganz || minuten(e.bis || e.von) > P.m)), zeile = (e) => `${kw_(e.t, 50)}${e.von ? ` um ${um(e.von)}` : ''}${e.ort ? ` (${kw_(e.ort, 30)})` : ''}`;
@@ -117,8 +119,8 @@ export function saetze(kal, w, d = new Date(), P = phase(kal, d)) {
   return o.sort((x, y) => y.r - x.r);
 }
 /* Der Text vom Gerät: die fünf wichtigsten Sätze in sinnvoller Folge. Er steht sofort da und bleibt, wenn keine KI antwortet */
-const FOLGE = ['unwetter', 'jetzt', 'schule', 'entfall', 'vertretung', 'schluss', 'bus', 'frei', 'wetter', 'termine', 'morgen', 'pruefung', 'geburtstag', 'schlaf', 'form', 'post', 'bett'], folge = (x) => (x.s ? 9 + FOLGE.indexOf(x.k) / 10 : FOLGE.indexOf(x.k));      // s: Schule erst morgen, also hinter den heutigen Terminen
-export const geraetText = (L) => (L.length ? L.slice(0, 5).sort((a, b) => folge(a) - folge(b)).map((x) => x.t).join(' ') : 'Heute steht nichts an, und es gibt keine Änderungen.');
+const FOLGE = ['unwetter', 'jetzt', 'schule', 'entfall', 'vertretung', 'schluss', 'bus', 'frei', 'planalt', 'plan', 'wetter', 'termine', 'morgen', 'pruefung', 'geburtstag', 'schlaf', 'form', 'post', 'bett'], folge = (x) => (x.s ? 9 + FOLGE.indexOf(x.k) / 10 : FOLGE.indexOf(x.k));      // s: Schule erst morgen, also hinter den heutigen Terminen
+export const geraetText = (L, P) => (L.length ? L.slice(0, 5).sort((a, b) => folge(a) - folge(b)).map((x) => x.t).join(' ') : P?.weiss === false ? 'In deinem Kalender steht heute nichts.' : 'Heute steht nichts an, und es gibt keine Änderungen.');
 /* Was gestern war, für den ersten Bericht des Tages */
 function gestern() {
   const g = plus(heute(), -1), t = liste('training').filter((x) => x.tag === g), u = summeProTag('uebung')[g], s = liste('partien').filter((p) => p.t && iso(new Date(p.t)) === g), n = liste('noten').filter((x) => x.tag === g);
@@ -237,8 +239,9 @@ export function merke(t, woher = 'Gespräch') { t = String(t || '').trim().slice
 export function morgenText(kal, tag, W) {
   const S = stunden(tag, kal.untis, kal.fer), da = S.filter((s) => s.status !== 'entfall'), aus = [...new Set(S.filter((s) => s.status === 'entfall').map((s) => s.t))], neu = da.filter((s) => s.status).length, E = kal.tag(tag, { stunden: false }), b = da.length && schulbus(tag, da[0].von), x = W && wetterTag(W, tag), o = [];
   if (b) o.push(`Bus ${b.f.linie} um ${um(b.q)}`); if (x) o.push(`${x.von} bis ${x.bis} Grad${x.nass ? `, ${x.nass.was} ab ${x.nass.ab} Uhr` : ', trocken'}`);
-  if (da.length) o.push(`${um(da[0].von)} ${da[0].t}${da[0].raum ? `, Raum ${da[0].raum}` : ''}, bis ${um(schluss(da))}`); else { const f = E.find((e) => e.art === 'frei'); o.push(f ? `Frei: ${f.t}` : 'Keine Schule'); } if (aus.length) o.push(`${und(aus)} ${aus.length > 1 ? 'entfallen' : 'entfällt'}`); if (neu) o.push(neu === 1 ? 'Eine Vertretung oder anderer Raum' : `${neu} Änderungen im Stundenplan`);
+  if (da.length) o.push(`${um(da[0].von)} ${da[0].t}${da[0].raum ? `, Raum ${da[0].raum}` : ''}, bis ${um(schluss(da))}`); else { const f = E.find((e) => e.art === 'frei'); if (f) o.push(`Frei: ${f.t}`); else if (planBekannt(kal, tag)) o.push('Keine Schule'); } if (aus.length) o.push(`${und(aus)} ${aus.length > 1 ? 'entfallen' : 'entfällt'}`); if (neu) o.push(neu === 1 ? 'Eine Vertretung oder anderer Raum' : `${neu} Änderungen im Stundenplan`);
   for (const e of kal.tag(tag)) if (e.art === 'pruefung') o.push(e.t); for (const e of E) if (['spiel', ...TERMIN].includes(e.art)) o.push(`${e.von ? um(e.von) + ' ' : ''}${kw_(e.t, 34)}`); else if (e.art === 'geburtstag') o.push(`${e.t} hat Geburtstag`);
+  if (!o.length) o.push('In deinem Kalender steht heute nichts');
   const t = new Date(), st = aus.length || neu ? ` (Stand ${TG[wtag(heute())]} ${t.getHours()} Uhr)` : ''; return kw_(o.join('. '), 196 - st.length) + st + '.';
 }
 /* Wetter nur für den nächsten Bericht, weiter voraus stimmt es zu selten */

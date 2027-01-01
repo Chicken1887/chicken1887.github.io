@@ -45,6 +45,10 @@ export function stunden(tag, untis, fer) {
   }
   return frei ? [] : basis.map((s) => ({ ...s, id: s.id + tag, tag, t: fach(s.fach)?.name || s.t || 'Stunde', status: '' }));
 }
+/* Weiß die Seite überhaupt, ob an dem Tag Unterricht ist? Ohne Stundenplan, oder wenn WebUntis noch nie geantwortet hat, wäre „frei“ nur geraten */
+export function planBekannt(kal, tag = heute()) { if (wtag(tag) > 4 || freiAm(kal.fer, tag) || liste('stunden').length) return true; const d = kal.untis?.d; return !!d?.length && tag >= d[0].tag && tag <= d.at(-1).tag; }
+/* WebUntis antwortet nicht und der letzte Stand ist älter als 12 Stunden: Zeitpunkt dieses Stands, sonst 0 */
+export const planVeraltet = (kal) => (kal.untis?.d && kal.untis.fehler && Date.now() - kal.untis.zeit > 432e5 ? kal.untis.zeit : 0);
 /* Nächster Tag, an dem ein Fach stattfindet */
 export function naechsteStunde(fid, untis, fer) { for (let i = 1; i < 22; i++) { const t = plus(heute(), i); if (stunden(t, untis, fer).some((s) => s.fach === fid && s.status !== 'entfall')) return t; } return ''; }
 
@@ -54,7 +58,7 @@ export function terminAm(t, tag) {
   if (!t.wdh) return tag <= (t.bisTag || t.tag);
   const n = abstand(tag, t.tag);
   if (t.wdh === 'tag') return true; if (t.wdh === 'woche') return n % 7 === 0; if (t.wdh === '2wochen') return n % 14 === 0; if (t.wdh === 'werktag') return wtag(tag) < 5;
-  if (t.wdh === 'monat') return tag.slice(8) === t.tag.slice(8); if (t.wdh === 'jahr') return tag.slice(5) === t.tag.slice(5); return false;
+  if (t.wdh === 'monat') { const l = new Date(+tag.slice(0, 4), +tag.slice(5, 7), 0).getDate(); return +tag.slice(8) === Math.min(+t.tag.slice(8), l); } if (t.wdh === 'jahr') return tag.slice(5) === t.tag.slice(5); return false;
 }
 export const ARTEN = { stunde: ['Schule', 'schule'], termin: ['Termine', 'heute'], abo: ['Kalender-Abos', 'neutral'], spiel: ['Spiele', 'sport'], training: ['Training', 'sport'], pruefung: ['Prüfungen', 'schule'], aufgabe: ['Aufgaben', 'schule'], video: ['Social Media', 'social'], musik: ['Musikziele', 'musik'], frei: ['Ferien', 'neutral'], geburtstag: ['Geburtstage', 'heute'] };
 

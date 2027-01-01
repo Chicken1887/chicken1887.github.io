@@ -1,5 +1,5 @@
 /* Karten ein- und ausblenden, sortieren und einzeln einstellen */
-import { html, Knopf, Icon, Schalter, Feld, Wahl, dialog, cx, useState } from './ui.js';
+import { html, Knopf, Icon, Schalter, Feld, Wahl, Rand, dialog, cx, useState } from './ui.js';
 import { SPORTARTEN } from './plan.js';
 import { wert, setWert } from './store.js';
 
@@ -36,5 +36,5 @@ export const AnpassenKnopf = ({ tun, b = 'Heute' }) => html`<div class="anpassen
 export function Raster({ b, class: c, children }) {
   const l = [children].flat(9).filter((x) => x && typeof x === 'object'), T = (x) => x.props?.titel; bestand[b] = [...new Set([...(bestand[b] || []), ...l.map(T).filter(Boolean)])];
   const { o, aus } = ordnung(b), zeig = [...l].filter((x) => !aus.includes(T(x))).sort((x, y) => o.indexOf(T(x)) - o.indexOf(T(y)));
-  return html`<div class=${cx('raster', c)}>${zeig.map((x) => html`<div class="zelle" key=${T(x)}>${x}</div>`)}</div><${AnpassenKnopf} b=${b[0].toUpperCase() + b.slice(1)} tun=${() => dialog('Seite anpassen', BereichDialog, { p: { b } })} />`;
+  return html`<div class=${cx('raster', c)}>${zeig.map((x) => html`<div class="zelle" key=${T(x)}><${Rand} name=${T(x)}>${x}<//></div>`)}</div><${AnpassenKnopf} b=${b[0].toUpperCase() + b.slice(1)} tun=${() => dialog('Seite anpassen', BereichDialog, { p: { b } })} />`;
 }

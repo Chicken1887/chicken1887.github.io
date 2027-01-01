@@ -3,6 +3,7 @@ import { html, render, useState, useEffect, useRef, useLayoutEffect } from '../l
 import { ICONS } from './icons.js';
 import { heute, plus, wtag, montag, fmt, TG, abstand } from './zeit.js';
 export { html, useState, useEffect, useRef, useLayoutEffect };
+import { useErrorBoundary } from '../lib/preact.js';
 export { useMemo, useCallback } from '../lib/preact.js';
 
 export const cx = (...a) => a.filter(Boolean).join(' ');
@@ -18,6 +19,8 @@ export function Sicher({ i = 'trash-2', art, frage = 'Wirklich löschen?', tun, 
   return html`<${Knopf} i=${i} art=${cx(art, da && 'rot')} ...${p} onClick=${(e) => { e.stopPropagation(); da ? (s(false), tun()) : s(true); }}>${da ? frage : children}<//>`;
 }
 export const Karte = ({ titel, i, rechts, class: c, zu, children, ...p }) => html`<section class=${cx('karte', c)} ...${p}>${(titel || rechts) && html`<header class="kkopf">${zu ? html`<button type="button" class="ktitel" onClick=${zu}>${i && html`<${Icon} n=${i} g=${20} />`}<h3>${titel}</h3><${Icon} n="chevron-right" g=${18} /></button>` : html`<div class="ktitel">${i && html`<${Icon} n=${i} g=${20} />`}<h3>${titel}</h3></div>`}${rechts}</header>`}${children}</section>`;
+/* Fängt Fehler einer Karte ab, damit der Rest der Seite stehen bleibt. still: dann verschwindet sie nur */
+export function Rand({ still, name, children }) { const [f, neu] = useErrorBoundary((e) => console.error(e)); if (!f) return children; return still ? null : html`<section class="karte"><p class="leise">${name ? `„${name}“ lässt` : 'Dieser Teil lässt'} sich gerade nicht anzeigen.</p><div class="reihe"><${Knopf} art="klein" i="refresh-cw" onClick=${neu}>Noch einmal<//></div></section>`; }
 export const Leer = ({ i, children, knopf }) => html`<div class="leer">${i && html`<${Icon} n=${i} g=${28} />`}<p>${children}</p>${knopf}</div>`;
 export const Segment = ({ wert, tun, optionen, name, class: c }) => html`<div class=${cx('segment', c)} role="group" aria-label=${name}>${optionen.map(([k, t, i]) => html`<button type="button" key=${k} aria-pressed=${wert === k} onClick=${() => tun(k)}>${i && html`<${Icon} n=${i} g=${18} />`}${t}</button>`)}</div>`;
 export const Feld = ({ name, hinweis, breit, children }) => html`<label class=${cx('feld', breit && 'breit')}><span>${name}</span>${children}${hinweis && html`<small>${hinweis}</small>`}</label>`;

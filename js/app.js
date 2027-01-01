@@ -2,7 +2,7 @@
 import { html, render, Icon, Knopf, Feld, Segment, Ebenen, dialog, toast, cx, useState, useEffect, useRef, useLayoutEffect } from './kern/ui.js';
 import { REITER } from './kern/anpassen.js';
 import { useErrorBoundary } from './lib/preact.js';
-import { starten, useStore, wert, setWert, import_, setze, liste } from './kern/store.js';
+import { starten, useStore, wert, geraetOk } from './kern/store.js';
 import { konto, beiKonto, anmelden, registrieren, passwortVergessen } from './kern/konto.js';
 import { workerStand } from './kern/ki.js';
 import { NeuKnopf } from './kern/neuladen.js';
@@ -22,19 +22,6 @@ const laden = { heute: () => import('./bereiche/heute.js'), schule: () => import
 export const weg = () => { const [, b, u, ...r] = location.hash.split('/'); return { b: laden[b] ? b : 'heute', u: u || '', r: r.map(decodeURIComponent) }; };
 export const gehe = (b, u = '', ...r) => { const h = `#/${b}${u ? '/' + u : ''}${r.length ? '/' + r.map(encodeURIComponent).join('/') : ''}`; if (location.hash === h) return scrollTo({ top: 0, behavior: 'smooth' }); location.hash = h; };
 globalThis.tagwerk = { gehe };                // für Module, die app.js nicht einbinden können
-
-/* ---------- Einrichtungslink: #einrichtung=<Daten>, nur im Browser gelesen ---------- */
-function einrichtung() {
-  const m = location.hash.match(/^#einrichtung=([\w-]+)$/); if (!m) return;
-  try { sessionStorage.setItem('tagwerk.einrichtung', m[1]); } catch {} history.replaceState(null, '', location.pathname + '#/heute');
-}
-export async function einrichten() {
-  let r; try { r = sessionStorage.getItem('tagwerk.einrichtung'); } catch {} if (!r) return;
-  let o; try { o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(r.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))); } catch { sessionStorage.removeItem('tagwerk.einrichtung'); return toast('Der Einrichtungslink ist unvollständig.', { art: 'warn' }); }
-  const ok = await dialog('Deine Voreinstellungen', ({ zu }) => html`<p>Dieser Link trägt ein, was du beim Bau schon genannt hast:</p><ul class="text">${(o.was || []).map((x) => html`<li>${x}</li>`)}</ul><p class="leise">Es wird nichts gelöscht. Du kannst alles danach ändern.</p><div class="finfuss"><${Knopf} art="haupt-k" i="check" onClick=${() => zu(true)}>Übernehmen<//><${Knopf} art="still" onClick=${() => zu(false)}>Jetzt nicht<//></div>`);
-  if (ok === undefined) return; sessionStorage.removeItem('tagwerk.einrichtung');
-  if (ok) { for (const k in o.ein || {}) setWert(k, o.ein[k]); for (const k in o.daten || {}) for (const x of o.daten[k]) if (!liste(k).some((y) => y.id === x.id)) setze(k, x); toast('Voreinstellungen übernommen'); }
-}
 
 /* ---------- Anmeldung ---------- */
 export function Anmeldung({ zu, ohne }) {
@@ -87,21 +74,21 @@ function Laeuft({ w }) {
 }
 /* Hover-Effekte nur, solange Maus oder Touchpad benutzt wird. Beim Tippen bleibt so nichts hängen */
 for (const x of ['pointerover', 'pointerdown']) addEventListener(x, (e) => document.documentElement.classList.toggle('maus', e.pointerType === 'mouse'), { passive: true });
-const module = {};
+const module = {}, fehlt = {};
+const holeB = (b, dann) => { const zwei = fehlt[b]; delete fehlt[b]; laden[b]().then((m) => { module[b] = m.default; }, () => { if (zwei) location.reload(); fehlt[b] = 1; }).then(dann); dann(); };
 /* Die übrigen Bereiche laden, sobald die Seite steht und nichts zu tun ist. Der Wechsel ist dann sofort da */
 const vorladen = async () => { const ruhe = () => new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(r, { timeout: 4000 }) : setTimeout(r, 400))), aus = wert('bereiche', { aus: [] }).aus || []; for (const k of [...leiste(), ...BEREICHE.map((x) => x[0])]) if (!module[k] && !aus.includes(k)) { await ruhe(); try { const m = await laden[k](); module[k] ||= m.default; } catch {} } };
 function App() {
   useStore(); const [, s] = useState(0), [ohne, so] = useState(() => { try { return !!localStorage.getItem('tagwerk.ohne'); } catch { return false; } }), mal = () => s((x) => x + 1);
-  useEffect(() => { const merk = () => { const q = weg(); zaehle(q.b, q.u); }, h = () => { mal(); scrollTo(0, 0); merk(); }, k = beiKonto(() => { mal(); setTimeout(einrichten, 600); }); addEventListener('hashchange', h); merk(); return () => { removeEventListener('hashchange', h); k(); }; }, []);
+  useEffect(() => { const merk = () => { const q = weg(); zaehle(q.b, q.u); }, h = () => { mal(); scrollTo(0, 0); merk(); }, k = beiKonto(mal); addEventListener('hashchange', h); merk(); return () => { removeEventListener('hashchange', h); k(); }; }, []);
   const w = weg(), th = wert('modus', 'auto'), L = leiste();      // ein Bereich, der nicht in der Leiste steht, erscheint dort nur, solange er offen ist
   useEffect(() => { th === 'auto' ? delete document.documentElement.dataset.theme : (document.documentElement.dataset.theme = th); }, [th]);
-  const M = module[w.b]; useEffect(() => { if (!M) laden[w.b]().then((m) => { module[w.b] = m.default; mal(); }).catch(() => { module[w.b] = () => { throw new Error('Dieser Teil konnte nicht geladen werden. Prüfe dein Internet.'); }; mal(); }); }, [w.b]);
-  if (!konto() && !ohne) return html`<${Start} ohne=${() => { try { localStorage.setItem('tagwerk.ohne', '1'); } catch {} so(true); setTimeout(einrichten, 400); }} /><${Ebenen} />`;
+  const M = module[w.b]; useEffect(() => { if (!M) holeB(w.b, mal); }, [w.b]);
+  if (!konto() && !ohne) return html`<${Start} ohne=${() => { try { localStorage.setItem('tagwerk.ohne', '1'); } catch {} so(true); }} /><${Ebenen} />`;
   return html`<div class=${w.b === 'einstellungen' ? 'neutral' : w.b}><nav class="leiste" aria-label="Bereiche"><div class="marke" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 44 44"><rect width="44" height="44" rx="13" fill="var(--tinte)" /><path d="M11 29a11 11 0 0 1 22 0" fill="none" stroke="var(--grund)" stroke-width="3.6" stroke-linecap="round" /><circle cx="29.500" cy="20" r="4.600" fill="#f0c95c" /></svg></div>${[...L, ...(L.includes(w.b) ? [] : [w.b])].map((k) => BEREICHE.find((x) => x[0] === k)).filter(Boolean).map(([k, t, i]) => html`<button type="button" key=${k} class=${k} aria-current=${w.b === k ? 'page' : null} onClick=${() => gehe(k)}><${Icon} n=${i} />${bName(k, t)}</button>`)}</nav>
-    <main class="haupt"><${Sicherung} key=${w.b}>${M ? html`<${M} u=${w.u} r=${w.r} />` : html`<div class="kopf" style="min-height:220px"></div>`}<//></main><${Laeuft} w=${w} /><${Ebenen} /></div>`;
+    <main class="haupt"><${Sicherung} key=${w.b}>${M ? html`<${M} u=${w.u} r=${w.r} />` : fehlt[w.b] ? html`<div class="innen" style="padding-top:80px"><div class="karte"><h2>Dieser Teil ist noch nicht geladen</h2><p class="leise">Dafür braucht die Seite einmal Internet.</p><div class="reihe"><${Knopf} art="haupt-k" onClick=${() => holeB(w.b, mal)}>Noch einmal versuchen<//></div></div></div>` : html`<div class="kopf" style="min-height:220px"></div>`}<//></main><${Laeuft} w=${w} /><${Ebenen} /></div>`;
 }
-einrichtung();
-starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); pruefWache(); setTimeout(vorladen, 1500); setTimeout(() => konto() && wert('proAuftraege', []).length && import('./kern/claudepro.js').then((m) => m.proAnfang()).catch(() => {}), 2500); setTimeout(() => konto() && wert('notenWarten', []).length && import('./bereiche/feinarbeit.js').then((m) => m.nachholen()).catch(() => {}), 9000); setTimeout(() => konto() && import('./bereiche/vorschlag.js').then((m) => m.nachsenden()).catch(() => {}), 20000); if (konto() || localStorage.getItem('tagwerk.ohne')) setTimeout(einrichten, 700); setTimeout(() => import('./kern/tiere.js').then((m) => m.start()).catch(() => {}), 1200); });
+starten().then(() => { render(html`<${App} />`, document.getElementById('app')); workerStand().then(() => {}); wache(); pruefWache(); setTimeout(vorladen, 1500); setTimeout(() => konto() && wert('proAuftraege', []).length && import('./kern/claudepro.js').then((m) => m.proAnfang()).catch(() => {}), 2500); setTimeout(() => konto() && wert('notenWarten', []).length && import('./bereiche/feinarbeit.js').then((m) => m.nachholen()).catch(() => {}), 9000); setTimeout(() => konto() && import('./bereiche/vorschlag.js').then((m) => m.nachsenden()).catch(() => {}), 20000); if (!geraetOk()) setTimeout(() => toast('Der Speicher auf diesem Gerät antwortet nicht. Lade die Seite neu, bevor du etwas einträgst.', { art: 'warn', ms: 15000, knopf: 'Neu laden', tun: () => location.reload() }), 900); setTimeout(() => import('./kern/tiere.js').then((m) => m.start()).catch(() => {}), 1200); });
 /* Die Seite startet immer aus dem Speicher des Geräts. Ob es etwas Neues gibt, wird im Hintergrund geprüft */
 const SW = navigator.serviceWorker;
 if (SW && (location.protocol === 'https:' || localStorage.getItem('tagwerk.sw'))) {

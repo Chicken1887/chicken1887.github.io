@@ -17,7 +17,7 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 
 1. **Das Repo ist öffentlich.** Keine Schlüssel, Passwörter, Namen, Adressen, Konto-IDs oder anderen persönlichen Angaben, auch nicht in Tests oder Commit-Nachrichten. Schlüssel liegen als Secrets im Worker, persönliche Daten im Konto.
 2. **Nicht ändern**, sonst muss vieles neu eingerichtet werden: Firebase-Projekt `edu-app-45a30`, Adresse des Workers, Adresse der Seite.
-3. **`sw.js` bei jeder Änderung an der Seite:** `V` um eins erhöhen. Neue Dateien zusätzlich in `KERN` eintragen, sonst fehlen sie offline. Die Seite startet immer aus dem Speicher, ohne auf das Netz zu warten. Ohne neue Nummer kommt eine Änderung erst bis zu einer Stunde später an.
+3. **`sw.js` bei jeder Änderung an der Seite:** `V` um eins erhöhen. Neue Dateien zusätzlich in `KERN` eintragen, sonst fehlen sie offline. Jede Datei in `KERN` muss es geben: Fehlt eine, wird die neue Fassung nie übernommen. Große Bibliotheken stehen in `GROSS` und bleiben über Fassungen hinweg gespeichert, ändert sich eine, `G` erhöhen. Die Seite startet immer aus dem Speicher, ohne auf das Netz zu warten. Ohne neue Nummer kommt eine Änderung erst bis zu einer Stunde später an.
 4. **Gespeicherte Daten nie unbrauchbar machen.** Sammlungen und Felder nicht umbenennen oder anders deuten. Neue Felder müssen fehlen dürfen. Die Zahl hinter einer Sammlung in `S` (`js/kern/store.js`) nie ändern.
 5. **Kein Build-Schritt**, kein npm, kein Framework außer dem mitgelieferten Preact. Neue Bibliotheken nur, wenn nötig, dann mit Lizenz in `js/lib/`. Der Hinweis auf homr in den Einstellungen unter „Konto und Daten“ muss bleiben (AGPL-3.0).
 6. **Nur kostenlose Dienste.**

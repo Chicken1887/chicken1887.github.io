@@ -4,7 +4,7 @@ import { html, Icon, Knopf, Karte, Leer, Stand, Sicher, dialog, toast, cx, pl, z
 import { liste, hole, setze, aendere, wert, setWert, abgleich } from '../kern/store.js';
 import { heute, plus, montag, fmt, lang, relativ, abstand, minuten, uhr, iso, useTakt } from '../kern/zeit.js';
 import { abf } from '../kern/quellen.js';
-import { stunden, schultag, busFenster, fach, summeProTag } from '../kern/plan.js';
+import { stunden, schultag, busFenster, fach, summeProTag, planBekannt } from '../kern/plan.js';
 import { lage, schlafplan } from '../kern/gesund.js';
 import { konto } from '../kern/konto.js';
 import { ki, vorlesen } from '../kern/ki.js';
@@ -30,12 +30,13 @@ export function Blick({ kal, w, d, P }) {
   const termin = (tag) => { const e = kal.tag(tag, { stunden: false }).find((x) => x.von && !x.ganz && x.art !== 'aufgabe' && (tag !== h || minuten(x.von) > m)); if (e) Z(tag === h ? 'Als Nächstes' : 'Morgen', um(e.von), kw_(e.t, 30), e.art === 'spiel' ? ['sport', 'fussball'] : ['heute', 'kalender']); return !!e; };
   const schlaf = () => { const x = lage().find((y) => y.k === 'schlaf' && y.tag === h); if (x) Z('Schlaf', `${zahl(x.v, 1)} h`, x.stufe ? (x.q > 0 ? 'mehr als sonst' : 'weniger als sonst') : 'wie sonst', ['sport'], x.art === 'schlecht' ? 'warn' : ''); return !!x; };
   const pruefung = () => { for (let i = 0; i < 15; i++) { const t = plus(h, i), e = kal.tag(t).find((x) => x.art === 'pruefung'); if (e) { Z(i ? 'Prüfung' : 'Heute', i < 7 ? hoch(relativ(t)).replace(/^(..).*tag$/, '$1.').replace('Mittwoch', 'Mi.') : fmt(t, { day: 'numeric', month: 'numeric' }), kw_(e.t, 26), ['schule'], i < 3 ? 'warn' : ''); return true; } } return false; };
+  const keinPlan = () => !wert('ohnePlan') && Z('Schule', kal.untis?.laedt ? '…' : '?', kal.untis?.laedt ? 'lädt' : wert('untis', '') ? 'WebUntis antwortet nicht' : 'Stundenplan fehlt', ['schule', 'stundenplan']);
   const naechste = () => { const s = schultag(kal, d); return s && abstand(s.tag) > 0 && schule(s.tag); };
   if (P.k === 'morgen' && !P.frei) { bus(); wetter(h, d.getHours()); schule(h); if (K.length < 3) termin(h); }
-  else if (P.k === 'morgen') { termin(h) || Z('Heute', 'Frei', kal.tag(h).find((e) => e.art === 'frei')?.t || 'nichts mit Uhrzeit', ['heute', 'kalender']); wetter(h, d.getHours()); schlaf() || pruefung() || naechste(); }
+  else if (P.k === 'morgen') { termin(h); if (!P.weiss) keinPlan(); else if (!K.length) Z('Heute', 'Frei', kal.tag(h).find((e) => e.art === 'frei')?.t || 'nichts mit Uhrzeit', ['heute', 'kalender']); wetter(h, d.getHours()); schlaf() || pruefung() || naechste(); }
   else if (P.k === 'schule') { const a = P.S.find((s) => minuten(s.von) <= m && minuten(s.bis) > m), n = P.S.find((s) => minuten(s.von) > m); if (n) Z(a ? 'Danach' : 'Gleich', kw_(fach(n.fach)?.kurz || n.t, 9), `${um(n.von)}${n.raum ? `, Raum ${n.raum}` : ''}`, ['schule', 'stundenplan'], n.status ? 'warn' : ''); else if (a) Z('Jetzt', kw_(fach(a.fach)?.kurz || a.t, 9), `bis ${um(a.bis)}${a.raum ? `, Raum ${a.raum}` : ''}`, ['schule', 'stundenplan']); Z('Schulschluss', um(P.S.reduce((x, s) => (minuten(s.bis) > minuten(x) ? s.bis : x), '00:00')), 'laut Stundenplan', ['schule', 'stundenplan']); if (f) bus(); wetter(h, d.getHours()); }
   else if (P.k === 'nachmittag') { if (f) bus(); termin(h); wetter(h, d.getHours()); const po = liste('post').filter((x) => x.g === 'antworten' && !x.ok).length; if (po) Z('Mails', String(po), po === 1 ? 'wartet auf Antwort' : 'warten auf Antwort', ['heute', 'post']); pruefung(); naechste(); }
-  else { const t = P.next; schule(t) || termin(t) || Z('Morgen', 'Frei', 'keine Schule', ['heute', 'kalender']); wetter(t, 6); const p = lage().length ? schlafplan(kal) : null; if (p) Z('Ins Bett', um(p.bett), `${zahl(p.ziel, 1)} h Schlaf`, ['sport']); const e = stunden(t, kal.untis, kal.fer).find((s) => s.status !== 'entfall'), b = e && schulbus(t, e.von); if (b) Z(`Bus ${b.f.linie}`, um(b.q), 'morgen, laut Plan', ['heute', 'bus']); pruefung(); }
+  else { const t = P.next; if (!planBekannt(kal, t)) { keinPlan(); termin(t); } else schule(t) || termin(t) || Z('Morgen', 'Frei', 'keine Schule', ['heute', 'kalender']); wetter(t, 6); const p = lage().length ? schlafplan(kal) : null; if (p) Z('Ins Bett', um(p.bett), `${zahl(p.ziel, 1)} h Schlaf`, ['sport']); const e = stunden(t, kal.untis, kal.fer).find((s) => s.status !== 'entfall'), b = e && schulbus(t, e.von); if (b) Z(`Bus ${b.f.linie}`, um(b.q), 'morgen, laut Plan', ['heute', 'bus']); pruefung(); }
   return K.length > 0 && html`<div class="blickz">${K.map((x) => html`<button type="button" class=${x.art} key=${x.n} onClick=${() => gehe(...x.ziel)}><span>${x.n}</span><b class=${x.t.length > 6 ? 'lang' : ''}>${x.t}</b><small>${x.x}</small></button>`)}</div>`;
 }
 
@@ -44,7 +45,7 @@ const offen = Date.now();
 /* fertig: nichts lädt mehr, was im Bericht stehen soll */
 const geladen = (kal, w, g) => (!kal.untis.laedt && !w.laedt && !kal.fer.laedt && !g?.l) || Date.now() - offen > 25000;
 export function Bericht({ kal, w, d, P, g }) {
-  const [l, sl] = useState(false), [f, sf] = useState(''), b = berichtVon(kal, w, P), L = saetze(kal, w, d, P), t = b?.text || geraetText(L), an = wert('jarvisAuto', true) && !!konto(), da = geladen(kal, w, g) && bereit(offen);
+  const [l, sl] = useState(false), [f, sf] = useState(''), b = berichtVon(kal, w, P), L = saetze(kal, w, d, P), t = b?.text || geraetText(L, P), an = wert('jarvisAuto', true) && !!konto(), da = geladen(kal, w, g) && bereit(offen);
   const los = async (zwang) => { sl(true); sf(''); try { await schreibBericht(kal, w, P, zwang); } catch (e) { if (zwang) sf(e?.msg || 'Gerade hat keine KI geantwortet.'); } sl(false); };
   useEffect(() => { if (!an || b || !da || l || document.hidden) return; const t = setTimeout(los, 600); return () => clearTimeout(t); }, [an, !!b, da, P.k, Math.floor(d / 3e5)]);
   return html`<section class="karte lage"><div class="reihe zw"><h3>${GRUSS[P.k]}</h3><div class="reihe eng"><button type="button" class="zahnrad" aria-label="Vorlesen" title="Vorlesen" onClick=${() => vorlesen(t)}><${Icon} n="volume-2" g=${18} /></button>${konto() && html`<button type="button" class="zahnrad" aria-label="Lagebericht neu schreiben" title="Neu schreiben" disabled=${l} onClick=${() => los(true)}><${Icon} n="refresh-cw" g=${18} /></button>`}</div></div>
@@ -73,7 +74,7 @@ export function Frage() { const q = frage(); return q && html`<section class="ka
 /* ---------- Was ansteht ---------- */
 export function Wichtig({ kal, w, d, P }) {
   const [alle, s] = useState(false), M = meldungen(kal, w, d, P), l = alle ? M : M.slice(0, 4);
-  return html`<${Karte} titel="Was ansteht" i="target" class="farbig wichtig">${l.length ? html`<div class="liste">${l.map((x) => html`<button type="button" class=${cx('zeile', x.art)} key=${x.t} onClick=${() => gehe(...x.ziel)}><${Icon} n=${x.i} /><div><b>${x.t}</b>${x.x && html`<small>${x.x}</small>`}</div></button>`)}</div>` : html`<p>Alles wie geplant. Keine Änderungen, keine Prüfung in Sicht.</p>`}${M.length > 4 && html`<${Knopf} art="klein still" onClick=${() => s(!alle)}>${alle ? 'Weniger' : `${M.length - 4} weitere`}<//>`}<//>`;
+  return html`<${Karte} titel="Was ansteht" i="target" class="farbig wichtig">${l.length ? html`<div class="liste">${l.map((x) => html`<button type="button" class=${cx('zeile', x.art)} key=${x.t} onClick=${() => gehe(...x.ziel)}><${Icon} n=${x.i} /><div><b>${x.t}</b>${x.x && html`<small>${x.x}</small>`}</div></button>`)}</div>` : html`<p>${P.weiss ? 'Alles wie geplant. Keine Änderungen, keine Prüfung in Sicht.' : 'In deinem Kalender steht gerade nichts.'}</p>`}${M.length > 4 && html`<${Knopf} art="klein still" onClick=${() => s(!alle)}>${alle ? 'Weniger' : `${M.length - 4} weitere`}<//>`}<//>`;
 }
 
 /* ---------- Mails ---------- */

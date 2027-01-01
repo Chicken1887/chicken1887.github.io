@@ -21,12 +21,14 @@ const melden = () => { if (geplant) return; geplant = true; queueMicrotask(() =>
 /* ---------- Lesen und Schreiben ---------- */
 export const liste = (k) => [...db.get(k).values()].filter((x) => !x.weg);
 export const hole = (k, id) => { const x = db.get(k).get(id); return x && !x.weg ? x : null; };
+/* Geht die Uhr des anderen Geräts vor, zählt die spätere Änderung trotzdem */
+const neuer = (k, id) => Math.max(Date.now(), (db.get(k).get(id)?.u || 0) + 1);
 export function setze(k, x) {
-  const n = { ...x, id: x.id || uid(), u: Date.now() }; delete n.weg;
+  const n = { ...x, id: x.id || uid() }; n.u = neuer(k, n.id); delete n.weg;
   db.get(k).set(n.id, n); geaendert(k, n.id); return n;
 }
 export const aendere = (k, id, teil) => { const x = hole(k, id); return x && setze(k, { ...x, ...teil }); };
-export function loesche(k, id) { if (!db.get(k).has(id)) return; db.get(k).set(id, { id, u: Date.now(), weg: 1 }); geaendert(k, id); }
+export function loesche(k, id) { if (!db.get(k).has(id)) return; db.get(k).set(id, { id, u: neuer(k, id), weg: 1 }); geaendert(k, id); }
 export const wert = (k, sonst) => hole('ein', k)?.v ?? sonst;
 export const setWert = (k, v) => setze('ein', { id: k, v });
 export function useStore() { const [, s] = useState(0); useEffect(() => { const f = () => s((x) => x + 1); hoerer.add(f); return () => hoerer.delete(f); }, []); }
@@ -45,15 +47,17 @@ let ab = { wem: '', srv: '', stand: {}, offen: {} };
 try { ab = { ...ab, ...JSON.parse(localStorage.getItem(MS)) }; } catch {}
 /* Kommt eine Sammlung dazu, einmal alles neu ansehen: Eine ältere Fassung der Seite hat ihre Dokumente vielleicht schon übergangen */
 const SAMML = Object.keys(S).length; if (ab.samml !== SAMML) { ab.srv = ''; ab.samml = SAMML; }
-const merkAb = () => { try { localStorage.setItem(MS, JSON.stringify(ab)); } catch {} };
+/* Was schon im Konto steht, darf sich die Seite nur merken, wenn es auch auf dem Gerät gespeichert ist. Sonst überschreibt sie beim nächsten Mal das Konto mit weniger */
+const merkAb = () => { try { localStorage.setItem(MS, JSON.stringify(idbOk ? ab : { ...ab, srv: '', stand: {} })); } catch {} };
 const kanal = 'BroadcastChannel' in self ? new BroadcastChannel('tagwerk') : null;
 
-const zuSpeichern = new Set(); let spT = 0;
-function geaendert(k, id) { const d = docVon(k, id); zuSpeichern.add(d); ab.offen[d] = (ab.offen[d] || 0) + 1; clearTimeout(spT); spT = setTimeout(sichern, 250); melden(); bald(); }
+const zuSpeichern = new Set(); let spT = 0, spZ = 0;
+/* Die erste Änderung kommt sofort auf das Gerät, erst beim Tippen wird gesammelt */
+function geaendert(k, id) { const d = docVon(k, id); zuSpeichern.add(d); ab.offen[d] = (ab.offen[d] || 0) + 1; clearTimeout(spT); spT = setTimeout(sichern, Date.now() - spZ > 500 ? 0 : 250); melden(); bald(); }
 export async function sichern() {
-  clearTimeout(spT); const l = [...zuSpeichern]; zuSpeichern.clear(); merkAb();
-  try { await tu('docs', (s) => { l.forEach((d) => s.put(inhalt(d), d)); }); idbOk = true; } catch { idbOk = false; l.forEach((d) => zuSpeichern.add(d)); melden(); }
-  kanal?.postMessage(l);
+  clearTimeout(spT); spZ = Date.now(); const l = [...zuSpeichern], vor = idbOk; zuSpeichern.clear(); merkAb();
+  try { await tu('docs', (s) => { l.forEach((d) => s.put(inhalt(d), d)); }); idbOk = !!idb; } catch { idbOk = false; l.forEach((d) => zuSpeichern.add(d)); melden(); }
+  if (idbOk !== vor) merkAb(); kanal?.postMessage(l);
 }
 addEventListener('pagehide', () => { if (zuSpeichern.size) sichern(); });
 function mischen(items) {      // übernimmt neuere Einträge, meldet, ob die eigene Fassung etwas Neueres hat
@@ -65,12 +69,15 @@ const mitDoc = (doc, l) => (Array.isArray(l) ? l.map((x) => ({ ...x, __d: doc })
 kanal && (kanal.onmessage = async (e) => { for (const d of e.data) if (teile(d)) mischen(mitDoc(d, await tu('docs', (s) => s.get(d), 'readonly').catch(() => null))); melden(); });
 
 export async function starten() {
-  idb = await oeffnen(); idbOk = !!idb; geladen = !idb;
+  idb = await oeffnen(); idbOk = !!idb; geladen = !idb; const da = new Set();
+  /* Fehlt etwas auf dem Gerät, das im Konto steht, erst alles neu holen. Vorher wird nichts geschrieben */
+  const vonVorn = () => { ab.srv = ''; ab.stand = {}; };
+  if (!idb) vonVorn();
   if (idb) {
     /* Anhänge können viele Megabyte haben. Sie kommen erst, wenn die Seite schon steht */
-    const D = `${VOR}dateien-`, lade = async (r) => { const [ks, vs] = await Promise.all([tu('docs', (s) => s.getAllKeys(r), 'readonly'), tu('docs', (s) => s.getAll(r), 'readonly')]).catch(() => [[], []]); (ks || []).forEach((d, i) => teile(d) && mischen(mitDoc(d, vs[i]))); };
+    const D = `${VOR}dateien-`, lade = async (r) => { const [ks, vs] = await Promise.all([tu('docs', (s) => s.getAllKeys(r), 'readonly'), tu('docs', (s) => s.getAll(r), 'readonly')]).catch(() => [[], []]); (ks || []).forEach((d, i) => { da.add(d); if (teile(d)) mischen(mitDoc(d, vs[i])); }); };
     await Promise.all([lade(IDBKeyRange.upperBound(D, true)), lade(IDBKeyRange.lowerBound(`${D}\uffff`))]);
-    const rest = lade(IDBKeyRange.bound(D, `${D}\uffff`)).then(() => { geladen = true; melden(); bald(100); }); if (konto() && !ab.wem) await rest;
+    const rest = lade(IDBKeyRange.bound(D, `${D}\uffff`)).then(() => { if (Object.keys(ab.stand).some((d) => teile(d) && !da.has(d))) vonVorn(); geladen = true; melden(); bald(100); }); if (konto() && !ab.wem) await rest;
     navigator.storage?.persist?.().catch?.(() => {});
   }
   if (konto()) { await wechsel(konto()); bald(300); }
@@ -82,16 +89,17 @@ export async function starten() {
 }
 
 /* ---------- Abgleich ---------- */
-export const abgleich = { zustand: '', zeit: 0, alt: [] };   // zustand: '', 'laeuft', 'offline', 'fehler', 'login'
+export const abgleich = { zustand: '', zeit: 0, alt: [], zuGross: 0 };   // zustand: '', 'laeuft', 'offline', 'fehler', 'login'
 export const geraetOk = () => idbOk;
 async function wechsel(k) {
   if (!k) return;                                  // abgemeldet: Daten räumt leeren() weg
   if (ab.wem && ab.wem !== k.uid) await leeren();
   if (!ab.wem) { ab = { wem: k.uid, srv: '', stand: {}, offen: {}, samml: SAMML }; for (const [n, m] of db) for (const id of m.keys()) ab.offen[docVon(n, id)] = 1; merkAb(); }
 }
-export async function leeren() { for (const m of db.values()) m.clear(); ab = { wem: '', srv: '', stand: {}, offen: {}, samml: SAMML }; merkAb(); zuSpeichern.clear(); await tu('docs', (s) => s.clear()).catch(() => {}); await tu('cache', (s) => s.delete(IDBKeyRange.bound('blatt:', 'blatt:\uffff'))).catch(() => {}); await cacheWeg('post'); abgleich.alt = []; melden(); }
+export async function leeren() { for (const m of db.values()) m.clear(); ab = { wem: '', srv: '', stand: {}, offen: {}, samml: SAMML }; merkAb(); zuSpeichern.clear(); await tu('docs', (s) => s.clear()).catch(() => {}); await tu('cache', (s) => s.clear()).catch(() => {}); for (const k of ['tagwerk.nutzung', 'tagwerk.standort']) try { localStorage.removeItem(k); } catch {} abgleich.alt = []; zuGross.clear(); abgleich.zuGross = 0; melden(); }
 export const offen = () => Object.keys(ab.offen).length;
 
+const zuGross = new Map();                         // Dokumente über 1 MB: sie bleiben offen, bis sie wieder passen
 let abT = 0, laeuft = false, nochmal = false, geladen = false;      // vor dem Laden aller Anhänge kein Abgleich, sonst gingen leere Dokumente ins Konto
 function bald(ms = 1800) { if (!konto()) return; clearTimeout(abT); abT = setTimeout(abgleichen, ms); }
 const zust = (z) => { if (abgleich.zustand !== z) { abgleich.zustand = z; melden(); } };
@@ -99,33 +107,34 @@ export async function abgleichen() {
   if (!konto() || ab.wem !== konto().uid || !geladen) return;
   if (laeuft) { nochmal = true; return; }
   laeuft = true; nochmal = false; clearTimeout(abT); const wem = ab.wem;
-  if (offen() || !ab.srv) zust('laeuft');
+  if (offen() > zuGross.size || !ab.srv) zust('laeuft');
   try {
     for (let n = 0; n < 4; n++) {
       const l = await aenderungen(ab.srv); if (ab.wem !== wem) return;
-      let neu = false;
+      let bis = ab.srv; const S2 = {}, alt = Date.now() - 90 * 864e5;
       for (const d of l) {
-        if (d.srv > ab.srv) ab.srv = d.srv;
+        if (d.srv > bis) bis = d.srv;
         if (d.id.startsWith('tf-')) continue;      // gehört zur Seite der Freunde
         if (!teile(d.id)) { if (!d.weg && d.json) abgleich.alt = [...abgleich.alt.filter((x) => x.id !== d.id), { id: d.id, json: d.json }]; continue; }
         if (ab.stand[d.id] === d.stand) continue;
-        ab.stand[d.id] = d.stand; let x = []; try { x = JSON.parse(d.json).i || []; } catch {}
-        if (mischen(mitDoc(d.id, x))) { neu = true; zuSpeichern.add(d.id); }
+        S2[d.id] = d.stand; zuSpeichern.add(d.id); let x = []; try { x = JSON.parse(d.json).i || []; } catch {}
+        mischen(mitDoc(d.id, x));
         const fern = new Map(x.map((y) => [y.id, y.u || 0]));
-        if (inhalt(d.id).some((y) => (y.u || 0) > (fern.get(y.id) ?? -1))) ab.offen[d.id] ||= 1;
+        if (inhalt(d.id).some((y) => (fern.has(y.id) || !y.weg || y.u > alt) && (y.u || 0) > (fern.get(y.id) ?? -1))) ab.offen[d.id] ||= 1;      // alte Löschmarken stehen nicht mehr im Konto
       }
-      if (neu) { sichern(); melden(); }
-      merkAb();
+      if (Object.keys(S2).length) { await sichern(); if (ab.wem !== wem) return; melden(); }
+      Object.assign(ab.stand, S2); ab.srv = bis; merkAb();
       let krach = false;
       for (const id of Object.keys(ab.offen)) {
-        const v = ab.offen[id], alt = Date.now() - 90 * 864e5;
+        if (zuSpeichern.size) await sichern(); const v = ab.offen[id]; if (zuGross.get(id) === v) continue;
         const json = JSON.stringify({ i: inhalt(id).filter((x) => !x.weg || x.u > alt) });
-        if (new Blob([json]).size > 1000000) { delete ab.offen[id]; abgleich.zuGross = true; continue; }
+        if (new Blob([json]).size > 1000000) { zuGross.set(id, v); continue; }
+        zuGross.delete(id);
         try { ab.stand[id] = await schreiben(id, json, ab.stand[id]); if (ab.wem !== wem) return; if (ab.offen[id] === v) delete ab.offen[id]; merkAb(); } catch (e) { if (!['FAILED_PRECONDITION', 'ALREADY_EXISTS'].includes(e.st)) throw e; krach = true; delete ab.stand[id]; }
       }
       if (!krach) break; ab.srv = '';
     }
-    abgleich.zeit = Date.now(); zust('');
+    abgleich.zuGross = zuGross.size; abgleich.zeit = Date.now(); zust('');
   } catch (e) { zust(e?.code === 'login' ? 'login' : e?.code === 'offline' ? 'offline' : 'fehler'); } finally { laeuft = false; if (nochmal) bald(400); }
 }
 

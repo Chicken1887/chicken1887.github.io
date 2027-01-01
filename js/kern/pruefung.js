@@ -32,7 +32,7 @@ export async function pruefen() {
   else neu('worker', 'Cloudflare-Worker', 'gut', `Version ${st.version} läuft`, VERB);
   if (!an) neu('konto', 'Konto', 'aus', 'Du benutzt Tagwerk ohne Anmeldung.', ['einstellungen', 'daten']);
   else if (abgleich.zustand === 'login') neu('konto', 'Konto', 'fehler', 'Deine Anmeldung ist abgelaufen. Melde dich neu an.', ['einstellungen', 'daten']);
-  else if (abgleich.zustand === 'fehler' || abgleich.zuGross) neu('konto', 'Konto und Sicherung', 'warn', abgleich.zuGross ? 'Ein Teil deiner Daten ist zu groß für die Sicherung.' : 'Der Abgleich klemmt gerade.', ['einstellungen', 'daten']);
+  else if (abgleich.zustand === 'fehler' || abgleich.zuGross) neu('konto', 'Konto und Sicherung', 'warn', abgleich.zuGross ? 'Ein Teil deiner Daten ist zu groß für das Konto und liegt nur auf diesem Gerät.' : 'Der Abgleich klemmt gerade.', ['einstellungen', 'daten']);
   else neu('konto', 'Konto und Sicherung', 'gut', 'Alles gesichert', ['einstellungen', 'daten']);
   if (!geraetOk()) neu('speicher', 'Speicher auf diesem Gerät', 'fehler', 'Dieser Browser speichert gerade nichts dauerhaft.');
   if (an && st.version >= 5 && st.erlaubt) arbeit.push(workerRuf('pruefung', { ab: letzte() > bericht.zeit ? letzte() : Date.now() - 6e4 }, { ms: 60000 }).then((r) => { r.punkte.forEach((p) => P.push({ ...p, ziel: VERB })); if (!st.push) neu('nacht', 'Prüfung bei geschlossener Seite', 'aus', 'Braucht KV und Cron im Worker, die Schritte stehen bei den Mitteilungen.', VERB); }).catch((e) => neu('schluessel', 'Schlüssel im Worker', 'warn', e?.msg || 'Die Prüfung ist fehlgeschlagen.', VERB)));
