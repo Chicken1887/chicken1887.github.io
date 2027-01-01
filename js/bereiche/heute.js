@@ -1,26 +1,24 @@
 /* Bereich 1: Heute */
 import { html, Icon, Knopf, Karte, Leer, Segment, Feld, Wahl, Schalter, Stand, Sicher, Text, dialog, toast, cx, pl, zahl, useState, useEffect, useRef, useBreite, Balken, skript, speichern, FARBEN, standZeit } from '../kern/ui.js';
-import { liste, hole, setze, aendere, loesche, wert, setWert, uid } from '../kern/store.js';
+import { liste, hole, setze, aendere, loesche, wert, setWert, uid, abgleich } from '../kern/store.js';
 import { heute, plus, plusMonat, wtag, montag, fmt, lang, relativ, abstand, minuten, ausMinuten, uhr, datum, TG, TAGE, useTakt, iso, kw } from '../kern/zeit.js';
 import { useQuelle, wetter, wcode, abfahrten, abf, haltSuche, stoerungen, nachrichten, wikiTag, ortSuche, bfvId, feed } from '../kern/quellen.js';
-import { schultag, sportart, useKalender, busFenster, passt, fach, fachFarbe, ARTEN, stunden, serie } from '../kern/plan.js';
-import { lage, form, schlafplan, useGarmin, useBericht } from '../kern/gesund.js';
+import { schultag, useKalender, busFenster, passt, fach, fachFarbe, ARTEN, stunden, serie } from '../kern/plan.js';
+import { lage, useGarmin, useBericht } from '../kern/gesund.js';
 import { worker } from '../kern/ki.js';
 import { KiHilfe, Leser } from '../assistent.js';
 import { Kopf } from '../app.js';
 import { opt, setOpt, Zahnrad, Auswahl, KartenWahl, AnpassenKnopf } from '../kern/anpassen.js';
-import { standortAn, useStandort, useWetterOrt, ortWaehlen, useNahe, nahLinie } from '../kern/standort.js';
+import { standortAn, useStandort, useWetterOrt, useWetter, ortWaehlen, useNahe, nahLinie } from '../kern/standort.js';
 import { Weiter } from './weiter.js';
+import { Blick, Bericht, Eines, Frage, Wichtig, PostKarte, PostSeite, Bereiche, Wissen, Auswertung } from './lage.js';
+import { phase, ORDNUNG, kleidung, regenSatz } from '../kern/jarvis.js';
+import { postAn } from '../kern/post.js';
+import { konto } from '../kern/konto.js';
 import { TerminDialog } from './termin.js';
 import { aufgabeDialog } from './aufgaben.js';
 
-export const useWetter = () => { const o = useWetterOrt(), q = useQuelle(o ? `wetter:${o.lat},${o.lon}` : null, () => wetter(o), { alle: 900, titel: 'Wetter' }); return { ...q, d: jetzigesWetter(q) }; };
-/* Ist der Wetterdienst nicht erreichbar, gilt die gespeicherte Vorhersage für die jetzige Stunde, nicht der alte Messwert */
-function jetzigesWetter({ d: w, zeit }) {
-  if (!w) return w; const t = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' }).replace(' ', 'T'), W = { ...w, warnungen: w.warnungen.filter((x) => !x.b || +new Date(x.b) > Date.now()) }; if (Date.now() - zeit < 3e6) return W;
-  const h = w.hourly, i = h.time.findIndex((x) => x.slice(0, 13) === t.slice(0, 13)), j = w.daily.time.indexOf(t.slice(0, 10)), k = w.minutely_15?.time.findIndex((x) => x > t.slice(0, 16)); if (i < 0 || j < 0) return null;
-  return { ...W, alt: zeit, current: { ...w.current, time: h.time[i], temperature_2m: h.temperature_2m[i], weather_code: h.weather_code[i], is_day: h.is_day[i], apparent_temperature: null }, daily: Object.fromEntries(Object.entries(w.daily).map(([n, l]) => [n, l.slice(j)])), minutely_15: k >= 0 ? { time: w.minutely_15.time.slice(k), precipitation: w.minutely_15.precipitation.slice(k) } : null };
-}
+export { useWetter };
 const gehe = (...a) => globalThis.tagwerk.gehe(...a);
 const farbeVon = (e) => e.farbe || { spiel: '#93c49e', training: '#93c49e', video: '#b7a0dd', termin: '#8fbfe0', geburtstag: '#e6a5c0', aufgabe: '#e8c25a', pruefung: '#e79a83', frei: '#c4b48c', musik: '#f0b3a3', lernen: '#e8c25a' }[e.art] || '#a3b1c2';
 
@@ -28,12 +26,6 @@ const farbeVon = (e) => e.farbe || { spiel: '#93c49e', training: '#93c49e', vide
 function Tagesleiste({ kal, w, d }) {
   const m = d.getHours() * 60 + d.getMinutes(), auf = w ? minuten(w.daily.sunrise[0].slice(11)) : 470, unter = w ? minuten(w.daily.sunset[0].slice(11)) : 990, A = 330, E = 1410, X = (t) => (100 * (Math.min(E, Math.max(A, t)) - A)) / (E - A), l = kal.tag(heute()).filter((e) => !e.ganz && e.von);
   return html`<div class="tagl" role="img" aria-label=${`Sonnenaufgang ${ausMinuten(auf)}, Sonnenuntergang ${ausMinuten(unter)}. ${l.length ? pl(l.length, 'Eintrag', 'Einträge') + ' heute.' : 'Heute nichts mit Uhrzeit.'}`}><div><i class="hell" style=${`left:${X(auf)}%;width:${X(unter) - X(auf)}%`}></i>${l.map((e) => { const a = X(minuten(e.von)), z = X(minuten(e.bis || ausMinuten(minuten(e.von) + 45))); return html`<i key=${e.id} class=${e.status === 'entfall' ? 'aus' : ''} title=${`${e.von} ${e.t}`} style=${`--p:${farbeVon(e)};left:${a}%;width:calc(${Math.max(1, z - a)}% - 1.5px)`}></i>`; })}${m >= A && m <= E && html`<u style=${`left:${X(m)}%`}></u>`}</div><p>${[6, 9, 12, 15, 18, 21].map((h) => html`<span style=${`left:${X(h * 60)}%`}>${h}</span>`)}</p></div>`;
-}
-function Jetzt({ kal, d }) {
-  const m = d.getHours() * 60 + d.getMinutes(), l = kal.tag(heute()).filter((e) => !e.ganz && e.von && e.status !== 'entfall'), an = l.find((e) => minuten(e.von) <= m && minuten(e.bis || ausMinuten(minuten(e.von) + 45)) > m), n = l.find((e) => minuten(e.von) > m), frei = kal.tag(heute()).find((e) => e.art === 'frei');
-  const in_ = (z) => { const q = minuten(z) - m; return q < 60 ? `in ${q} Min.` : `um ${z}`; };
-  if (!an && !n) { const mo = kal.tag(plus(heute(), 1)).find((e) => !e.ganz && e.status !== 'entfall'); return html`<p class="mittel">${frei ? frei.t : l.length ? 'Für heute war’s das.' : 'Heute ist nichts mit Uhrzeit geplant.'}</p><p>${mo ? `Morgen ab ${mo.von}: ${mo.t}` : ''}</p>`; }
-  return html`<p class="mittel">${an ? `Jetzt: ${an.t}` : `${n.t} ${in_(n.von)}`}</p><p>${an ? `bis ${an.bis || '…'}${an.raum ? `, Raum ${an.raum}` : ''}${n ? `, danach ${n.t}` : ''}` : [minuten(n.von) - m < 60 && `${n.von} Uhr`, n.raum && `Raum ${n.raum}`, n.ort].filter(Boolean).join(', ')}</p>`;
 }
 
 /* ---------- Bus ---------- */
@@ -110,8 +102,6 @@ function Bus({ d, kal }) {
 }
 
 /* ---------- Wetter ---------- */
-const kleidung = (w) => { const c = w.current, h = w.hourly, i = h.time.findIndex((t) => t.slice(0, 13) === c.time.slice(0, 13)), n = h.precipitation_probability.slice(i, i + 9), t = Math.min(...h.temperature_2m.slice(i, i + 9)), r = Math.max(...n) >= 45; return `${t < 3 ? 'Winterjacke, Mütze' : t < 10 ? 'Warme Jacke' : t < 16 ? 'Leichte Jacke' : t < 21 ? 'Pullover reicht' : 'T-Shirt-Wetter'}${r ? (t < 1 ? ', Schnee oder Glätte möglich' : ', Regenschirm') : ''}`; };
-const regenSatz = (w) => { const r = w.minutely_15; if (!r) return ''; const N = w.current.temperature_2m < 0.5 ? 'Schnee' : 'Regen'; const p = r.precipitation, z = p.findIndex((x) => x > 0.05); if (p[0] > 0.05) { const e = p.findIndex((x) => x <= 0.05); return e < 0 ? 'Es bleibt die nächsten Stunden nass.' : `${N} bis etwa ${r.time[e].slice(11)}.`; } return z < 0 ? 'In den nächsten 3 Stunden trocken.' : `${N} ab etwa ${r.time[z].slice(11)}.`; };
 const Stunden = ({ w, n = 24 }) => { const h = w.hourly, i = Math.max(0, h.time.findIndex((t) => t.slice(0, 13) === w.current.time.slice(0, 13))); return html`<div class="stundenr">${h.time.slice(i, i + n).map((t, k) => { const j = i + k, c = wcode(h.weather_code[j], h.is_day[j]); return html`<div key=${t}><small>${k ? t.slice(11, 13) : 'Jetzt'}</small><${Icon} n=${c.i} g=${24} /><b>${Math.round(h.temperature_2m[j])}°</b><small class="nass">${h.precipitation_probability[j] >= 15 ? h.precipitation_probability[j] + ' %' : ''}</small></div>`; })}</div>`; };
 function OrtWahl({ dann }) {
   const [s, ss] = useState(''), [l, sl] = useState([]);
@@ -174,33 +164,16 @@ function Plan({ kal, d = new Date() }) {
     <div class="reihe"><${Knopf} art="klein" i="plus" onClick=${() => dialog('Neuer Termin', TerminDialog, { p: { tag: woche ? heute() : t } })}>Termin<//>${leer && html`<${Knopf} art="klein" i="graduation-cap" onClick=${() => (worker.stand?.untis ? gehe('einstellungen', 'verbindungen') : gehe('schule', 'stundenplan'))}>Stundenplan<//>`}${un && html`<${Stand} q=${kal.untis} />`}</div><//>`;
 }
 function Geburtstage() { const l = liste('termine').filter((t) => t.art === 'geburtstag').map((t) => { const y = +heute().slice(0, 4), md = t.tag.slice(4); const n = y + md >= heute() ? y + md : y + 1 + md; return { ...t, n }; }).sort((a, b) => (a.n < b.n ? -1 : 1)).slice(0, 4); return html`<${Karte} titel="Geburtstage" i="cake" rechts=${html`<${Knopf} art="klein nur still" i="plus" aria-label="Geburtstag eintragen" onClick=${() => dialog('Geburtstag', TerminDialog, { p: { art: 'geburtstag', tag: heute() } })} />`}>${l.length ? html`<div class="liste">${l.map((t) => html`<button type="button" class="zeile" onClick=${() => dialog('Geburtstag', TerminDialog, { p: { x: hole('termine', t.id) } })}><div><b>${t.t}</b><small>${fmt(t.n, { day: 'numeric', month: 'long' })}${t.jahr ? `, wird ${+t.n.slice(0, 4) - t.jahr}` : ''}</small></div><span class=${cx('chip', abstand(t.n) < 8 && 'fett')}>${relativ(t.n)}</span></button>`)}</div>` : html`<p class="leise">Noch keine Geburtstage eingetragen.</p>`}<//>`; }
-/* ---------- Das Wichtigste: nur was heute anders ist oder bald kommt. Rechnet auf dem Gerät ---------- */
-const hoch = (t) => t[0].toUpperCase() + t.slice(1);
-function wichtiges(kal, w, d) {
-  const o = [], h = heute(), m = d.getHours() * 60 + d.getMinutes(), st = schultag(kal, d), Z = (i, t, x, ziel, art = '') => o.push({ i, t, x, ziel, art });
-  if (st && abstand(st.tag) < 4) {
-    const alle = stunden(st.tag, kal.untis, kal.fer), offen = alle.filter((q) => q.tag !== h || minuten(q.bis) > m), wann = hoch(relativ(st.tag)), e = alle.find((q) => q.status !== 'entfall'), lz = alle.filter((q) => q.status !== 'entfall').at(-1), aus = offen.filter((q) => q.status === 'entfall'), neu = offen.filter((q) => ['neu', 'raum'].includes(q.status));
-    if (e && alle[0].status === 'entfall' && minuten(e.von) > minuten(alle[0].von)) Z('graduation-cap', `${wann} beginnt die Schule erst um ${e.von}`, `${alle[0].t} entfällt`, ['schule'], 'gut'); else if (lz && alle.at(-1).status === 'entfall') Z('graduation-cap', `${wann} ist schon um ${lz.bis} Schluss`, `${alle.at(-1).t} entfällt`, ['schule'], 'gut'); else if (aus.length) Z('graduation-cap', `${wann} entfällt ${[...new Set(aus.map((q) => q.t))].join(' und ')}`, aus.map((q) => `${q.von} bis ${q.bis}`).join(', '), ['schule'], 'gut');
-    if (neu.length) Z('graduation-cap', neu.length === 1 ? `${wann} ${neu[0].status === 'raum' ? `${neu[0].t} in Raum ${neu[0].raum}` : `Vertretung in ${neu[0].t}`}` : `${wann} ${neu.length} Änderungen im Stundenplan`, neu.length === 1 ? `um ${neu[0].von}${neu[0].status === 'neu' && neu[0].raum ? `, Raum ${neu[0].raum}` : ''}` : neu.map((q) => `${q.von} ${q.t}`).join(', '), ['schule', 'stundenplan'], 'warn');
-  }
-  for (let i = 0; i < 9; i++) { const t = plus(h, i), l = kal.tag(t); for (const e of l.filter((x) => x.art === 'pruefung')) Z('file-text', `${e.t} ${relativ(t)}`, e.zusatz && e.zusatz !== 'aus WebUntis' ? e.zusatz : fmt(t), ['schule'], i < 3 ? 'warn' : ''); if (i < 2) for (const e of l.filter((x) => x.art === 'spiel')) Z(sportart() === 'Fußball' ? 'goal' : 'trophy', `${hoch(relativ(t))} Spiel${e.von ? ` um ${e.von}` : ''}`, e.t, ['sport', 'fussball']); if (i < 3) for (const e of l.filter((x) => x.art === 'geburtstag')) Z('cake', `${hoch(relativ(t))} hat ${e.t} Geburtstag`, e.zusatz || '', ['heute', 'kalender']); }
-  const f = form(), b = hole('berichte', h); if (f?.s) Z('heart-pulse', f.t, f.x, ['sport'], 'warn'); else if (b) Z('heart-pulse', b.titel, 'Deine Tagesauswertung', ['sport']);
-  if (m > 1140) { const p = lage().length ? schlafplan(kal) : null; if (p) Z('moon', `Um ${p.bett} ins Bett`, `Dann sind es ${zahl(p.ziel, 1)} Stunden Schlaf bis ${p.auf}`, ['sport']); }
-  if (w.d) { const W = w.d.warnungen[0], R = regenSatz(w.d); if (W) Z('triangle-alert', W.t.replace(/^Amtliche /, ''), 'Deutscher Wetterdienst', ['heute', 'wetter'], 'warn'); if (/ab etwa|bis etwa|nass/.test(R) && m > 330 && m < 1200) Z('umbrella', R.replace(/\.$/, ''), kleidung(w.d), ['heute', 'wetter']); }
-  return o.slice(0, 6);
-}
-function Wichtig({ kal, w, d }) {
-  const l = wichtiges(kal, w, d);
-  return html`<${Karte} titel="Das Wichtigste" i="target" class="farbig wichtig">${l.length ? html`<div class="liste">${l.map((x) => html`<button type="button" class=${cx('zeile', x.art)} key=${x.t} onClick=${() => gehe(...x.ziel)}><${Icon} n=${x.i} /><div><b>${x.t}</b>${x.x && html`<small>${x.x}</small>`}</div></button>`)}</div>` : html`<p>Heute läuft alles wie geplant. Keine Änderungen, keine Prüfung in Sicht.</p>`}<//>`;
-}
-/* Gesundheit auf einen Blick. Holt beim Öffnen Garmin ab */
-function Gesund({ kal }) {
-  const g = useGarmin(), t = useBericht(kal, g), L = lage().filter((x) => ['schlaf', 'hrv', 'ruhepuls', 'bb'].includes(x.k));
+/* Gesundheit auf einen Blick. Die Auswertung des Tages startet einmal von selbst, wenn der Nutzer Werte für die KI freigegeben hat */
+let vonSelbst = '';
+function Gesund({ kal, g }) {
+  const t = useBericht(kal), jetzt = t.an && t.da && !t.b && !t.l && !g.l && wert('jarvisAuto', true) && !!konto() && abgleich.zeit > 0 && new Date().getHours() > 4 && lage().some((x) => x.tag === heute()); useEffect(() => { if (jetzt && vonSelbst !== heute()) { vonSelbst = heute(); t.los(); } }, [jetzt]);
+  const L = lage().filter((x) => ['schlaf', 'hrv', 'ruhepuls', 'bb'].includes(x.k));
   return html`<${Karte} titel="Gesundheit" i="heart-pulse" zu=${() => gehe('sport')}>${L.length ? html`<div class="zahlen">${L.slice(0, 4).map((x) => html`<div key=${x.k}><b>${zahl(x.v, x.s)}</b><span>${x.kurz}${x.k === 'schlaf' ? ' (Std.)' : ''}</span>${x.stufe > 0 && html`<small class=${x.art === 'schlecht' ? 'rot' : 'gut'}>${x.q > 0 ? 'höher' : 'niedriger'} als sonst</small>`}</div>`)}</div>${t.b ? html`<button type="button" class="kikasten" onClick=${() => gehe('sport')}><b>${t.b.titel}</b><span class="klein">${t.b.befund}</span></button>` : t.l ? html`<p class="leise klein">${t.l} deine Tagesauswertung …</p>` : (!t.an || t.da) && html`${t.f && html`<p class="leise klein">${t.f}</p>`}<div class="reihe"><${Knopf} art="klein" i="sparkles" onClick=${() => (t.an ? t.los() : gehe('sport'))}>Heute auswerten<//></div>`}` : html`<p class="leise">${g.l ? 'Holt deine Werte von Garmin …' : g.f || 'Noch keine Messwerte.'}</p>`}<//>`;
 }
 export const useNews = () => useQuelle('news', nachrichten, { alle: 900, titel: 'Nachrichten' });
 const NewsZeile = ({ n, bild = true }) => html`<button type="button" class="zeile news" onClick=${() => dialog(n.t, () => html`<div class="leser">${n.bild && html`<img src=${n.bild} alt="" loading="lazy" />`}${n.art ? html`<${Text} t=${n.art.join('\n\n')} />` : html`<p>${n.x}</p><p class="leise">Den ganzen Text zeigt die Seite, sobald der neue Cloudflare-Worker läuft.</p>`}<p class="leise klein">Quelle: tagesschau.de${n.zeit ? `, ${new Date(n.zeit).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}</p></div>`, { class: 'breitf' })}>${bild && n.bild && html`<img src=${n.bild} alt="" loading="lazy" />`}<div><small>${n.o || ''}</small><b>${n.t}</b></div></button>`;
-const NewsOpt = ({ zu }) => { const o = opt('news'); return html`<${Feld} name="Wie viele Meldungen?"><${Wahl} value=${o.n} onChange=${(e) => setOpt('news', { n: +e.target.value })} optionen=${[2, 4, 6, 10]} /><//><${Schalter} an=${o.bilder} tun=${(x) => setOpt('news', { bilder: x })}>Bilder zeigen<//><p class="leise klein">Eigene Quellen trägst du unter Heute, Nachrichten ein.</p><div class="finfuss"><${Knopf} art="haupt-k" onClick=${() => zu()}>Fertig<//></div>`; };
+const NewsOpt = ({ zu }) => { const o = opt('news'); return html`<${Feld} name="Wie viele Meldungen?"><${Wahl} value=${o.n} onChange=${(e) => setOpt('news', { n: +e.target.value })} optionen=${[2, 4, 6, 10]} /><//><${Schalter} an=${o.bilder} tun=${(x) => setOpt('news', { bilder: x })}>Bilder zeigen<//><p class="leise klein">Eigene Quellen trägst du im Überblick unter News ein.</p><div class="finfuss"><${Knopf} art="haupt-k" onClick=${() => zu()}>Fertig<//></div>`; };
 function NewsKarte() { const q = useNews(), O = opt('news'); return html`<${Karte} titel="Nachrichten" i="newspaper" zu=${() => gehe('heute', 'news')} rechts=${html`<${Zahnrad} name="Nachrichten" tun=${() => dialog('Nachrichten anpassen', NewsOpt)} />`}><div class="liste">${(q.d || []).slice(0, O.n).map((n) => html`<${NewsZeile} n=${n} bild=${O.bilder} key=${n.t} />`)}</div>${!q.d && html`<p class="leise">${q.fehler ? 'Gerade nicht erreichbar.' : 'Lädt …'}</p>`}<//>`; }
 function News() {
   const q = useNews(), w = useQuelle('wikitag:' + heute(), wikiTag, { alle: 21600, titel: 'Wikipedia' }), f = wert('feeds', []), [u, su] = useState(''), fq = useQuelle(f.length ? 'feeds:' + f.map((x) => x.url).join() : null, async () => (await Promise.allSettled(f.map((x) => feed(x.url)))).flatMap((r, i) => (r.status === 'fulfilled' ? r.value.eintraege.slice(0, 8).map((e) => ({ ...e, von: f[i].n || r.value.titel })) : [])).sort((a, b) => new Date(b.zeit) - new Date(a.zeit)), { alle: 1200 }), d = w.d;
@@ -209,25 +182,27 @@ function News() {
     <div class="stapel">${d && html`<${Karte} titel="Artikel des Tages" i="book-open">${d.tfa && html`<button type="button" class="zeile news" onClick=${() => les(d.tfa.titles?.normalized || d.tfa.title)}>${d.tfa.thumbnail && html`<img src=${d.tfa.thumbnail.source} alt="" />`}<div><b>${d.tfa.titles?.normalized || d.tfa.title}</b><small>${(d.tfa.extract || '').slice(0, 150)} …</small></div></button>`}<h4>An diesem Tag</h4><div class="liste">${(d.onthisday || []).slice(0, 5).map((o) => html`<button type="button" class="zeile" onClick=${() => o.pages?.[0] && les(o.pages[0].titles?.normalized || o.pages[0].title)}><b style="width:46px">${o.year}</b><div><small style="color:inherit">${o.text}</small></div></button>`)}</div><h4>Gerade viel gelesen</h4><div class="reihe">${(d.mostread?.articles || []).slice(0, 8).map((a) => html`<button type="button" class="chip" onClick=${() => les(a.titles?.normalized || a.title)}>${a.titles?.normalized || a.title}</button>`)}</div><//>`}
     <${Karte} titel="Eigene Quellen" i="globe" rechts=${f.length > 0 && html`<${Stand} q=${fq} />`}><div class="liste">${(fq.d || []).slice(0, 14).map((e) => html`<button type="button" class="zeile" onClick=${() => dialog(e.t, () => html`<p class="pre">${e.x}</p><a class="knopf" href=${/^https?:/.test(e.url) ? e.url : '#'} target="_blank" rel="noopener"><${Icon} n="external-link" />Original öffnen</a>`)}><div><small>${e.von}</small><b>${e.t}</b></div></button>`)}</div><div class="reihe">${f.map((x) => html`<button type="button" class="chip" aria-label=${`${x.n || x.url} entfernen`} onClick=${() => setWert('feeds', f.filter((y) => y !== x))}>${x.n || x.url.replace(/^https?:\/\//, '').slice(0, 24)}<${Icon} n="x" g=${14} /></button>`)}</div><form class="reihe eng" onSubmit=${async (e) => { e.preventDefault(); const url = u.trim(); if (!/^https:\/\//.test(url)) return toast('Die Adresse muss mit https:// beginnen.', { art: 'warn' }); try { const r = await feed(url); setWert('feeds', [...f, { url, n: r.titel }]); su(''); } catch { toast('Unter dieser Adresse liegt kein lesbarer Feed.', { art: 'warn' }); } }}><input type="url" placeholder="Adresse eines RSS-Feeds" aria-label="Feed-Adresse" value=${u} onInput=${(e) => su(e.target.value)} /><button class="knopf">Dazu</button></form><//></div></div>`;
 }
-const KARTEN = { wichtig: ['Das Wichtigste', null], bus: ['Bus', BusKarte], plan: ['Tagesplan mit Stundenplan', Plan], gesund: ['Gesundheit', Gesund], wetter: ['Wetter', null], weiter: ['Weiterarbeiten', Weiter], news: ['Nachrichten', NewsKarte], geburt: ['Geburtstage', Geburtstage] };
+const KARTEN = { wichtig: ['Was ansteht', null], bus: ['Bus', BusKarte], plan: ['Tagesplan mit Stundenplan', Plan], post: ['Mails', PostKarte], gesund: ['Gesundheit', Gesund], wetter: ['Wetter', null], weiter: ['Weiterarbeiten', Weiter], news: ['Nachrichten', NewsKarte], geburt: ['Geburtstage', Geburtstage] };
 /* Neue Karten kommen an ihren vorgesehenen Platz */
 export const kartenListe = () => { const w = wert('heuteKarten', { o: [], aus: [] }), alle = Object.keys(KARTEN), o = w.o.filter((k) => KARTEN[k]); if (!o.length) o.push(...alle); else alle.forEach((k, i) => { if (!o.includes(k)) o.splice(i ? o.indexOf(alle[i - 1]) + 1 : 0, 0, k); }); return { o, aus: w.aus, N: KARTEN }; };
 /* Leere Karten zeigen sich erst, wenn es etwas gibt */
-const LEER = { gesund: () => !worker.stand?.garmin && !lage().length, geburt: () => !liste('termine').some((t) => t.art === 'geburtstag') };
+const LEER = { post: () => !postAn(), weiter: () => !['tests', 'werke', 'lieder', 'stapel'].some((k) => liste(k).length), gesund: () => !worker.stand?.garmin && !lage().length, geburt: () => !liste('termine').some((t) => t.art === 'geburtstag') };
 
 export function SeiteOpt({ zu }) {
   const { o, aus, N } = kartenListe();
-  return html`<p class="leise">Blende Karten aus oder ändere die Reihenfolge. Geburtstage und Gesundheit erscheinen erst, wenn etwas da ist. Bus, Wetter, Tagesplan und Nachrichten haben dazu einen eigenen Regler oben rechts in der Karte.</p><${KartenWahl} l=${o.map((k) => [k, N[k][0]])} aus=${aus} set=${(x) => setWert('heuteKarten', { o, aus, ...x })} /><${Schalter} an=${wert('himmel', true)} tun=${(x) => setWert('himmel', x)}>Tagesbild mit Sonnenstand zeigen<//>
-    ${zu && html`<div class="finfuss"><${Knopf} art="haupt-k" onClick=${() => zu()}>Fertig<//><${Knopf} art="still" onClick=${() => { setWert('heuteKarten', { o: [], aus: [] }); setWert('kartenOpt', {}); setWert('himmel', true); }}>Standard wiederherstellen<//></div>`}`;
+  return html`<${Schalter} an=${wert('heuteAuto', true)} tun=${(x) => setWert('heuteAuto', x)}>Reihenfolge nach Tageszeit<//><p class="leise">${wert('heuteAuto', true) ? 'Morgens stehen Bus und Stundenplan oben, nachmittags Mails und Termine, abends der nächste Tag. Verschiebst du selbst etwas, gilt deine Reihenfolge immer.' : 'Es gilt immer deine Reihenfolge.'} Geburtstage, Mails, Weiterarbeiten und Gesundheit erscheinen erst, wenn etwas da ist. Bus, Wetter, Tagesplan und Nachrichten haben dazu einen eigenen Regler oben rechts in der Karte.</p><${KartenWahl} l=${o.map((k) => [k, N[k][0]])} aus=${aus} set=${(x) => { setWert('heuteKarten', { o, aus, ...x }); if (x.o) setWert('heuteAuto', false); }} /><${Schalter} an=${wert('himmel', true)} tun=${(x) => setWert('himmel', x)}>Tagesbild mit Sonnenstand zeigen<//>
+    ${zu && html`<div class="finfuss"><${Knopf} art="haupt-k" onClick=${() => zu()}>Fertig<//><${Knopf} art="still" onClick=${() => { setWert('heuteKarten', { o: [], aus: [] }); setWert('heuteAuto', true); setWert('kartenOpt', {}); setWert('himmel', true); }}>Standard wiederherstellen<//></div>`}`;
 }
+const NEBEN = { post: 'Mails', wissen: 'Das weiß Jarvis über dich', auswertung: 'Auswertungen' };      // ohne eigenen Reiter, erreichbar über Karten, Suche und Jarvis
 export default function Heute({ u }) {
-  if (!['kalender', 'bus', 'wetter', 'news'].includes(u)) u = '';      // alte Adressen zeigen die Übersicht
-  const kal = useKalender(), w = useWetter(), { an } = busFenster(undefined, kal.fer), d = useTakt(an ? 10000 : 30000), { o, aus } = kartenListe();
-  const zeig = { wetter: () => html`<${WetterKarte} q=${w} />`, wichtig: () => html`<${Wichtig} kal=${kal} w=${w} d=${d} />` };
-  const l = o.filter((k) => !aus.includes(k) && !LEER[k]?.() && !(k === 'bus' && !an && opt('bus').sonst === 'weg'));
+  if (!['kalender', 'bus', 'wetter', 'news'].includes(u) && !NEBEN[u]) u = '';      // alte Adressen zeigen die Übersicht
+  const kal = useKalender(), w = useWetter(), g = useGarmin(), { an } = busFenster(undefined, kal.fer), d = useTakt(an ? 10000 : 30000), P = phase(kal, d), K0 = kartenListe(), aus = K0.aus || [], o = wert('heuteAuto', true) ? ORDNUNG[P.k === 'morgen' && P.frei ? 'morgenfrei' : P.k] : K0.o;
+  const zeig = { wetter: () => html`<${WetterKarte} q=${w} />`, wichtig: () => html`<${Wichtig} kal=${kal} w=${w} d=${d} P=${P} />`, gesund: () => html`<${Gesund} kal=${kal} g=${g} />` };
+  const l = o.filter((k) => KARTEN[k] && !aus.includes(k) && !LEER[k]?.() && !(k === 'bus' && !an && opt('bus').sonst === 'weg'));
   if (an && l.includes('bus')) l.unshift(...l.splice(l.indexOf('bus'), 1));      // im eigenen Zeitfenster steht der Bus ganz oben
-  return html`<${Kopf} b="heute" titel=${u ? 'Heute' : fmt(heute(), { weekday: 'long', day: 'numeric', month: 'long' })} u=${u} reiter=${[['', 'Übersicht'], ['kalender', 'Kalender'], ['bus', 'Unterwegs', [['bus', 'Bus'], ['wetter', 'Wetter']]], ['news', 'News']]}>${!u && html`<div class="jetztb"><${Jetzt} kal=${kal} d=${d} /></div>${wert('himmel', true) && html`<${Tagesleiste} kal=${kal} w=${w.d} d=${d} />`}`}<//>
-    <div class="innen inhalt">${!u && html`<div class="spalten">${l.map((k) => { const K = KARTEN[k][1]; return html`<div key=${k}>${zeig[k] ? zeig[k]() : html`<${K} kal=${kal} d=${d} />`}</div>`; })}</div>`}${!u && html`<${AnpassenKnopf} tun=${() => dialog('Startseite anpassen', SeiteOpt)} />`}
+  if (NEBEN[u]) return html`<${Kopf} b="heute" titel=${NEBEN[u]} u=${u} allein /><div class="innen inhalt"><div class="reihe"><${Knopf} art="klein" i="arrow-left" onClick=${() => gehe('heute')}>Überblick<//></div>${u === 'post' ? html`<${PostSeite} />` : u === 'wissen' ? html`<${Wissen} kal=${kal} />` : html`<${Auswertung} kal=${kal} />`}</div>`;
+  return html`<${Kopf} b="heute" titel=${u ? 'Überblick' : fmt(heute(), { weekday: 'long', day: 'numeric', month: 'long' })} u=${u} reiter=${[['', 'Übersicht'], ['kalender', 'Kalender'], ['bus', 'Unterwegs', [['bus', 'Bus'], ['wetter', 'Wetter']]], ['news', 'News']]}>${!u && html`<${Blick} kal=${kal} w=${w} d=${d} P=${P} />${wert('himmel', true) && html`<${Tagesleiste} kal=${kal} w=${w.d} d=${d} />`}`}<//>
+    <div class="innen inhalt">${!u && html`<div class="jarvis"><${Bericht} kal=${kal} w=${w} d=${d} P=${P} g=${g} /><${Eines} kal=${kal} w=${w} g=${g} /><${Frage} /></div><div class="spalten">${l.map((k) => { const K = KARTEN[k][1]; return html`<div key=${k}>${zeig[k] ? zeig[k]() : html`<${K} kal=${kal} d=${d} />`}</div>`; })}</div><${Bereiche} /><${AnpassenKnopf} tun=${() => dialog('Überblick anpassen', SeiteOpt)} />`}
     ${u === 'kalender' && html`<${Kalender} kal=${kal} d=${d} />`}${u === 'bus' && html`<${Bus} d=${d} kal=${kal} />`}${u === 'wetter' && html`<${Wetter} q=${w} />`}${u === 'news' && html`<${News} />`}</div>`;
 }
 export { Schalter, Wahl, Feld, stunden, fachFarbe, serie, bfvId, datum, iso, TAGE, FARBEN };

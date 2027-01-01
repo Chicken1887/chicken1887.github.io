@@ -1,5 +1,5 @@
 /* Führt Stundenplan, Termine, Spielplan, Prüfungen und alles andere mit Datum zusammen */
-import { liste, hole, wert } from './store.js';
+import { liste, hole, wert, cacheHole } from './store.js';
 import { useQuelle, kalenderAbo, untisApp, bfv, ferien } from './quellen.js';
 import { heute, plus, wtag, abstand, minuten, datum, montag, kw, jetzt, uhr } from './zeit.js';
 
@@ -59,8 +59,13 @@ export function terminAm(t, tag) {
 export const ARTEN = { stunde: ['Schule', 'schule'], termin: ['Termine', 'heute'], abo: ['Kalender-Abos', 'neutral'], spiel: ['Spiele', 'sport'], training: ['Training', 'sport'], pruefung: ['Prüfungen', 'schule'], aufgabe: ['Aufgaben', 'schule'], video: ['Social Media', 'social'], musik: ['Musikziele', 'musik'], frei: ['Ferien', 'neutral'], geburtstag: ['Geburtstage', 'heute'] };
 
 /* Quellen einmal holen, danach beliebig viele Tage abfragen */
-export function useKalender() {
-  const untis = useUntis(), abos = useAbos(), spiel = useBfv(), fer = useFerien();
+export const useKalender = () => kalenderAus({ untis: useUntis(), abos: useAbos(), spiel: useBfv(), fer: useFerien() });
+/* Dasselbe aus dem Zwischenspeicher, ohne Ansicht: für Mitteilungen, die im Voraus geschrieben werden */
+export async function kalenderCache() {
+  const u = wert('untis', ''), K = wert('kalender', []).filter((k) => k.an !== false), b = sportart() === 'Fußball' ? wert('bfv', '') : '', c = async (k) => (k && (await cacheHole(k))) || {};
+  const [untis, abos, spiel, fer] = await Promise.all([c(u && 'untis:' + u), c(K.length && 'abos:' + K.map((k) => k.id + k.url).join()), c(b && 'bfv:' + b), c('ferien:DE-BY')]); return kalenderAus({ untis, abos, spiel, fer });
+}
+export function kalenderAus({ untis, abos, spiel, fer }) {
   return {
     untis, abos, spiel, fer,
     tag(tag, o = {}) {

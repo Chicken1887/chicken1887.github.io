@@ -17,7 +17,7 @@ export function useQuelle(key, f, { alle = 900, titel } = {}) {
   useEffect(() => {
     if (!key) return; const e = r.current; let da = true;
     const hol = async (zwang) => {
-      if (!zwang && e.zeit && Date.now() - e.zeit < alle * 1000 && (e.zeit >= ab || alle > 172800)) return;
+      if (!zwang && e.zeit && Date.now() - e.zeit < alle * 1000 && (e.zeit >= ab || alle > 172800)) { if (e.laedt) { e.laedt = false; if (da) mal(); } return; }
       e.laedt = true; mal();
       try { const d = await holen(key, f); Object.assign(e, { d, zeit: Date.now(), fehler: '' }); mem.set(key, { d, zeit: e.zeit }); cacheSetze(key, { d, zeit: e.zeit }); if (titel) quellen.set(titel, { ok: true, zeit: e.zeit }); } catch (x) { e.fehler = x?.msg || 'nicht erreichbar'; e.code = x?.code; if (titel) quellen.set(titel, { ok: false, zeit: Date.now(), fehler: e.fehler }); }
       e.laedt = false; if (da) mal();

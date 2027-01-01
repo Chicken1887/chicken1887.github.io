@@ -6,6 +6,7 @@ import { fachAus, faecher, fach } from './kern/plan.js';
 import { wikiSuche } from './kern/quellen.js';
 import { zeigQuelle } from './assistent.js';
 import { aufgabeDialog } from './bereiche/aufgaben.js';
+import { SEITEN } from './kern/jarvis.js';
 
 const ARTEN = [['termin', 'Termin', 'calendar'], ['pruefung', 'Prüfung', 'graduation-cap'], ['video', 'Videoidee', 'clapperboard']];
 function raten(t, b) {
@@ -45,10 +46,14 @@ const W = [
   ['blaetter', 'file-text', (x) => [x.t, x.wer], () => 'Notenmappe', () => ['musik', 'blaetter']],
   ['training', 'dumbbell', (x) => [x.t, x.art, x.notiz], (x) => `Training, ${fmt(x.tag)}`, () => ['sport', 'training']],
   ['videos', 'clapperboard', (x) => [x.t, x.skript], (x) => `Video, ${x.status}`, (x) => ['social', 'videos', x.id]],
+  ['merk', 'lightbulb', (x) => [x.t], () => 'Gedächtnis', () => ['heute', 'wissen']],
+  ['post', 'mail', (x) => [x.betreff, x.von, x.s], (x) => `Mail von ${x.von}`, () => ['heute', 'post']],
 ];
+/* Seiten der Oberfläche: So findet man auch Bereiche, die nicht in der Leiste stehen */
+const seiten = (n) => Object.entries(SEITEN).filter(([, [t]]) => t.toLowerCase().includes(n)).slice(0, 5).map(([s, [t, i]]) => ({ i, t, u: 'Seite öffnen', z: s.split('/') }));
 export function Suche({ zu }) {
   const [q, s] = useState(''), [w, sw] = useState(null), r = useRef(); useEffect(() => { r.current?.focus(); }, []);
-  const n = q.trim().toLowerCase(), t = n.length < 2 ? [] : W.flatMap(([k, i, f, u, z]) => liste(k).filter((x) => f(x).some((y) => String(y || '').toLowerCase().includes(n))).slice(0, 6).map((x) => ({ i, t: f(x)[0] || f(x)[1], u: u(x), z: z(x) })));
+  const n = q.trim().toLowerCase(), t = n.length < 2 ? [] : [...seiten(n), ...W.flatMap(([k, i, f, u, z]) => liste(k).filter((x) => f(x).some((y) => String(y || '').toLowerCase().includes(n))).slice(0, 6).map((x) => ({ i, t: f(x)[0] || f(x)[1], u: u(x), z: z(x) })))];
   return html`<form class="reihe eng" onSubmit=${(e) => { e.preventDefault(); if (n) wikiSuche(q, 5).then(sw).catch(() => toast('Wikipedia ist nicht erreichbar.', { art: 'warn' })); }}><input ref=${r} type="search" aria-label="Suchen" placeholder="In allen Bereichen suchen" value=${q} onInput=${(e) => { s(e.target.value); sw(null); }} /></form>
     <div class="liste">${t.map((x) => html`<button type="button" class="zeile" onClick=${() => { zu(); typeof x.z === 'function' ? x.z() : globalThis.tagwerk.gehe(...x.z); }}><${Icon} n=${x.i} /><div><b>${x.t}</b><small>${x.u}</small></div><${Icon} n="chevron-right" g=${18} /></button>`)}</div>
     ${n.length > 1 && !t.length && html`<${Leer} i="search">In deinen Einträgen steht dazu nichts.<//>`}

@@ -1,11 +1,13 @@
-/* Der gemeinsame KI-Assistent: Fragezeile in jedem Bereich, Gespräch, Recherche mit Quellen und Vorschläge, die man mit einem Tipp einträgt */
+/* Jarvis, der gemeinsame Assistent: Fragezeile in jedem Bereich, Gespräch, Recherche mit Quellen. Er sieht in allen Bereichen nach und trägt ein, ändert und löscht selbst, alles mit „Rückgängig“ (js/kern/tun.js) */
 import { html, Icon, Knopf, Text, Segment, toast, dialog, kopieren, waehlen, bildKlein, pdfText, useState, useRef, useEffect, cx, Leer } from './kern/ui.js';
 import { ki, kiJson, diktat, hoerZu, vorlesen, claudeDa, groqDa, CLAUDE_MODELLE, KI_WAHL, STIL } from './kern/ki.js';
 import { liste, setze, hole, wert, setWert, loesche, uid } from './kern/store.js';
 import { heute, plus, fmt, lang, relativ, TAGE, wtag, uhr } from './kern/zeit.js';
-import { useKalender, fach, fachAus, summeProTag, dieseWoche } from './kern/plan.js';
+import { useKalender, fach, summeProTag, dieseWoche } from './kern/plan.js';
 import { wikiSuche, wikiText, studien, pmc, nachrichten } from './kern/quellen.js';
 import { gesundText, REGEL } from './kern/gesund.js';
+import { konto } from './kern/konto.js';
+import { useWetter } from './kern/standort.js';
 
 /* ---------- Was die KI über den Bereich wissen darf ---------- */
 export function kontext(b, kal) {
@@ -34,29 +36,16 @@ export function ausUnterlagen(frage, n = 3) {
   return N.map((q) => [q.x, w.reduce((a, k) => a + (df[k] ? Math.min(4, q.t.split(k).length - 1) * Math.log(1 + N.length / df[k]) : 0) * (q.x.t.toLowerCase().includes(k) ? 2 : 1), 0)]).filter((q) => q[1] > 1.2).sort((a, b) => b[1] - a[1]).slice(0, n).map((q) => q[0]);
 }
 const unterlagenText = (l) => l.map((n) => `Unterlage „${n.t}“${fach(n.fach) ? ` (${fach(n.fach).name})` : ''}:\n${[n.kurz, n.x, ...(n.dateien || []).map((d) => d.text || '')].filter(Boolean).join('\n').slice(0, 9000)}`).join('\n\n');
-const REGELN = `Du bist der Assistent in Tagwerk, der persönlichen Alltagsseite eines Schülers in der Oberstufe. Antworte auf Deutsch, per Du. Schreibe Formeln als normalen Text mit Unicode (x², √, ∫), kein LaTeX. Bei Schulstoff erklärst du den Weg, nicht nur das Ergebnis. Stützt du dich auf eine seiner Unterlagen, nenne ihren Titel. Denk auch an andere Bereiche, wenn das hilft, zum Beispiel Schlaf vor einer Prüfung oder den Bus zur ersten Stunde. ${REGEL}
-Nur wenn der Nutzer etwas eintragen oder erstellen will, hängst du am Ende einen Block an, eine JSON-Zeile pro Eintrag:
-\`\`\`aktion
-{"art":"termin","t":"Text","tag":"JJJJ-MM-TT","von":"HH:MM"}
-\`\`\`
-Erlaubte Formen: {"art":"termin","t","tag","von":"HH:MM","bis","ort"}, {"art":"pruefung","t","fach","tag"}, {"art":"karten","stapel","fach","karten":[{"v":"Frage","r":"Antwort"}]}, {"art":"video","t","x","platt":["yt","tt","ig"]}. Der Nutzer bestätigt jeden Eintrag selbst. Sage nie, du hättest schon etwas eingetragen.`;
+const REGELN = `Du bist Jarvis, der persönliche Assistent eines Schülers in der Oberstufe, und lebst in Tagwerk, seiner Alltagsseite. Antworte auf Deutsch, per Du, kompetent und knapp: zuerst die Antwort, dann höchstens das, was sie ändert. Denk mit: Passt etwas im Stand nicht zusammen oder wird etwas knapp, sag es in einem Satz. Verbinde Bereiche, wenn das hilft, zum Beispiel Schlaf vor einer Prüfung oder den Bus zur ersten Stunde. Schreibe Formeln als normalen Text mit Unicode (x², √, ∫), kein LaTeX. Bei Schulstoff erklärst du den Weg, nicht nur das Ergebnis. Keine Lern- oder Trainingspläne von dir aus. Stützt du dich auf eine seiner Unterlagen, nenne ihren Titel. Mails verschicken kannst du nicht, nur Entwürfe schreiben. Der Bereich „Ich“ ist verschlüsselt, du siehst ihn nicht. ${REGEL}`;
 
-/* ---------- Vorschläge eintragen ---------- */
-const fid = (n) => (n && (liste('faecher').find((f) => f.name.toLowerCase() === String(n).toLowerCase()) || fachAus(n))?.id) || '';
-const TAG = (t) => (/^\d{4}-\d\d-\d\d$/.test(t || '') ? t : ''), ZT = (t) => (/^\d\d:\d\d$/.test(t || '') ? t : '');
-export const AKT = {
-  pruefung: ['Prüfung', 'graduation-cap', (a) => setze('pruefungen', { t: String(a.t || ''), fach: fid(a.fach), tag: TAG(a.tag || a.faellig) || plus(heute(), 7), art: 'Prüfung', stoff: [], plan: [] })],
-  termin: ['Termin', 'calendar', (a) => setze('termine', { art: 'termin', t: String(a.t), tag: TAG(a.tag) || heute(), von: ZT(a.von), bis: ZT(a.bis), ort: String(a.ort || '') })],
-  karten: ['Karteikarten', 'layers', (a) => { const k = (a.karten || []).filter((q) => q?.v && q?.r), n = String(a.stapel || 'Von der KI'), s = liste('stapel').find((x) => x.t === n) || setze('stapel', { t: n, fach: fid(a.fach), art: 'karten' }); k.forEach((q) => setze('karten', { st: s.id, v: String(q.v), r: String(q.r) })); return k.length; }],
-  video: ['Videoidee', 'clapperboard', (a) => setze('videos', { t: String(a.t), skript: String(a.x || ''), platt: Array.isArray(a.platt) ? a.platt.filter((p) => ['yt', 'tt', 'ig'].includes(p)) : ['yt'], status: 'idee' })],
-};
-export function aktionen(t) {
-  const m = t.match(/```aktion\s*([\s\S]*?)(```|$)/); if (!m) return { text: t, l: [] };
-  const l = []; for (const z of m[1].split('\n')) { try { const a = JSON.parse(z.trim().replace(/,$/, '')); for (const x of Array.isArray(a) ? a : [a]) if (AKT[x.art]) l.push(x); } catch {} }
-  if (!l.length) try { const a = JSON.parse(m[1]); for (const x of Array.isArray(a) ? a : [a]) if (AKT[x.art]) l.push(x); } catch {}
-  return { text: t.replace(m[0], '').trim(), l };
-}
-const AktionsZeile = ({ a }) => { const [ok, s] = useState(false), [n, i, f] = AKT[a.art]; return html`<div class="zeile"><${Icon} n=${i} /><div><b>${a.t || a.stapel}</b><small>${[n, a.fach, a.faellig || a.tag ? relativ(TAG(a.faellig || a.tag) || heute()) : '', a.von, a.karten ? `${a.karten.length} Karten` : ''].filter(Boolean).join(', ')}</small></div><${Knopf} art=${cx('klein', !ok && 'haupt-k')} i=${ok ? 'check' : 'plus'} disabled=${ok} onClick=${() => { f(a); s(true); }}>${ok ? 'Drin' : 'Eintragen'}<//></div>`; };
+/* ---------- Was Jarvis tun kann, kommt erst beim ersten Gebrauch. Bis dahin fehlen nur die Blöcke der Antwort ---------- */
+let T = null; const tunDa = () => (T ? Promise.resolve(T) : import('./kern/tun.js').then((m) => (T = m))), ohneBlock = (t) => t.replace(/```(aktion|nachsehen)[\s\S]*?(```|$)/g, '').replace(/`{1,3}[a-z]{0,9}$/, '').trim();
+export const aktionen = (t) => (T ? T.zerlege(t) : { text: ohneBlock(t), l: [] });
+const gehe = (z) => globalThis.tagwerk.gehe(...z);
+/* Ein Vorschlag, der auf einen Tipp wartet */
+const AktionsZeile = ({ a, tun }) => { const [r, s] = useState(null), [n, i] = T.AKT[a.art]; return r && !r.f ? html`<${Getan} r=${r} tun=${() => { T.zurueck(r); s(null); }} />` : html`<div class="zeile"><${Icon} n=${i} /><div><b>${a.t || a.stapel || a.gegner || a.fach || n}</b><small>${r?.x || [n, a.fach, T.TAG(a.faellig || a.tag) ? relativ(T.TAG(a.faellig || a.tag)) : '', a.von, a.karten ? `${a.karten.length} Karten` : ''].filter(Boolean).join(', ')}</small></div><${Knopf} art="klein haupt-k" onClick=${() => (tun || s)(T.tu(a))}>Eintragen<//></div>`; };
+/* Was er getan hat, mit Rückgängig. Antippen öffnet die Stelle */
+const Getan = ({ r, tun, zu }) => html`<div class=${cx('zeile getan', r.f && 'aus')}><${Icon} n=${r.z ? 'undo-2' : r.i} />${r.ziel && !r.f && !r.z ? html`<button type="button" onClick=${() => { zu?.(); gehe(r.ziel); }}><b>${r.t}</b><small>${[r.n, r.x].filter(Boolean).join(', ')}</small></button>` : html`<div><b>${r.z ? html`<s>${r.t}</s>` : r.t}</b><small>${r.z ? 'Rückgängig gemacht' : [!r.f && r.n, r.x].filter(Boolean).join(', ')}</small></div>`}${r.auf ? html`<${Icon} n="chevron-right" g=${18} />` : !r.z && !r.f && r.alt?.length > 0 && html`<${Knopf} art="klein still" onClick=${() => { try { tun(); } catch (e) { toast(e?.msg || 'Das ging nicht.', { art: 'warn', ms: 6000 }); } }}>Rückgängig<//>`}</div>`;
 
 /* ---------- Artikel lesen, ohne die Seite zu verlassen ---------- */
 export function Leser({ titel, s = 'de.wikipedia.org' }) {
@@ -94,52 +83,76 @@ export const KiVon = ({ a, text }) => html`${a.quellen?.length > 0 && html`<${Qu
 export function KiHilfe({ knopf, frage, o = {}, nach, i = 'sparkles', art = 'klein', pruefe }) {
   const [a, s] = useState(null), [l, sl] = useState(false), c = useRef();
   useEffect(() => () => c.current?.abort(), []);
-  const los = async () => { const w = pruefe?.(); if (w) return toast(w, { art: 'warn' }); c.current?.abort(); c.current = new AbortController(); sl(true); s({ text: '' }); try { s(await ki(await frage(), { ...(o.warm > 0.5 ? {} : { bereich: hier() }), ...o, frisch: !!a, signal: c.current.signal, beiText: (t) => s({ text: t }) })); } catch (e) { s(null); if (e.code !== 'abgebrochen') toast(e.msg || 'Das hat nicht geklappt.', { art: 'warn' }); } sl(false); };
+  const los = async () => { const w = pruefe?.(); if (w) return toast(w, { art: 'warn' }); c.current?.abort(); c.current = new AbortController(); sl(true); s({ text: '' }); try { const [A] = await Promise.all([ki(await frage(), { ...(o.warm > 0.5 ? {} : { bereich: hier() }), ...o, frisch: !!a, signal: c.current.signal, beiText: (t) => s({ text: t }) }), tunDa().catch(() => null)]); s(A); } catch (e) { s(null); if (e.code !== 'abgebrochen') toast(e.msg || 'Das hat nicht geklappt.', { art: 'warn' }); } sl(false); };
   const v = a && aktionen(a.text);
   return html`<div class="stapel"><div class="reihe"><${Knopf} i=${i} art=${art} disabled=${l} onClick=${los}>${l ? 'Denkt nach …' : a ? 'Noch einmal' : knopf}<//>${l && html`<${Knopf} art="klein still" i="x" onClick=${() => c.current?.abort()}>Stopp<//>`}</div>${a?.text && html`<div class="kikasten"><${Text} t=${v.text} />${v.l.map((x, k) => html`<${AktionsZeile} key=${k} a=${x} />`)}<${KiVon} a=${a} text=${v.text} />${!l && nach?.(a.text)}</div>`}</div>`;
 }
 
 /* ---------- Gespräch ---------- */
 const START = {
-  heute: ['Was ist heute wichtig?', 'Was steht diese Woche an?', 'Erklär mir die wichtigste Nachricht von heute'],
-  schule: ['Was kommt morgen dran?', 'Erklär mir das De-Broglie-Prinzip', 'Mach mir 10 Karteikarten zum Ruhepotenzial'],
+  heute: ['Was muss ich heute wissen?', 'Was steht diese Woche an?', 'Was kannst du alles?'],
+  schule: ['Was kommt morgen dran?', 'Wie stehe ich in meinen Fächern?', 'Mach mir 10 Karteikarten zum Ruhepotenzial'],
   musik: ['Erklär mir die Quintfallsequenz', 'Schlag mir ein Stück vor, das zu meinen passt', 'Wie werde ich bei schweren Stellen schneller?'],
   schach: ['Woran verliere ich meistens?', 'Welche Eröffnung passt zu mir?', 'Erklär mir die Idee der Italienischen Partie'],
   sport: ['Warum schwankt meine HRV?', 'Wie erhole ich mich nach dem Spiel am besten?', 'Was hilft nachweislich beim Einschlafen?'],
   social: ['5 Videoideen für diese Woche', 'Schreib einen starken Einstieg für mein nächstes Video', 'Mach aus einer Idee ein Skript für 30 Sekunden'],
 };
-/* Vorschläge, die zu den eigenen Daten passen */
+/* Vorschläge, die zu den eigenen Daten passen, im Überblick auch zur Tageszeit */
 function ideen(b) {
-  const n = liste('tests').sort((x, y) => (y.neu || y.u) - (x.neu || x.u))[0], st = liste('stuecke').filter((s) => s.status !== 'fertig')[0]; return [...(b === 'schule' && n?.t ? [`Frag mich zum Thema „${n.t.slice(0, 40)}“ ab`] : b === 'musik' && st ? [`Worauf muss ich bei „${st.t.slice(0, 40)}“ achten?`] : []), ...(START[b] || START.heute)].slice(0, 3);
+  const n = liste('tests').sort((x, y) => (y.neu || y.u) - (x.neu || x.u))[0], st = liste('stuecke').filter((s) => s.status !== 'fertig')[0], p = liste('pruefungen').filter((x) => x.tag > heute() && x.tag <= plus(heute(), 7)).sort((x, y) => (x.tag < y.tag ? -1 : 1))[0], h = new Date().getHours();
+  const e = b === 'schule' && n?.t ? [`Frag mich zum Thema „${n.t.slice(0, 40)}“ ab`] : b === 'musik' && st ? [`Worauf muss ich bei „${st.t.slice(0, 40)}“ achten?`] : b === 'heute' ? [...(h >= 18 || h < 4 ? ['Was muss ich für morgen wissen?'] : []), ...(p ? [`Frag mich für ${fach(p.fach)?.name || p.t || 'die Prüfung'} ab`] : [])] : [];
+  return [...e, ...(START[b] || START.heute).slice(b === 'heute' && e.length && (h >= 18 || h < 4) ? 1 : 0)].slice(0, 3);
 }
-/* Die Fragezeile unter dem Kopf jedes Bereichs */
+const MUELL = 'image/*,application/pdf,.txt,.md,.csv,.ics';
+/* Die Fragezeile unter dem Kopf jedes Bereichs. Im Überblick nimmt sie auch Fotos und Dateien an */
 export function Frag({ b }) {
-  const [t, s] = useState(''), platz = { heute: 'Frag etwas zu deinem Tag', schule: 'Frag zu Schule und deinem Stoff', musik: 'Frag zu Musik und deinen Stücken', schach: 'Frag zu deinen Partien', sport: 'Frag zu deinen Werten oder nach Studien', social: 'Frag nach Ideen und Texten' }[b] || 'Deine Frage';
-  return html`<div class="innen fragz"><form class="frag" onSubmit=${(e) => { e.preventDefault(); if (!t.trim()) return; globalThis.tagwerk.assistent(b, { text: t.trim(), los: true }); s(''); }}><${Icon} n="sparkles" g=${20} /><input aria-label=${platz} placeholder=${platz} enterkeyhint="send" value=${t} onInput=${(e) => s(e.target.value)} />${t.trim() && html`<button class="knopf nur haupt-k" aria-label="Fragen"><${Icon} n="send" g=${18} /></button>`}</form><div class="ideen">${ideen(b).map((x) => html`<button type="button" class="chip" key=${x} onClick=${() => globalThis.tagwerk.assistent(b, { text: x, los: true })}>${x}</button>`)}</div></div>`;
+  const [t, s] = useState(''), platz = { heute: 'Was soll Jarvis tun?', schule: 'Frag zu deinem Stoff', musik: 'Frag zu deinen Stücken', schach: 'Frag zu deinen Partien', sport: 'Frag zu deinen Werten', social: 'Frag nach Ideen und Texten' }[b] || 'Deine Frage';
+  return html`<div class="innen fragz"><form class="frag" onSubmit=${(e) => { e.preventDefault(); if (!t.trim()) return; globalThis.tagwerk.assistent(b, { text: t.trim(), los: true }); s(''); }}><${Icon} n="sparkles" g=${20} /><input aria-label=${platz} placeholder=${platz} enterkeyhint="send" value=${t} onInput=${(e) => s(e.target.value)} />${t.trim() ? html`<button class="knopf nur haupt-k" aria-label="Fragen"><${Icon} n="send" g=${18} /></button>` : html`<button type="button" class="knopf nur still" aria-label="Foto oder Datei eintragen lassen" title="Foto oder Datei eintragen lassen" onClick=${async () => { const f = await waehlen(MUELL, true); if (f.length) globalThis.tagwerk.assistent(b, { dateien: f, los: true }); }}><${Icon} n="camera" g=${20} /></button>`}</form><div class="ideen">${ideen(b).map((x) => html`<button type="button" class="chip" key=${x} onClick=${() => globalThis.tagwerk.assistent(b, { text: x, los: true })}>${x}</button>`)}</div></div>`;
 }
 /* Wer antwortet gerade? Mit Schlüssel im Worker ist es das echte Claude, sonst die Gratis-KIs */
 const WerAntwortet = ({ frage, kal, b, zu }) => {
   const c = claudeDa(), gib = () => `${frage() || 'Hilf mir bei dieser Frage:'}\n\nDas weißt du über meinen Stand:\n${kontext(b, kal)}`;
   return html`<div class="reihe wera">${c ? html`<label class="chip"><${Icon} n="sparkles" g=${15} />Claude<select aria-label="Modell" value=${wert('claudeModell', 'sonnet')} onChange=${(e) => setWert('claudeModell', e.target.value)}>${CLAUDE_MODELLE.map(([k, n]) => html`<option value=${k} selected=${wert('claudeModell', 'sonnet') === k}>${n}</option>`)}</select></label>` : html`<label class="chip"><${Icon} n="sparkles" g=${15} />KI<select aria-label="Welche KI zuerst?" value=${wert('kiVorzug', 'auto')} onChange=${(e) => { setWert('kiVorzug', e.target.value); if (e.target.value === 'groq' && !groqDa()) toast('Groq ist noch nicht eingerichtet. Die Schritte stehen in den Einstellungen unter Verbindungen.', { ms: 7000 }); }}>${KI_WAHL.map(([k, n]) => html`<option value=${k} selected=${wert('kiVorzug', 'auto') === k}>${n.split(':')[0]}</option>`)}</select></label><a class="chip" href="https://claude.ai/new" target="_blank" rel="noopener" onClick=${() => kopieren(gib(), 'Frage kopiert. In Claude einfügen')}>In Claude öffnen<${Icon} n="external-link" g=${13} /></a>`}</div>`;
 };
-export function Assistent({ b: b0 = 'heute', text = '', modus: m0 = 'chat', los: sofort, zu }) {
-  const b = START[b0] ? b0 : 'heute', kal = useKalender(), [c, sc] = useState({ id: uid(), m: [] }), [e, se] = useState(text), [l, sl] = useState(''), [modus, sm] = useState(m0), [an, san] = useState([]), [rec, sr] = useState(null), [alte, salt] = useState(false), ctl = useRef(), ende = useRef();
+/* Fotos, PDFs und Texte lesen: [{ n: Name, url: Bild, text }] */
+async function liesAlle(fl) {
+  const o = []; for (const f of fl) try { if (f.type.startsWith('image/')) o.push({ n: f.name || 'Bild', url: await bildKlein(f) }); else if (/pdf$/i.test(f.type + f.name)) { const p = await pdfText(f); o.push({ n: f.name, text: p.text }, ...p.bilder.map((url, i) => ({ n: `${f.name} S. ${i + 1}`, url }))); } else o.push({ n: f.name, text: await f.text() }); } catch { toast(`„${f.name}“ konnte nicht gelesen werden.`, { art: 'warn' }); } return o;
+}
+const WIRF = 'Trag aus dem Anhang ein, was für mich wichtig ist: Termine, Prüfungen, Noten, Fristen als Termin oder was ich mir merken soll. Sag kurz dazu, was du nicht sicher lesen konntest.';
+/* Alte Fassungen für „Rückgängig“ bleiben nur bei den letzten Nachrichten, sonst wird der Eintrag zu groß */
+const schlank = (m) => m.slice(-30).map((x, i, l) => (x.tat && (i < l.length - 10 || JSON.stringify(x.tat).length > 60000) ? { ...x, tat: x.tat.map(({ alt, ...r }) => r) } : x));
+export function Assistent({ b: b0 = 'heute', text = '', modus: m0 = 'chat', los: sofort, dateien, zu }) {
+  const b = START[b0] ? b0 : 'heute', kal = useKalender(), w = useWetter(), [c, sc] = useState({ id: uid(), m: [] }), [e, se] = useState(text), [l, sl] = useState(''), [modus, sm] = useState(m0), [an, san] = useState([]), [rec, sr] = useState(null), [alte, salt] = useState(false), [, neu] = useState(0), ctl = useRef(), ende = useRef(), stand = useRef({}); stand.current = { kal, w, c };
   useEffect(() => { ende.current?.scrollIntoView({ block: 'end' }); }, [c.m.length, l]);
-  useEffect(() => { if (sofort && text) los(text); return () => ctl.current?.abort(); }, []);
-  const merk = (x) => { sc(x); setze('chat', { id: x.id, b, titel: x.m[0]?.t.slice(0, 60), m: x.m.slice(-30) }); const a = liste('chat').sort((p, q) => q.u - p.u); a.slice(25).forEach((y) => loesche('chat', y.id)); };
-  const los = async (t = e.trim()) => {
-    if ((!t && !an.length) || l) return; const bild = an.filter((x) => x.url).map((x) => x.url), dt = an.filter((x) => x.text).map((x) => `Datei „${x.n}“:\n${x.text.slice(0, 40000)}`).join('\n\n');
-    const n = { ...c, m: [...c.m, { r: 'user', t: t || 'Sieh dir das an.', d: an.map((x) => x.n), dt: dt.slice(0, 12000) }] }; sc(n); se(''); san([]); ctl.current = new AbortController(); const sig = ctl.current.signal, live = (x) => sc({ ...n, m: [...n.m, { r: 'ki', t: x, live: 1 }] });
+  useEffect(() => { tunDa().then(() => neu(1)).catch(() => {}); if (dateien?.length) { sl('Liest den Anhang'); liesAlle(dateien).then((d) => { sl(''); if (!d.length) return; if (sofort) los(text, d); else san(d); }); } else if (sofort && text) los(text); return () => ctl.current?.abort(); }, []);
+  const merk = (x) => { sc(x); setze('chat', { id: x.id, b, titel: x.m[0]?.t.slice(0, 60), m: schlank(x.m) }); const a = liste('chat').sort((p, q) => q.u - p.u); a.slice(25).forEach((y) => loesche('chat', y.id)); };
+  const los = async (t = e.trim(), dran = an) => {
+    if ((!t && !dran.length) || (l && dran === an)) return; const bild = dran.filter((x) => x.url).map((x) => x.url), dt = dran.filter((x) => x.text).map((x) => `Datei „${x.n}“:\n${x.text.slice(0, 40000)}`).join('\n\n'), alt = stand.current.c;
+    const n = { ...alt, m: [...alt.m, { r: 'user', t: t || 'Trag ein, was darin wichtig ist.', d: dran.map((x) => x.n), dt: dt.slice(0, 12000) }] }; sc(n); se(''); san([]); ctl.current = new AbortController(); const sig = ctl.current.signal, live = (x) => sc({ ...n, m: [...n.m, { r: 'ki', t: x, live: 1 }] });
     try {
-      let a;
-      const U = ausUnterlagen(t, b === 'schule' ? 3 : 2), eigen = b === 'sport' && wert('kiGesundheit') ? gesundText(kal) : '';
-      if (modus === 'recherche' && !claudeDa()) a = await recherche(t, { schritt: sl, beiText: live, signal: sig, b, eigen });
-      else { sl('Denkt nach'); const v = n.m.slice(-12).map((x, i, z) => ({ role: x.r === 'user' ? 'user' : 'assistant', content: (x.dt && i > z.length - 5 ? x.dt + '\n\n' : '') + (i === z.length - 1 && dt ? dt + '\n\n' : '') + x.t })); a = await ki(v, { bereich: b, system: REGELN + (modus === 'recherche' ? '\nSuche im Netz nach guten Quellen, bei Gesundheit nach Studien, und stütze dich darauf.' : '') + '\n\nStand:\n' + kontext(b, kal) + (U.length ? '\n\nPassende Unterlagen:\n' + unterlagenText(U) : ''), stufe: 'stark', suche: modus === 'recherche', privat: b === 'sport' && wert('kiGesundheit', false), beiSuche: () => sl('Sucht im Netz'), bilder: bild, beiText: live, signal: sig, frisch: true, kurz: `${t}\n(Formeln in Unicode, kein LaTeX)` }); }
-      merk({ ...n, m: [...n.m, { r: 'ki', t: a.text, wer: `${a.anbieter}, ${a.modell}`, q: a.quellen }] });
-    } catch (x) { sc(c); se(t); if (x.code !== 'abgebrochen') toast(x.msg || 'Das hat nicht geklappt.', { art: 'warn' }); }
+      let a, tat = [], nach = []; await tunDa();
+      if (modus === 'recherche' && !claudeDa()) { a = await recherche(t, { schritt: sl, beiText: live, signal: sig, b, eigen: b === 'sport' && wert('kiGesundheit') ? gesundText(kal) : '' }); a = { ...a, text: ohneBlock(a.text) }; }
+      else {
+        sl('Denkt nach'); const U = ausUnterlagen(t, b === 'schule' ? 3 : 2), v = n.m.slice(-12).map((x, i, z) => ({ role: x.r === 'user' ? 'user' : 'assistant', content: (x.dt && i > z.length - 5 && i < z.length - 1 ? x.dt + '\n\n' : '') + (i === z.length - 1 && dt ? dt + '\n\n' : '') + (i === z.length - 1 && !t ? WIRF : x.t) + (x.tat?.length ? `\n(Schon ausgeführt: ${x.tat.filter((y) => !y.f && !y.z && !y.wartet).map((y) => `${y.n} ${y.t}${y.alt?.[0] && y.alt[0][0] !== 'ein' ? ` [${y.alt[0][0]} ${y.alt[0][1]}]` : ''}`).join('; ') || 'nichts'})` : '') }));
+        /* Gesundheitswerte gehen nur nach Zustimmung und nur an Anbieter, die nicht damit trainieren. Sind die nicht da, antwortet er ohne diese Werte */
+        let darf = wert('kiGesundheit', false) && !!konto(), privat = darf, fremd = modus === 'recherche', geheim = false, q;
+        for (let runde = 0; ; runde++) {
+          const { kal: k, w: wt } = stand.current, sys = `${REGELN}\n${T.KANN}${modus === 'recherche' ? '\nSuche im Netz nach guten Quellen, bei Gesundheit nach Studien, und stütze dich darauf.' : ''}\n\nStand:\n${T.ueberblick(k, wt, darf, b)}${b !== 'heute' ? `\n\nBereich:\n${kontext(b, k)}` : ''}${U.length ? `\n\nPassende Unterlagen:\n${unterlagenText(U)}` : ''}`;
+          try { a = await ki(v, { bereich: b, system: sys, stufe: 'stark', suche: modus === 'recherche', privat: privat || geheim, beiSuche: () => sl('Sucht im Netz'), bilder: bild, beiText: live, signal: sig, frisch: true, kurz: runde ? undefined : `${t}\n(Formeln in Unicode, kein LaTeX)` }); } catch (x) { if (!privat || geheim || ['abgebrochen', 'offline'].includes(x.code)) throw x; privat = darf = false; continue; }
+          q = T.zerlege(a.text); if (!q.sieh.length || runde > 3) break;
+          sc(n); sl(`Sieht nach`); const r = await T.nachsehen(q.sieh, { kal: k, w: wt }, darf); nach.push(...r.n); fremd ||= r.fremd; geheim ||= r.privat;
+          v.push({ role: 'assistant', content: a.text }, { role: 'user', content: `Ergebnis vom Nachsehen:\n\n${r.t}\n\nErledige jetzt meine Bitte von oben.${runde > 1 ? ' Nicht noch einmal nachsehen.' : ''}` });
+        }
+        tat = q.l.length ? T.fuehreAus(q.l, { fremd, anhang: dran.length > 0 }) : []; a = { ...a, text: q.text || (tat.length ? '' : 'Dazu habe ich gerade keine Antwort gefunden. Frag es noch einmal anders.') };
+      }
+      const auf = tat.length === 1 && tat[0].auf && !tat[0].f ? tat[0].ziel : null;
+      merk({ ...n, m: [...n.m, { r: 'ki', t: a.text, wer: `${a.anbieter}, ${a.modell}`, q: a.quellen, ...(tat.length ? { tat } : {}), ...(nach.length ? { nach: [...new Set(nach)] } : {}) }] }); if (auf) { zu(); gehe(auf); }
+    } catch (x) { sc(alt); se(t); if (dran.length) san(dran); if (x.code !== 'abgebrochen') toast(x.msg || 'Das hat nicht geklappt.', { art: 'warn' }); }
     sl('');
   };
-  const dazu = async (fl) => { for (const f of fl) { try { if (f.type.startsWith('image/')) { const url = await bildKlein(f); san((x) => [...x, { n: f.name, url }]); } else if (/pdf$/i.test(f.type + f.name)) { const p = await pdfText(f); san((x) => [...x, { n: f.name, text: p.text }, ...p.bilder.map((url, i) => ({ n: `${f.name} S. ${i + 1}`, url }))]); } else { const t2 = await f.text(); san((x) => [...x, { n: f.name, text: t2 }]); } } catch { toast(`„${f.name}“ konnte nicht gelesen werden.`, { art: 'warn' }); } } };
+  const tatSetzen = (i, k, r) => merk({ ...c, m: c.m.map((m, j) => (j === i ? { ...m, tat: m.tat.map((y, g) => (g === k ? r : y)) } : m)) });
+  const alleZurueck = (i) => { const t = [...c.m[i].tat]; let ok = 0; for (let k = t.length - 1; k >= 0; k--) if (t[k].alt?.length && !t[k].z && !t[k].f) try { T.zurueck(t[k]); t[k] = { ...t[k], z: 1 }; ok++; } catch {} merk({ ...c, m: c.m.map((m, j) => (j === i ? { ...m, tat: t } : m)) }); toast(ok ? 'Alles rückgängig gemacht' : 'Das ging nicht mehr.'); };
+  const dazu = async (fl) => { const d = await liesAlle(fl); san((x) => [...x, ...d]); };
   const aufnehmen = async () => { try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }), r = new MediaRecorder(st), d = []; r.ondataavailable = (x) => d.push(x.data); r.onstop = async () => { st.getTracks().forEach((x) => x.stop()); sr(null); sl('Versteht dich'); try { const t = await diktat(new Blob(d, { type: r.mimeType })); se((x) => (x ? x + ' ' : '') + t); } catch (x) { toast(x.msg, { art: 'warn', ms: 6000 }); } sl(''); }; r.start(); sr(() => () => r.stop()); setTimeout(() => r.state === 'recording' && r.stop(), 90000); } catch { toast('Das Mikrofon ist nicht freigegeben.', { art: 'warn' }); } };
   const sprich = () => {
     if (rec) return rec(); const vor = e ? e + ' ' : '';
@@ -148,10 +161,10 @@ export function Assistent({ b: b0 = 'heute', text = '', modus: m0 = 'chat', los:
   };
   if (alte) return html`<div class="stapel"><${Knopf} i="arrow-left" art="klein" onClick=${() => salt(false)}>Zurück<//><div class="liste">${liste('chat').sort((p, q) => q.u - p.u).map((x) => html`<div class="zeile" key=${x.id}><button type="button" style="flex:1" onClick=${() => { sc(x); salt(false); }}><b>${x.titel}</b><small>${new Date(x.u).toLocaleDateString('de-DE')}, ${x.m.length} Nachrichten</small></button><${Knopf} art="nur klein still" i="trash-2" aria-label="Löschen" onClick=${() => loesche('chat', x.id)} /></div>`)}</div>${!liste('chat').length && html`<${Leer} i="message-circle">Hier erscheinen deine Gespräche.<//>`}</div>`;
   return html`<${WerAntwortet} b=${b} kal=${kal} zu=${zu} frage=${() => e || c.m.filter((x) => x.r === 'user').at(-1)?.t || ''} /><div class="reihe zw"><${Segment} name="Art" wert=${modus} tun=${sm} optionen=${[['chat', 'Gespräch', 'message-circle'], ['recherche', 'Recherche', 'globe']]} /><div class="reihe"><${Knopf} art="klein still" i="history" aria-label="Frühere Gespräche" onClick=${() => salt(true)}>Früher<//>${c.m.length > 0 && html`<${Knopf} art="klein still" i="plus" onClick=${() => { ctl.current?.abort(); sc({ id: uid(), m: [] }); }}>Neu<//>`}</div></div>
-    <div class="gespraech" aria-live="polite">${!c.m.length && html`<p class="leise">${modus === 'recherche' ? 'Ich suche in Studien, Wikipedia und Nachrichten und antworte mit Quellen.' : 'Ich kenne deinen Stundenplan, deine Prüfungen und den Bereich, in dem du gerade bist.'}</p><div class="vorschlaege">${(modus === 'recherche' ? ['Wie wirkt Golden Rice gegen Vitamin-A-Mangel?', 'Was war das Baseler Programm von 1897?', 'Wie schläft man nachweislich besser?'] : ideen(b)).map((t) => html`<button type="button" class="chip" onClick=${() => los(t)}>${t}</button>`)}</div>`}
-      ${c.m.map((m, i) => { if (m.r === 'user') return html`<div class="ich" key=${i}><span class="pre">${m.t}</span>${m.d?.length > 0 && html`<div class="klein leise">${m.d.join(', ')}</div>`}</div>`; const v = aktionen(m.t); return html`<div class="sie" key=${i}><${Text} t=${v.text} />${m.q && html`<${Quellen} l=${m.q} />`}${!m.live && v.l.length > 0 && html`<div class="kikasten">${v.l.map((x, k) => html`<${AktionsZeile} key=${k} a=${x} />`)}</div>`}${!m.live && html`<div class="wer"><span>${m.wer}</span><button type="button" onClick=${() => kopieren(v.text)}><${Icon} n="copy" g=${15} />Kopieren</button><button type="button" onClick=${() => vorlesen(v.text)}><${Icon} n="volume-2" g=${15} />Vorlesen</button></div>`}</div>`; })}
+    <div class="gespraech" aria-live="polite">${!c.m.length && html`<p class="leise">${modus === 'recherche' ? 'Ich suche in Studien, Wikipedia und Nachrichten und antworte mit Quellen.' : 'Ich kenne deinen Tag und sehe in jedem Bereich nach. Sag mir, was ich eintragen, ändern oder einstellen soll, oder gib mir ein Foto. Alles lässt sich zurücknehmen.'}</p><div class="vorschlaege">${(modus === 'recherche' ? ['Wie wirkt Golden Rice gegen Vitamin-A-Mangel?', 'Was war das Baseler Programm von 1897?', 'Wie schläft man nachweislich besser?'] : ideen(b)).map((t) => html`<button type="button" class="chip" onClick=${() => los(t)}>${t}</button>`)}</div>`}
+      ${c.m.map((m, i) => { if (m.r === 'user') return html`<div class="ich" key=${i}><span class="pre">${m.t}</span>${m.d?.length > 0 && html`<div class="klein leise">${m.d.join(', ')}</div>`}</div>`; const v = aktionen(m.t), G = (m.tat || []).filter((x) => x.alt?.length && !x.z && !x.f); return html`<div class="sie" key=${i}>${v.text && html`<${Text} t=${v.text} />`}${m.q && html`<${Quellen} l=${m.q} />`}${!m.live && (v.l.length > 0 || m.tat) && html`<div class="kikasten tat">${m.tat?.map((r, k) => (r.wartet ? T && html`<${AktionsZeile} key=${'w' + k} a=${r.a} tun=${(x) => tatSetzen(i, k, x)} />` : html`<${Getan} key=${k} r=${r} zu=${zu} tun=${() => { T.zurueck(r); tatSetzen(i, k, { ...r, z: 1 }); }} />`))}${v.l.map((x, k) => html`<${AktionsZeile} key=${k} a=${x} />`)}${G.length > 2 && html`<${Knopf} art="klein still" i="undo-2" onClick=${() => alleZurueck(i)}>Alles rückgängig<//>`}</div>`}${!m.live && html`<div class="wer"><span>${m.wer}${m.nach ? `. Nachgesehen: ${m.nach.join(', ')}` : ''}</span>${v.text && html`<button type="button" onClick=${() => kopieren(v.text)}><${Icon} n="copy" g=${15} />Kopieren</button><button type="button" onClick=${() => vorlesen(v.text)}><${Icon} n="volume-2" g=${15} />Vorlesen</button>`}</div>`}</div>`; })}
       ${l && html`<p class="leise tipptipp">${l} <span>·</span><span>·</span><span>·</span></p>`}<div ref=${ende}></div></div>
     <div><div class="vorschlaege">${an.map((x, i) => html`<button type="button" class="chip" onClick=${() => san(an.filter((_, k) => k !== i))}>${x.n}<${Icon} n="x" g=${14} /></button>`)}</div>
-    <form class="eingabe" onSubmit=${(x) => { x.preventDefault(); los(); }}><${Knopf} i="paperclip" aria-label="Foto, PDF oder Text anhängen" onClick=${async () => dazu(await waehlen('image/*,application/pdf,.txt,.md,.csv', true))} /><textarea aria-label="Nachricht" placeholder=${modus === 'recherche' ? 'Dein Thema' : 'Deine Frage'} value=${e} onInput=${(x) => { se(x.target.value); x.target.style.height = '48px'; x.target.style.height = Math.min(180, x.target.scrollHeight) + 'px'; }} onKeyDown=${(x) => { if (x.key === 'Enter' && !x.shiftKey && matchMedia('(pointer:fine)').matches) { x.preventDefault(); los(); } }}></textarea><${Knopf} i=${rec ? 'square' : 'mic'} art=${rec ? 'rot' : ''} aria-label=${rec ? 'Aufnahme beenden' : 'Sprechen'} onClick=${sprich} />${l ? html`<${Knopf} i="square" art="rot" aria-label="Stopp" onClick=${() => ctl.current?.abort()} />` : html`<button class="knopf nur haupt-k" aria-label="Senden"><${Icon} n="send" g=${20} /></button>`}</form></div>`;
+    <form class="eingabe" onSubmit=${(x) => { x.preventDefault(); los(); }}><${Knopf} i="paperclip" aria-label="Foto, PDF oder Text anhängen" onClick=${async () => dazu(await waehlen(MUELL, true))} /><textarea aria-label="Nachricht" placeholder=${modus === 'recherche' ? 'Dein Thema' : an.length ? 'Oder einfach senden' : 'Frag oder sag, was ich tun soll'} value=${e} onPaste=${(x) => { const f = [...(x.clipboardData?.files || [])]; if (f.length) { x.preventDefault(); dazu(f); } }} onInput=${(x) => { se(x.target.value); x.target.style.height = '48px'; x.target.style.height = Math.min(180, x.target.scrollHeight) + 'px'; }} onKeyDown=${(x) => { if (x.key === 'Enter' && !x.shiftKey && matchMedia('(pointer:fine)').matches) { x.preventDefault(); los(); } }}></textarea><${Knopf} i=${rec ? 'square' : 'mic'} art=${rec ? 'rot' : ''} aria-label=${rec ? 'Aufnahme beenden' : 'Sprechen'} onClick=${sprich} />${l ? html`<${Knopf} i="square" art="rot" aria-label="Stopp" onClick=${() => ctl.current?.abort()} />` : html`<button class="knopf nur haupt-k" aria-label="Senden"><${Icon} n="send" g=${20} /></button>`}</form></div>`;
 }
 export { hole, TAGE, wtag };

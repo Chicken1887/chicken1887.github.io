@@ -1,8 +1,8 @@
 /* Standort des Geräts. Fragt erst nach einem Tipp, merkt sich die Erlaubnis nur auf diesem Gerät.
    Der genaue Ort bleibt hier: das Wetter bekommt ihn auf etwa 1 km gerundet, die nächste Haltestelle wird auf dem Gerät ausgerechnet. */
 import { useState, useEffect } from '../lib/preact.js';
-import { useQuelle, json } from './quellen.js';
-import { wert, setWert } from './store.js';
+import { useQuelle, json, wetter } from './quellen.js';
+import { cacheHole, wert, setWert } from './store.js';
 import { opt, setOpt } from './anpassen.js';
 const K = 'tagwerk.standort', lies = () => { try { return JSON.parse(localStorage.getItem(K)) || {}; } catch { return {}; } }, merk = (o) => { try { localStorage.setItem(K, JSON.stringify(o)); } catch {} };
 export const standort = { an: !!lies().an, pos: null, grob: null, fehler: '', laedt: false };
@@ -39,6 +39,16 @@ async function ortsname(g) { const l = await json(`${MOTIS}v1/reverse-geocode?pl
 export function useWetterOrt() {
   const s = useStandort(), g = s.an && opt('wetter').gps ? s.grob : null, n = useQuelle(g ? `ortsname:${g.lat},${g.lon}` : null, () => ortsname(g), { alle: 6048e2 });
   return g ? { lat: g.lat, lon: g.lon, name: n.d || 'Dein Standort', gps: true } : wert('ort', null);
+}
+
+let wkey = '';      // zuletzt benutzter Ort, für die Mitteilung am Morgen
+export const wetterCache = async () => (wkey && (await cacheHole(wkey))?.d) || null;
+export const useWetter = () => { const o = useWetterOrt(), q = useQuelle(o ? `wetter:${o.lat},${o.lon}` : null, () => wetter(o), { alle: 900, titel: 'Wetter' }); if (o) wkey = `wetter:${o.lat},${o.lon}`; return { ...q, d: jetzigesWetter(q) }; };
+/* Ist der Wetterdienst nicht erreichbar, gilt die gespeicherte Vorhersage für die jetzige Stunde, nicht der alte Messwert */
+function jetzigesWetter({ d: w, zeit }) {
+  if (!w) return w; const t = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' }).replace(' ', 'T'), W = { ...w, warnungen: w.warnungen.filter((x) => !x.b || +new Date(x.b) > Date.now()) }; if (Date.now() - zeit < 3e6) return W;
+  const h = w.hourly, i = h.time.findIndex((x) => x.slice(0, 13) === t.slice(0, 13)), j = w.daily.time.indexOf(t.slice(0, 10)), k = w.minutely_15?.time.findIndex((x) => x > t.slice(0, 16)); if (i < 0 || j < 0) return null;
+  return { ...W, alt: zeit, current: { ...w.current, time: h.time[i], temperature_2m: h.temperature_2m[i], weather_code: h.weather_code[i], is_day: h.is_day[i], apparent_temperature: null }, daily: Object.fromEntries(Object.entries(w.daily).map(([n, l]) => [n, l.slice(j)])), minutely_15: k >= 0 ? { time: w.minutely_15.time.slice(k), precipitation: w.minutely_15.precipitation.slice(k) } : null };
 }
 
 /* ---------- Haltestellen der eigenen Linie, aus dem Fahrplan von Transitous. Damit lässt sich die nächste hier ausrechnen ---------- */

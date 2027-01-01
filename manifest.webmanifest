@@ -1,7 +1,7 @@
 {
   "name": "Tagwerk",
   "short_name": "Tagwerk",
-  "description": "Dein Tag an einem Ort: Bus, Schule, Musik, Sport und Social Media",
+  "description": "Dein Tag an einem Ort: Überblick, Schach und Musik",
   "lang": "de",
   "id": "./",
   "start_url": "./#/heute",

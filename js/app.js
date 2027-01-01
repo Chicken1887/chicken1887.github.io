@@ -12,9 +12,10 @@ import { wache } from './kern/erinnern.js';
 import { useUhr, halt, weiter } from './kern/stoppuhr.js';
 import { useSpieler, spiele, still } from './kern/spieler.js';
 import { dauer } from './kern/zeit.js';
+import { leiste, zaehle } from './kern/jarvis.js';
 import { useBericht, probleme, neue, alsGesehen, pruefen, pruefWache, naechste, ZEITEN } from './kern/pruefung.js';
 
-export const BEREICHE = [['heute', 'Heute', 'house'], ['schule', 'Schule', 'graduation-cap'], ['musik', 'Musik', 'music'], ['schach', 'Schach', 'chess-knight'], ['sport', 'Sport', 'dumbbell'], ['social', 'Social', 'clapperboard'], ['ich', 'Ich', 'ich']];
+export const BEREICHE = [['heute', 'Überblick', 'house'], ['schule', 'Schule', 'graduation-cap'], ['musik', 'Musik', 'music'], ['schach', 'Schach', 'chess-knight'], ['sport', 'Sport', 'dumbbell'], ['social', 'Social', 'clapperboard'], ['ich', 'Ich', 'ich']];
 const laden = { heute: () => import('./bereiche/heute.js'), schule: () => import('./bereiche/schule.js'), musik: () => import('./bereiche/musik.js'), sport: () => import('./bereiche/sport.js'), social: () => import('./bereiche/social.js'), schach: () => import('./bereiche/schach.js'), ich: () => import('./bereiche/ich.js'), einstellungen: () => import('./einstellungen.js') };
 
 /* ---------- Weg: #/schule/karten ---------- */
@@ -65,8 +66,8 @@ function Pruefung({ zu }) {
 function Glocke() { useBericht(); const n = neue(), p = probleme().length; return html`<button type="button" class="glocke" aria-label=${p ? `Prüfung: ${p} ${p === 1 ? 'Problem' : 'Probleme'}` : 'Prüfung: alles in Ordnung'} onClick=${() => dialog('Prüfung', Pruefung)}><${Icon} n="bell" />${n > 0 ? html`<i class="neu">${n}</i>` : p > 0 ? html`<i></i>` : ''}</button>`; }
 
 /* ---------- Rahmen ---------- */
-export const Werkzeuge = ({ b }) => html`<div class="werkzeug"><${NeuKnopf} /><button type="button" aria-label="Neu eintragen" onClick=${() => dialog('Neu', Neu, { p: { b } })}><${Icon} n="plus" g=${24} /></button><button type="button" aria-label="Suchen" onClick=${() => dialog('Suche', Suche)}><${Icon} n="search" /></button><${Glocke} /><button type="button" aria-label="Einstellungen" onClick=${() => gehe('einstellungen')}><${Icon} n="settings" /></button><button type="button" class="ki" onClick=${() => assistent(b)}><${Icon} n="sparkles" g=${19} />KI</button></div>`;
-export const assistent = (b = 'heute', p = {}) => dialog('KI-Assistent', Assistent, { class: 'breitf ' + b, p: { b, ...p } });
+export const Werkzeuge = ({ b }) => html`<div class="werkzeug"><${NeuKnopf} /><button type="button" aria-label="Neu eintragen" onClick=${() => dialog('Neu', Neu, { p: { b } })}><${Icon} n="plus" g=${24} /></button><button type="button" aria-label="Suchen" onClick=${() => dialog('Suche', Suche)}><${Icon} n="search" /></button><${Glocke} /><button type="button" aria-label="Einstellungen" onClick=${() => gehe('einstellungen')}><${Icon} n="settings" /></button><button type="button" class="ki" onClick=${() => assistent(b)}><${Icon} n="sparkles" g=${19} />Jarvis</button></div>`;
+export const assistent = (b = 'heute', p = {}) => dialog('Jarvis', Assistent, { class: 'breitf ' + b, p: { b, ...p } });
 globalThis.tagwerk.assistent = assistent;
 const Reiter = ({ b, l, u, name }) => {
   const r = useRef(); useLayoutEffect(() => { const e = r.current.querySelector('[aria-current]'); if (e) r.current.scrollLeft = e.offsetLeft - (r.current.clientWidth - e.offsetWidth) / 2; }, [b, u]);
@@ -88,15 +89,15 @@ function Laeuft({ w }) {
 for (const x of ['pointerover', 'pointerdown']) addEventListener(x, (e) => document.documentElement.classList.toggle('maus', e.pointerType === 'mouse'), { passive: true });
 const module = {};
 /* Die übrigen Bereiche laden, sobald die Seite steht und nichts zu tun ist. Der Wechsel ist dann sofort da */
-const vorladen = async () => { const ruhe = () => new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(r, { timeout: 4000 }) : setTimeout(r, 400))), aus = wert('bereiche', { aus: [] }).aus || []; for (const [k] of BEREICHE) if (!module[k] && !aus.includes(k)) { await ruhe(); try { const m = await laden[k](); module[k] ||= m.default; } catch {} } };
+const vorladen = async () => { const ruhe = () => new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(r, { timeout: 4000 }) : setTimeout(r, 400))), aus = wert('bereiche', { aus: [] }).aus || []; for (const k of [...leiste(), ...BEREICHE.map((x) => x[0])]) if (!module[k] && !aus.includes(k)) { await ruhe(); try { const m = await laden[k](); module[k] ||= m.default; } catch {} } };
 function App() {
   useStore(); const [, s] = useState(0), [ohne, so] = useState(() => { try { return !!localStorage.getItem('tagwerk.ohne'); } catch { return false; } }), mal = () => s((x) => x + 1);
-  useEffect(() => { const h = () => { mal(); scrollTo(0, 0); }, k = beiKonto(() => { mal(); setTimeout(einrichten, 600); }); addEventListener('hashchange', h); return () => { removeEventListener('hashchange', h); k(); }; }, []);
-  const w = weg(), th = wert('modus', 'auto');
+  useEffect(() => { const merk = () => { const q = weg(); zaehle(q.b, q.u); }, h = () => { mal(); scrollTo(0, 0); merk(); }, k = beiKonto(() => { mal(); setTimeout(einrichten, 600); }); addEventListener('hashchange', h); merk(); return () => { removeEventListener('hashchange', h); k(); }; }, []);
+  const w = weg(), th = wert('modus', 'auto'), L = leiste();      // ein Bereich, der nicht in der Leiste steht, erscheint dort nur, solange er offen ist
   useEffect(() => { th === 'auto' ? delete document.documentElement.dataset.theme : (document.documentElement.dataset.theme = th); }, [th]);
   const M = module[w.b]; useEffect(() => { if (!M) laden[w.b]().then((m) => { module[w.b] = m.default; mal(); }).catch(() => { module[w.b] = () => { throw new Error('Dieser Teil konnte nicht geladen werden. Prüfe dein Internet.'); }; mal(); }); }, [w.b]);
   if (!konto() && !ohne) return html`<${Start} ohne=${() => { try { localStorage.setItem('tagwerk.ohne', '1'); } catch {} so(true); setTimeout(einrichten, 400); }} /><${Ebenen} />`;
-  return html`<div class=${w.b === 'einstellungen' ? 'neutral' : w.b}><nav class="leiste" aria-label="Bereiche"><div class="marke" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 44 44"><rect width="44" height="44" rx="13" fill="var(--tinte)" /><path d="M11 29a11 11 0 0 1 22 0" fill="none" stroke="var(--grund)" stroke-width="3.6" stroke-linecap="round" /><circle cx="29.500" cy="20" r="4.600" fill="#f0c95c" /></svg></div>${BEREICHE.filter(([k]) => !wert('bereiche', { aus: [] }).aus.includes(k) || w.b === k).map(([k, t, i]) => html`<button type="button" key=${k} class=${k} aria-current=${w.b === k ? 'page' : null} onClick=${() => gehe(k)}><${Icon} n=${i} />${bName(k, t)}</button>`)}</nav>
+  return html`<div class=${w.b === 'einstellungen' ? 'neutral' : w.b}><nav class="leiste" aria-label="Bereiche"><div class="marke" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 44 44"><rect width="44" height="44" rx="13" fill="var(--tinte)" /><path d="M11 29a11 11 0 0 1 22 0" fill="none" stroke="var(--grund)" stroke-width="3.6" stroke-linecap="round" /><circle cx="29.500" cy="20" r="4.600" fill="#f0c95c" /></svg></div>${[...L, ...(L.includes(w.b) ? [] : [w.b])].map((k) => BEREICHE.find((x) => x[0] === k)).filter(Boolean).map(([k, t, i]) => html`<button type="button" key=${k} class=${k} aria-current=${w.b === k ? 'page' : null} onClick=${() => gehe(k)}><${Icon} n=${i} />${bName(k, t)}</button>`)}</nav>
     <main class="haupt"><${Sicherung} key=${w.b}>${M ? html`<${M} u=${w.u} r=${w.r} />` : html`<div class="kopf" style="min-height:220px"></div>`}<//></main><${Laeuft} w=${w} /><${Ebenen} /></div>`;
 }
 einrichtung();

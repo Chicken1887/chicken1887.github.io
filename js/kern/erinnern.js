@@ -5,6 +5,9 @@ import { terminAm, fach } from './plan.js';
 import { toast } from './ui.js';
 import { konto } from './konto.js';
 import { workerRuf, workerStand } from './ki.js';
+import { kalenderCache } from './plan.js';
+import { morgens } from './jarvis.js';
+import { wetterCache } from './standort.js';
 
 /* Alle Erinnerungen der nächsten Tage: { um: Zeitstempel, titel, text } */
 export function faellig(tage = 7) {
@@ -25,12 +28,14 @@ export function wache() {
     if (!wert('erinnern', true)) return;
     for (const e of faellig(1)) if (e.um <= Date.now() && !gezeigt.has(e.id)) { gezeigt.add(e.id); toast(`${e.titel}${e.text ? ` · ${e.text}` : ''}`, { ms: 12000 }); if (!wert('push') && globalThis.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification(e.titel, { body: e.text, tag: e.id, icon: 'icons/icon-192.png' })).catch(() => {}); }
   }, 20000);
-  let t = 0, alt = ''; beiAenderung(() => { clearTimeout(t); t = setTimeout(async () => { if (!pushAn()) return; const n = JSON.stringify(plan()); if (n !== alt) { alt = n; pushPlan().catch(() => {}); } }, 8000); });
-  setTimeout(() => pushAn() && pushPlan().catch(() => {}), 15000);
+  /* Verschickt den Plan nur, wenn sich etwas geändert hat. Alle zehn Minuten auch ohne Eintrag, weil sich der Stundenplan ändern kann */
+  let t = 0, alt = ''; const sieh = async () => { if (!pushAn() || document.hidden) return; const p = await plan(), n = JSON.stringify(p); if (n === alt) return; alt = n; workerRuf('push/plan', p).catch(() => { alt = ''; }); };
+  beiAenderung(() => { clearTimeout(t); t = setTimeout(sieh, 8000); }); setTimeout(sieh, 15000); setInterval(sieh, 6e5);
 }
 const pushAn = () => { try { return konto() && localStorage.getItem('tagwerk.push') === '1'; } catch { return false; } };
-const plan = (frei = []) => ({ erinnerungen: faellig(9).slice(0, 80).map(({ id, um, titel, text }) => ({ id, um, titel, text })), bus: wert('busPush', false) ? (wert('bus', {}).fenster || []).map((f) => ({ stop: f.stop, linie: f.linie, richtung: f.richtung, tage: f.tage, ziele: f.ziele || [], name: f.stopName, frei: f.schule ? frei : [] })) : [], ab: wert('busPushAb', 3) });
-export const pushPlan = async () => { const d = (await cacheHole('ferien:DE-BY'))?.d; return workerRuf('push/plan', plan([...(d?.ferien || []), ...(d?.feiertage || [])].map((x) => [x.von, x.bis]))); };
+/* Der Morgenbericht steht vorn, damit ihn die Grenze des Workers von 80 Einträgen nie trifft */
+const plan = async () => { const d = (await cacheHole('ferien:DE-BY'))?.d, frei = [...(d?.ferien || []), ...(d?.feiertage || [])].map((x) => [x.von, x.bis]), M = await Promise.all([kalenderCache(), wetterCache().catch(() => null)]).then(([k, w]) => morgens(k, w)).catch(() => []); return { erinnerungen: [...M, ...faellig(9)].slice(0, 80).map(({ id, um, titel, text }) => ({ id, um, titel, text })), bus: wert('busPush', false) ? (wert('bus', {}).fenster || []).map((f) => ({ stop: f.stop, linie: f.linie, richtung: f.richtung, tage: f.tage, ziele: f.ziele || [], name: f.stopName, frei: f.schule ? frei : [] })) : [], ab: wert('busPushAb', 3) }; };
+export const pushPlan = async () => workerRuf('push/plan', await plan());
 export const pushStatus = () => ({ kann: 'PushManager' in window && 'serviceWorker' in navigator, an: pushAn(), erlaubt: globalThis.Notification?.permission });
 export async function pushEin() {
   const st = await workerStand(true); if (!st?.push) throw { msg: 'Der Worker hat noch keinen Speicher für Push. Die Anleitung steht unter Verbindungen.' };
