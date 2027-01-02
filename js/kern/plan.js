@@ -1,7 +1,7 @@
 /* Führt Stundenplan, Termine, Spielplan, Prüfungen und alles andere mit Datum zusammen */
 import { liste, hole, wert, cacheHole } from './store.js';
 import { useQuelle, kalenderAbo, untisApp, bfv, ferien } from './quellen.js';
-import { heute, plus, wtag, abstand, minuten, datum, montag, kw, jetzt, uhr } from './zeit.js';
+import { heute, plus, wtag, abstand, minuten, datum, montag, kw, jetzt, uhr, fmt } from './zeit.js';
 
 export const fach = (id) => (id && hole('faecher', id)) || null;
 export const faecher = () => liste('faecher').sort((a, b) => a.name.localeCompare(b.name, 'de'));
@@ -66,11 +66,19 @@ export const istSpiel = (e) => e.art === 'spiel' || (['termin', 'abo', 'training
 export function tagesplan(kal, tag) {
   const alle = stunden(tag, kal.untis, kal.fer), da = alle.filter((s) => s.status !== 'entfall'), ende = (l) => l.reduce((a, s) => (minuten(s.bis) > minuten(a) ? s.bis : a), '00:00'), schule = da.length ? 'ja' : alle.length && !freiAm(kal.fer, tag) ? 'entfall' : planBekannt(kal, tag) ? 'nein' : '', e = da[0], noch = new Set(da.map((s) => s.t));
   return { tag, schule, frei: schule === 'nein' || schule === 'entfall', alle, da, e, von: e?.von || '', bis: ende(da), soll: { von: alle[0]?.von || '', bis: ende(alle) }, aus: [...new Set(alle.filter((s) => s.status === 'entfall').map((s) => s.t))], ganz: (t) => !noch.has(t), neu: da.filter((s) => s.status),
-    get bus() { return e ? schulbus(tag, e.von) : null; }, get heim() { return e ? heimbus(tag, ende(da)) : null; }, get termine() { return kal.tag(tag, { stunden: false }).filter((x) => x.von && !x.ganz && !x.fertig); } };
+    /* Termine mit Uhrzeit, zu denen man hinmuss. auf: spätestens dann aufstehen, 75 Minuten vor dem ersten, vor einem Spiel zwei Stunden */
+    get fest() { return this.termine.filter((x) => !['aufgabe', 'pruefung', 'video'].includes(x.art) && minuten(x.von) >= 240); }, get erster() { return this.fest[0] || null; }, get letzter() { return this.fest.at(-1) || null; }, get auf() { const l = this.fest.map((x) => minuten(x.von) - (istSpiel(x) ? 120 : 75)); return l.length ? Math.min(...l) : null; },
+    get bus() { return e ? schulbus(tag, e.von) : null; }, get heim() { return e ? heimbus(tag, ende(da)) : null; }, get termine() { return (kal.tag?.(tag, { stunden: false }) || []).filter((x) => x.von && !x.ganz && !x.fertig); } };
 }
 /* Nächster Tag, an dem ein Fach stattfindet */
 export function naechsteStunde(fid, untis, fer) { for (let i = 1; i < 22; i++) { const t = plus(heute(), i); if (stunden(t, untis, fer).some((s) => s.fach === fid && s.status !== 'entfall')) return t; } return ''; }
 
+/* Was ein Termin über mehrere Tage an einem davon zeigt: am ersten den Beginn, am letzten das Ende. Eine Feier bis 1 Uhr nachts gehört nur zum Abend davor */
+export function tagesteil(t, tag) {
+  if (!t.von || t.wdh || !(t.bisTag > t.tag)) return t; const ende = t.bis ? `${t.bis} Uhr` : '';
+  if (tag === t.tag) return { ...t, bis: '', zusatz: [t.zusatz, `bis ${fmt(t.bisTag, { weekday: 'short' })} ${ende}`.trim()].filter(Boolean).join(', ') };
+  if (tag < t.bisTag) return { ...t, von: '', bis: '' }; return t.bis && t.bis <= '06:00' ? null : { ...t, von: '', bis: '', ...(ende ? { zusatz: `bis ${ende}` } : {}) };
+}
 /* Eigene Termine mit Wiederholung */
 export function terminAm(t, tag) {
   if (tag < t.tag || (t.wdhBis && tag > t.wdhBis) || t.ohne?.includes(tag)) return false;
@@ -100,8 +108,8 @@ export function kalenderAus({ untis, abos, spiel, fer }) {
         if (/^Prüfung/.test(s.info || '') && s.status !== 'entfall' && !l.some((e) => e.art === 'pruefung' && e.t === `Prüfung ${s.t}`) && !liste('pruefungen').some((p) => p.tag === tag && (p.fach || '') === (s.fach || ''))) l.push({ art: 'pruefung', id: 'up' + s.id, tag, t: `Prüfung ${s.t}`, zusatz: 'aus WebUntis', farbe: fachFarbe(s.fach), ganz: true });
       });
       liste('stuecke').filter((s) => s.ziel === tag && s.status !== 'fertig').forEach((s) => l.push({ art: 'musik', id: 'mz' + s.id, tag, ganz: true, t: `Ziel: ${s.t}`, zusatz: s.zielTempo ? `Tempo ${s.tempo || '?'} von ${s.zielTempo}` : 'Musik' }));
-      liste('termine').filter((t) => terminAm(t, tag)).forEach((t) => l.push({ ...t, art: t.art === 'geburtstag' ? 'geburtstag' : 'termin', ganz: !t.von, tag, ref: t.id, ...(t.art === 'geburtstag' && t.jahr ? { zusatz: `wird ${+tag.slice(0, 4) - t.jahr}` } : {}) }));
-      (abos.d || []).filter((e) => tag >= e.tag && tag <= (e.bisTag || e.tag) && !e.weg).forEach((e) => l.push({ ...e, art: 'abo', ganz: !e.von, tag }));
+      liste('termine').filter((t) => terminAm(t, tag)).map((t) => tagesteil(t, tag)).filter(Boolean).forEach((t) => l.push({ ...t, art: t.art === 'geburtstag' ? 'geburtstag' : 'termin', ganz: !t.von, tag, ref: t.id, ...(t.art === 'geburtstag' && t.jahr ? { zusatz: `wird ${+tag.slice(0, 4) - t.jahr}` } : {}) }));
+      (abos.d || []).filter((e) => tag >= e.tag && tag <= (e.bisTag || e.tag) && !e.weg).map((e) => tagesteil(e, tag)).filter(Boolean).forEach((e) => l.push({ ...e, art: 'abo', ganz: !e.von, tag }));
       liste('wettkampf').filter((x) => x.tag === tag).forEach((x) => l.push({ art: 'spiel', id: x.id, eigen: x.id, tag, von: x.zeit, bis: x.zeit ? uhr(new Date(datum(tag, x.zeit).getTime() + 90 * 6e4)) : '', ganz: !x.zeit, t: wettTitel(x), ort: x.ort, zusatz: x.erg || x.art }));
       (spiel.d?.spiele || []).filter((s) => s.tag === tag).forEach((s) => l.push({ art: 'spiel', id: s.id, tag, von: s.zeit, bis: s.zeit ? uhr(new Date(datum(tag, s.zeit).getTime() + 105 * 6e4)) : '', t: `${s.heim} – ${s.gast}`, zusatz: s.erg ? s.erg.join(':') : s.art, s }));
       liste('plan').filter((p) => (p.tag ? p.tag === tag : p.wt === wtag(tag)) && (!p.ab || tag >= p.ab)).forEach((p) => l.push({ ...p, art: 'training', ref: p.id, id: p.id + tag, tag, bis: p.bis || (p.von && p.min ? uhr(new Date(datum(tag, p.von).getTime() + p.min * 6e4)) : ''), ganz: !p.von }));

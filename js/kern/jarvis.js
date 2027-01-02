@@ -2,7 +2,7 @@
    Alles entsteht zuerst auf dem Gerät. Die KI formuliert nur den Bericht und darf keine Zahl nennen, die hier nicht steht */
 import { liste, hole, setze, aendere, loesche, wert, setWert, abgleich } from './store.js';
 import { heute, plus, iso, wtag, abstand, minuten, ausMinuten, relativ, fmt, lang, uhr, TAGE, TG } from './zeit.js';
-import { stunden, schultag, freiAm, fach, naechstes, summeProTag, dieseWoche, sportart, planBekannt, planVeraltet, tagesplan, schulbus, heimbus } from './plan.js';
+import { stunden, schultag, freiAm, fach, naechstes, summeProTag, dieseWoche, sportart, planBekannt, planVeraltet, tagesplan, schulbus, heimbus, istSpiel } from './plan.js';
 import { lage, form, lageWort, schlafplan, bettSatz, reihe, mitte, pruefe, muster, weckzeit, busgrenze, kenne, REGEL } from './gesund.js';
 import { wcode } from './quellen.js';
 import { ki } from './ki.js';
@@ -29,14 +29,15 @@ export function aufstehen(tag, fer, kal = null) {
   for (let i = 0; i < 70 && l.length < 20; i++) { const t = plus(heute(), -i), a = hole('tag', t)?.auf; if (a && frei(t) === (art === 'frei') && minuten(a) > 240 && minuten(a) < 780) l.push(minuten(a)); }
   let m = Math.round(mitte([...l, ...Array(Math.max(0, 5 - l.length)).fill(minuten(START[art]))])), spaeter = 0;
   if (kal && art === 'schule') { const P = tagesplan(kal, tag); if (P.e) { spaeter = P.von > P.soll.von ? Math.max(0, Math.round(weckzeit(kal, tag) - weckzeit(kal, tag, P.soll.von))) : 0; m = Math.round(Math.min(m + spaeter, busgrenze(kal, tag, P.von) ?? 1440)); } }
-  return { auf: ausMinuten(m), bericht: /^\d\d:\d\d$/.test(fest || '') ? ausMinuten(minuten(fest) + spaeter) : ausMinuten(m - 5), fest: !!fest, n: l.length, art };
+  const termin = kal ? tagesplan(kal, tag).auf ?? 1440 : 1440; m = Math.min(m, termin);
+  return { auf: ausMinuten(m), bericht: /^\d\d:\d\d$/.test(fest || '') ? ausMinuten(Math.min(minuten(fest) + spaeter, termin - 5)) : ausMinuten(m - 5), fest: !!fest, n: l.length, art };
 }
 
 /* ---------- Tageszeit: danach richten sich Bericht, Kacheln und die Reihenfolge der Karten ---------- */
 export function phase(kal, d = new Date()) {
   kenne(kal); const m = d.getHours() * 60 + d.getMinutes(), S = tagesplan(kal, heute()).da, frei = !S.length, von = frei ? 0 : Math.min(...S.map((s) => minuten(s.von))), bis = frei ? 0 : Math.max(...S.map((s) => minuten(s.bis)));
   const k = m < 240 ? 'abend' : !frei && m < von ? 'morgen' : !frei && m < bis ? 'schule' : frei && m < 690 ? 'morgen' : m < 1140 ? 'nachmittag' : 'abend';
-  return { k, frei, von, bis, m, S, next: m < 240 ? heute() : plus(heute(), 1), weiss: planBekannt(kal) };      // weiss: false, wenn „frei“ nur geraten wäre
+  return { k, frei, von, bis, m, S, next: m < 240 ? heute() : plus(heute(), 1), weiss: planBekannt(kal), kal };      // weiss: false, wenn „frei“ nur geraten wäre
 }
 export const GRUSS = { morgen: 'Guten Morgen', schule: 'Hallo', nachmittag: 'Hallo', abend: 'Guten Abend' };
 /* Reihenfolge der Karten je Tageszeit. Ausgeblendetes bleibt weg, eine feste Reihenfolge geht vor (heute.js) */
@@ -65,28 +66,28 @@ export const TERMIN = ['termin', 'abo', 'training', 'musik', 'video'], schluss =
 
 /* ---------- Meldungen: nur was heute anders ist oder bald kommt. g ist die Dringlichkeit von 0 bis 100 und hängt von der Tageszeit ab ---------- */
 export function meldungen(kal, w, d = new Date(), P = phase(kal, d)) {
-  const o = [], h = heute(), m = P.m, abend = P.k === 'abend', A = ausfalltag(kal, d), Z = (g, i, t, x, ziel, art = '', tag = '') => o.push({ g, i, t, x, ziel, art, tag }), st = schultag(kal, d), ei = einesHeute()?.k;
+  const o = [], h = heute(), m = P.m, abend = P.k === 'abend', A = ausfalltag(kal, d), Z = (g, i, t, x, ziel, art = '', tag = '', e = null) => o.push({ g, i, t, x, ziel, art, tag, e }), st = schultag(kal, d), ei = einesHeute()?.k;
   if (A) Z(abstand(A.tag) ? 88 : 92, 'graduation-cap', `${hoch(am(A.tag))} fällt die ganze Schule aus`, und(A.aus), ['schule', 'stundenplan'], 'gut', A.tag);
   if (st && abstand(st.tag) < 4) {
     const alle = stunden(st.tag, kal.untis, kal.fer), offen = alle.filter((q) => q.tag !== h || minuten(q.bis) > m), wann = hoch(am(st.tag)), e = alle.find((q) => q.status !== 'entfall'), lz = alle.filter((q) => q.status !== 'entfall').at(-1), aus = offen.filter((q) => q.status === 'entfall'), neu = offen.filter((q) => ['neu', 'raum'].includes(q.status)), n = abstand(st.tag), g = !n ? 92 : n === 1 ? (abend ? 88 : 62) : 42;
     if (e && alle[0].status === 'entfall' && minuten(e.von) > minuten(alle[0].von) && (n || m < minuten(e.von))) ei === 'erste' && n === 1 || Z(g, 'graduation-cap', `${wann} beginnt die Schule erst um ${um(e.von)}`, `${alle[0].t} entfällt`, ['schule', 'stundenplan'], 'gut', st.tag); else if (ei === 'heim' && !n) {} else if (lz && alle.at(-1).status === 'entfall') Z(g - 8, 'graduation-cap', `${wann} ist schon um ${um(lz.bis)} Schluss`, `${alle.at(-1).t} entfällt`, ['schule', 'stundenplan'], 'gut', st.tag); else if (aus.length) Z(g - 12, 'graduation-cap', `${wann} ${faellt([...new Set(aus.map((q) => q.t))])}`, aus.map((q) => `${um(q.von)} bis ${um(q.bis)}`).join(', '), ['schule', 'stundenplan'], 'gut', st.tag);
     if (neu.length) Z(g - 14, 'graduation-cap', neu.length === 1 ? `${wann} ${neu[0].status === 'raum' ? `${neu[0].t} in Raum ${neu[0].raum}` : `Vertretung in ${neu[0].t}`}` : `${wann} ${neu.length} Änderungen im Stundenplan`, neu.length === 1 ? `um ${um(neu[0].von)}${neu[0].status === 'neu' && neu[0].raum ? `, Raum ${neu[0].raum}` : ''}` : neu.map((q) => `${um(q.von)} ${q.t}`).join(', '), ['schule', 'stundenplan'], 'warn', st.tag);
   }
-  for (const e of pruefungen(kal, 8, d)) Z([91, abend ? 90 : 80, 66, 60, 50, 42, 38, 36, 34][e.in], 'file-text', `${e.t} ${am(e.tag)}`, e.aus ? 'Die Stunde entfällt, frag nach dem neuen Termin' : e.zusatz && e.zusatz !== 'aus WebUntis' ? e.zusatz : fmt(e.tag), ['schule'], e.in < 3 ? 'warn' : '', e.tag);
+  for (const e of pruefungen(kal, 8, d)) Z([91, abend ? 90 : 80, 66, 60, 50, 42, 38, 36, 34][e.in], 'file-text', `${e.t} ${am(e.tag)}`, e.aus ? 'Die Stunde entfällt, frag nach dem neuen Termin' : e.zusatz && e.zusatz !== 'aus WebUntis' ? e.zusatz : fmt(e.tag), ['schule'], e.in < 3 ? 'warn' : '', e.tag, e);
   for (let i = 0; i < 3; i++) { const t = plus(h, i); for (const e of kal.tag(t, { stunden: false })) {
     const vorbei = !i && e.von && minuten(e.bis || e.von) < m, bald = !i && e.von && minuten(e.von) - m;
     if (vorbei) continue; const zeit = [e.von && `${relativ(t)} um ${um(e.von)}`, e.ort].filter(Boolean).join(', ') || tagWort(t);
-    if (e.art === 'spiel' && i < 2) Z(i ? 60 : 84, sportart() === 'Fußball' ? 'goal' : 'trophy', `${tagWort(t)} Spiel${e.von ? ` um ${um(e.von)}` : ''}`, e.t, ['sport', 'fussball'], '', t);
-    else if (e.art === 'geburtstag') Z([74, 46, 34][i], 'cake', `${tagWort(t)} hat ${e.t} Geburtstag`, e.zusatz || '', ['heute', 'kalender'], '', t);
-    else if (TERMIN.includes(e.art) && i < 2) Z(i ? (abend ? 70 : 40) : bald !== false && bald < 180 ? 86 : 58, { training: 'dumbbell', musik: 'music', video: 'clapperboard' }[e.art] || 'calendar', kw_(e.t, 60), zeit, ['heute', 'kalender'], '', t);
-    else if (e.art === 'aufgabe' && i < 2) Z(i ? 42 : 56, 'list-checks', kw_(e.t, 60), `Fällig ${relativ(t)}${e.zusatz ? `, ${e.zusatz}` : ''}`, ['heute', 'kalender'], '', t);
+    if (e.art === 'spiel' && i < 2) Z(i ? 60 : 84, sportart() === 'Fußball' ? 'goal' : 'trophy', `${tagWort(t)} Spiel${e.von ? ` um ${um(e.von)}` : ''}`, e.t, ['sport', 'fussball'], '', t, e);
+    else if (e.art === 'geburtstag') Z([74, 46, 34][i], 'cake', `${tagWort(t)} hat ${e.t} Geburtstag`, e.zusatz || '', ['heute', 'kalender'], '', t, e);
+    else if (TERMIN.includes(e.art) && i < 2) Z(i ? (abend ? 70 : 40) : bald !== false && bald < 180 ? 86 : 58, { training: 'dumbbell', musik: 'music', video: 'clapperboard' }[e.art] || 'calendar', kw_(e.t, 60), zeit, ['heute', 'kalender'], '', t, e);
+    else if (e.art === 'aufgabe' && i < 2) Z(i ? 42 : 56, 'list-checks', kw_(e.t, 60), `Fällig ${relativ(t)}${e.zusatz ? `, ${e.zusatz}` : ''}`, ['heute', 'kalender'], '', t, e);
   } }
-  const f = form(); if (f?.s && !['ruhe', 'locker', 'schlafen'].includes(ei)) Z(f.s > 1 ? 68 : 48, 'heart-pulse', f.t, f.x, ['sport'], 'warn');
+  const f = form(); if (f?.s && m < 1080 && !['ruhe', 'locker', 'schlafen', 'spieltag', 'nachspiel'].includes(ei)) Z(f.s > 1 ? 68 : 48, 'heart-pulse', f.t, f.x, ['sport'], 'warn');
   if (m > 1140 && ei !== 'schlafen' && ei !== 'vorspiel') { const p = lage().length ? schlafplan(kal) : null; if (p) Z(72, 'moon', p.spaet ? 'Leg dich jetzt hin' : `Um ${um(p.bett)} ins Bett`, `Dann sind es ${p.spaet ? 'noch ' : ''}etwa ${z(p.spaet ? p.rest : p.std, 1)} Stunden Schlaf bis ${um(p.auf)}`, ['sport']); }
   if (w?.d) { const W = w.d.warnungen[0], R = regenSatz(w.d); if (W) Z(89, 'triangle-alert', W.t.replace(/^Amtliche /, ''), 'Deutscher Wetterdienst', ['heute', 'wetter'], 'warn'); if (/ab etwa|bis etwa|nass/.test(R) && m > 330 && m < 1200 && ei !== 'regen') Z(P.k === 'morgen' ? 64 : 44, 'umbrella', R.replace(/\.$/, ''), kleidung(w.d), ['heute', 'wetter']); }
   const po = liste('post').filter((x) => x.g === 'antworten' && !x.ok); if (po.length && !(po.length === 1 && ei === 'mail')) Z(P.k === 'nachmittag' ? 67 : 52, 'mail', po.length === 1 ? `${kw_(po[0].von, 30)} wartet auf eine Antwort` : `${po.length} Mails warten auf eine Antwort`, kw_(po[0].s, 80), ['heute', 'post']);
   for (const s of liste('stuecke')) if (s.ziel && s.status !== 'fertig' && abstand(s.ziel) > 0 && abstand(s.ziel) < 8) Z(36, 'music', `„${kw_(s.t, 40)}“ soll bis ${relativ(s.ziel)} sitzen`, '', ['musik', 'ueben']);
-  const pa = P.k !== 'schule' && letztePartie(); if (pa) Z(47, 'chess-knight', pa.t, pa.x, ['schach', 'partie', pa.id]);
+  const pa = P.k !== 'schule' && (P.frei || P.k !== 'morgen') && !pruefungen(kal, 1, d).length && letztePartie(); if (pa) Z(33, 'chess-knight', pa.t, pa.x, ['schach', 'partie', pa.id]);
   const wa = warnung(kal); if (wa && !(wa.id === 'schlafpruefung' && ei === 'schlafen')) Z(90, 'triangle-alert', wa.t, wa.x, wa.ziel, 'warn');
   return o.sort((a, b) => b.g - a.g);
 }
@@ -99,8 +100,8 @@ export function teuer(p) {
   return { i, n: Math.floor(i / 2) + 1, z: (M[i] || '').replace(/[QRBN]/g, (c) => ({ Q: 'D', R: 'T', B: 'L', N: 'S' }[c])), th: i < 0 ? '' : (p.th?.[i] || []).map((k) => FEHLERNAME[k]).filter(Boolean)[0] || '', g: kw_(p[s ? 'w' : 'b']?.n, 20) };
 }
 function letztePartie() {
-  const p = liste('partien').filter((x) => x.ev && x.t).sort((a, b) => b.t - a.t)[0]; if (!p || Date.now() - p.t > 30 * 36e5) return null; const q = teuer(p), wie = { S: 'Gewonnen', U: 'Remis', N: 'Verloren' }[p.erg];
-  return { id: p.id, t: q.i < 0 ? `Letzte Partie ohne groben Fehler` : `Letzte Partie: Zug ${q.n} war der teuerste`, x: [`${wie}${q.g ? ` gegen ${q.g}` : ''}`, q.i >= 0 && `${q.z}${q.th ? `, ${q.th}` : ''}`].filter(Boolean).join('. ') };
+  const p = liste('partien').filter((x) => x.ev && x.t).sort((a, b) => b.t - a.t)[0]; if (!p || Date.now() - p.t > 12 * 36e5) return null; const q = teuer(p); if (q.i < 0) return null; const wie = { S: 'Gewonnen', U: 'Remis', N: 'Verloren' }[p.erg];
+  return { id: p.id, t: `Letzte Partie: Zug ${q.n} war der teuerste`, x: [`${wie}${q.g ? ` gegen ${q.g}` : ''}`, `${q.z}${q.th ? `, ${q.th}` : ''}`].filter(Boolean).join('. ') };
 }
 
 /* ---------- Warnung: höchstens eine, und nur mit einem Vorschlag dazu ---------- */
@@ -111,7 +112,7 @@ export function warnung(kal) {
   if (s && abstand(s.tag) < 2 && L(0, 3) > 900 && L(0, 3) > 1.5 * (L(3, 28) / 25) * 3) return { id: 'last', t: `Viel Training kurz vor dem Spiel ${relativ(s.tag)}`, x: 'Bis dahin nur noch locker bewegen.', ziel: ['sport', 'training'] };
   for (let i = 0; i < 8; i++) {
     const t = plus(heute(), i), l = kal.tag(t, { stunden: false }).filter((e) => e.von && !e.ganz && ['termin', 'abo', 'training', 'spiel'].includes(e.art)), E = (e) => [minuten(e.von), minuten(e.bis || ausMinuten(minuten(e.von) + 60))];
-    for (let a = 0; a < l.length; a++) for (let b = a + 1; b < l.length; b++) { const [x, y] = [l[a], l[b]], [x1, x2] = E(x), [y1, y2] = E(y), k = (q) => q.t.toLowerCase().replace(/[^a-zäöüß]/g, ''); if (x1 < y2 && y1 < x2 && !(x.art === 'abo' && y.art !== 'termin') && !(y.art === 'abo' && x.art !== 'termin') && !k(x).includes(k(y)) && !k(y).includes(k(x))) return { id: 'doppelt' + t, t: `${tagWort(t)} liegen zwei Termine übereinander`, x: `${um(x.von)} ${kw_(x.t, 30)} und ${um(y.von)} ${kw_(y.t, 30)}. Einen davon verschieben?`, ziel: ['heute', 'kalender'] }; }
+    for (let a = 0; a < l.length; a++) for (let b = a + 1; b < l.length; b++) { const [x, y] = [l[a], l[b]], [x1, x2] = E(x), [y1, y2] = E(y), k = (q) => q.t.toLowerCase().replace(/[^a-zäöüß]/g, ''); if (x1 < y2 && y1 < x2 && !(x.art === 'abo' && y.art !== 'termin') && !(y.art === 'abo' && x.art !== 'termin') && !k(x).includes(k(y)) && !k(y).includes(k(x))) return { id: 'doppelt' + t, t: `${tagWort(t)} liegen zwei Termine übereinander`, x: `${um(x.von)} ${kw_(x.t, 30)} und ${um(y.von)} ${kw_(y.t, 30)}. Einen davon verschieben?`, ziel: ['heute', 'kalender', t] }; }
   }
   return null;
 }
@@ -128,13 +129,13 @@ export function saetze(kal, w, d = new Date(), P = phase(kal, d)) {
   }
   const pt = spaet ? n0 : h; if (!planBekannt(kal, pt) && !kal.untis?.laedt && !wert('ohnePlan')) S(72, 'plan', wert('untis', '') ? `WebUntis antwortet gerade nicht. Ob ${relativ(pt)} Schule ist, weiß ich deshalb nicht.` : 'Deinen Stundenplan kenne ich noch nicht.');
   const pv = planVeraltet(kal); if (pv && st && abstand(st.tag) < 2) S(91, 'planalt', `Der Stundenplan ist vom Stand ${abstand(iso(new Date(pv))) ? fmt(iso(new Date(pv))) : 'heute'} um ${um(uhr(new Date(pv)))}, WebUntis antwortet gerade nicht.`);
-  const f0 = freiAm(kal.fer, spaet ? n0 : h); if (f0) S(70, 'frei', `${hoch(relativ(spaet ? n0 : h))} ist frei: ${f0.t}.`);
+  const f0 = freiAm(kal.fer, spaet ? n0 : h); if (f0) { const rest = st ? abstand(st.tag) : 0, wann = hoch(relativ(spaet ? n0 : h)); S(70, 'frei', f0.bis > f0.von && rest > 1 && !spaet ? `Noch ${rest} Tage frei${rest < 7 ? `, ${am(st.tag)} geht die Schule wieder los` : ''}.` : `${wann} ist frei: ${f0.t}.`, false, `${wann} ist frei`); }
   if (W) { const t = spaet ? n0 : h, x = wetterTag(W, t, spaet ? 6 : Math.min(21, d.getHours())); if (x) S(P.k === 'morgen' ? 90 : spaet ? 66 : 60, 'wetter', `${spaet ? `${hoch(relativ(t))} werden es` : `Draußen sind es ${Math.round(W.current.temperature_2m)} Grad, heute`} ${x.von} bis ${x.bis} Grad, ${nassSatz(x, spaet ? 0 : d.getHours())}.`); const wa = W.warnungen[0], glatt = wa && /glätte|glatt|frost/i.test(wa.t); if (wa && !glatt) S(99, 'unwetter', `Achtung: ${wa.t.replace(/^Amtliche /, '')}.`); else if (glatt && P.k === 'morgen' && !P.frei) S(99, 'unwetter', 'Es kann glatt sein, geh 5 Minuten früher los.'); }      // Glätte nur, wenn er gleich aus dem Haus muss
   const T = (t) => kal.tag(t, { stunden: false }).filter((e) => ['spiel', ...TERMIN].includes(e.art) && !e.fertig && (t !== h || e.ganz || minuten(e.bis || e.von) > P.m)), zeile = (e) => `${kw_(e.t, 50)}${e.von ? ` um ${um(e.von)}` : ''}${e.ort ? ` (${kw_(e.ort, 30)})` : ''}`;
   const a = T(h); if (a.length && P.m >= 240) S(93, 'termine', `Heute noch: ${und(a.slice(0, 4).map(zeile))}.`); const b = T(n0); if (b.length && n0 !== h) S(spaet ? 85 : 45, 'morgen', `Morgen: ${und(b.slice(0, 4).map(zeile))}.`);
   const pa = pruefungen(kal, 7, d), p = pa.filter((e) => !e.aus); for (const e of pa.filter((e) => e.aus).slice(0, 1)) S(93, 'pruefaus', `${e.t} war für ${relativ(e.tag)} geplant, die Stunde entfällt. Frag nach dem neuen Termin.`); if (p.length) S(p[0].in < 3 ? 92 : 64, 'pruefung', `${p.slice(0, 2).map((e) => `${e.t} ist ${am(e.tag)}${e.zusatz && e.zusatz !== 'aus WebUntis' ? ` (${kw_(e.zusatz, 50)})` : ''}`).join(', ')}.`);
   for (const e of kal.tag(h, { stunden: false })) if (e.art === 'geburtstag') S(82, 'geburtstag', `${e.t} hat heute Geburtstag${e.zusatz ? ` und ${e.zusatz}` : ''}.`);
-  const L = lage(), sl = L.find((x) => x.k === 'schlaf' && x.tag === h), f = form(L); if (sl?.stufe && P.k !== 'abend') S(P.k === 'morgen' ? 76 : 40, 'schlaf', `Du hast ${z(sl.v, 1)} Stunden geschlafen, ${lageWort(sl)}${sl.gleich === 'schule' ? ' vor Schultagen' : ''}.`, true); if (f?.s) S(74, 'form', `${f.t}: ${f.x}.`, true);
+  const L = lage(), sl = L.find((x) => x.k === 'schlaf' && x.tag === h), f = form(L); if (sl?.stufe && P.k !== 'abend') S(P.k === 'morgen' ? 76 : 40, 'schlaf', `Du hast ${z(sl.v, 1)} Stunden geschlafen, ${lageWort(sl)}${sl.gleich === 'schule' ? ' vor Schultagen' : ''}.`, true); if (f?.s && P.m < 1080) S(74, 'form', `${f.t}: ${f.x}.`, true);
   if (P.m >= 1080 || P.m < 240) { const q = L.length ? schlafplan(kal) : null; if (q && !['schlafen', 'vorspiel'].includes(einesHeute()?.k)) S(83, 'bett', bettSatz(q), true); }
   const po = liste('post').filter((x) => !x.ok && abstand(h, x.tag) < 3), an = po.filter((x) => x.g === 'antworten').length; if (an) S(68, 'post', an === 1 ? 'Eine Mail wartet auf deine Antwort.' : `${an} Mails warten auf deine Antwort.`);
   return o.sort((x, y) => y.r - x.r);
@@ -143,9 +144,28 @@ export function saetze(kal, w, d = new Date(), P = phase(kal, d)) {
 const FOLGE = ['unwetter', 'jetzt', 'schule', 'entfall', 'vertretung', 'schluss', 'bus', 'frei', 'planalt', 'plan', 'wetter', 'termine', 'morgen', 'pruefaus', 'pruefung', 'geburtstag', 'schlaf', 'form', 'post', 'bett'], folge = (x) => (x.s ? 9 + FOLGE.indexOf(x.k) / 10 : FOLGE.indexOf(x.k));      // s: Schule erst morgen, also hinter den heutigen Terminen
 /* Auf dem Bildschirm nur, was Kacheln und Tageskarte nicht schon zeigen: höchstens drei Sätze. Vorgelesen wird der ganze Text */
 const STEHTDA = new Set(['jetzt', 'schule', 'schluss', 'bus', 'wetter', 'termine', 'morgen', 'plan', 'bett']);
-/* K: Kacheln darüber. Ein Ausfall, den „Das eine“ schon nennt, steht hier nicht noch einmal */
-export const kurzText = (L, P, K = []) => { const e_ = einesHeute(), ei = e_?.k, nennt = (x) => x.k === 'entfall' && ['erste', 'heim'].includes(ei) && /entf[aä]ll/.test(e_.x), l = L.filter((x) => !STEHTDA.has(x.k) && !nennt(x) && !(x.k === 'schlaf' && (K.some((y) => y.k === 'schlaf') || L.some((y) => y.k === 'form') || ['schlafen', 'muede', 'wach'].includes(ei))) && !(x.k === 'pruefung' && (x.r < 90 || ei === 'abfragen')) && !(x.k === 'form' && ['ruhe', 'locker', 'schlafen'].includes(ei)) && !(x.k === 'post' && ei === 'mail')).slice(0, 3); return l.length ? l.sort((a, b) => folge(a) - folge(b)).map((x) => x.t).join(' ') : P?.weiss === false ? 'Sag mir, was ansteht, dann denke ich mit.' : L.some(nennt) ? 'Sonst bleibt alles wie geplant.' : P?.frei ? 'Nichts Dringendes. Der Tag gehört dir.' : 'Alles wie geplant, keine Änderungen.'; };
-export const geraetText = (L, P) => (L.length ? L.slice(0, 5).sort((a, b) => folge(a) - folge(b)).map((x) => x.t).join(' ') : P?.weiss === false ? 'In deinem Kalender steht heute nichts.' : 'Heute steht nichts an, und es gibt keine Änderungen.');
+/* Ist nichts Besonderes los, sagt der Bericht, was die Kacheln nicht zeigen: wie der Tag weitergeht, was danach kommt. Nie „alles wie geplant“. nicht: Text von „Das eine“, was dort steht, fehlt hier */
+function ausblick(P, K, nicht) {
+  const { kal, m } = P, h = heute(), S = tagesplan(kal, h), M = tagesplan(kal, P.next), da = (q) => K.some((k) => k.t === um(q)), gegen = (e) => (istSpiel(e) && e.t.match(/gegen .+/)?.[0]) || kw_(e.t, 30), weg = (e) => nicht.includes(gegen(e)) || da(e.von), offen = S.fest.filter((e) => minuten(e.von) > m), rest = (l) => (l.some((e) => !weg(e)) ? l : []), T = rest(offen), F = rest(M.fest), zeit = (e) => `um ${um(e.von)} ${kw_(e.t, 40)}`, l = [];
+  const kommt = () => { for (let i = 1; i < 8; i++) { const t = plus(h, i), e = tagesplan(kal, t).fest[0]; if (e && i < 2 && nicht) return ''; if (e) return `Als Nächstes kommt ${am(t)} ${zeit(e)}.`; } return ''; };
+  /* luft: freie Zeit bis zum ersten Termin nach der Schule. voraus: was weiter weg ist und deshalb noch nicht unter „Außerdem“ steht */
+  const ende = S.bis ? minuten(S.bis) : 0, nach = offen.filter((e) => minuten(e.von) >= ende), luft = (wer) => `${wer} bis ${um(nach[0].von)} frei, dann kommt ${kw_(nach[0].t, 40)}${nach[1] ? ` und ${zeit(nach[1])}` : ''}.`, weit = (ab) => nach.length > 0 && minuten(nach[0].von) - ab >= 75;
+  const voraus = () => { const p = pruefungen(kal, 21).find((x) => !x.aus && x.in); if (p?.in > 8 && !K.some((k) => String(k.k).startsWith('pruefung'))) return `Die nächste Prüfung ist ${am(p.tag)}: ${p.t}.`; for (let i = 1; i < 15; i++) { const t = plus(h, i), f = wtag(t) < 5 && freiAm(kal.fer, t); if (f) return /ferien/i.test(f.t) ? (i > 1 ? `Noch ${i} Tage bis zu den ${f.t}.` : '') : `${hoch(am(t))} ist frei: ${f.t}.`; } return offen.length ? '' : kommt(); };
+  if (P.k === 'morgen' && !P.frei) l.push(weit(ende) ? `Um ${um(S.bis)} ist Schluss. ${luft('Danach hast du')}` : `Um ${um(S.bis)} ist Schluss${nach.length ? `, ${und(nach.slice(0, 2).map(zeit))}` : ', danach hast du frei'}.`, voraus());
+  else if (P.k === 'schule') l.push(weit(ende) ? luft('Nach der Schule hast du') : nach.length ? `Nach der Schule: ${und(nach.slice(0, 3).map(zeit))}.` : `Nach der Schule hast du heute frei. ${voraus()}`);
+  else if (P.k !== 'abend') { if (!P.frei && weit(m) && !da(nach[0].von)) l.push(luft('Du hast')); else l.push(T.length ? `Heute noch ${und(T.slice(0, 3).map(zeit))}.` : ''); if (!offen.length) l.push(!P.frei && m < 1020 ? 'Der Nachmittag ist frei.' : '', P.frei ? kommt() : voraus()); }
+  else {
+    if (T.length) l.push(`Heute noch ${und(T.slice(0, 2).map(zeit))}.`);
+    if (M.e) l.push(`${P.next === h ? 'Heute' : 'Morgen'} ist um ${um(M.bis)} Schluss${M.fest.length ? `, ${und(M.fest.slice(0, 2).map(zeit))}` : ', danach hast du frei'}.`); else if (F.length) l.push(`Morgen ${und(F.slice(0, 3).map(zeit))}.`); else if (!M.fest.length && M.frei) l.push(`Morgen steht nichts an. ${kommt()}`);
+  }
+  return l.filter(Boolean).join(' ').replace(/  +/g, ' ').replace(/ Morgen \./, '').trim();
+}
+/* K: Kacheln darüber. Ein Ausfall, den „Das eine“ schon nennt, steht hier nicht noch einmal. Leer heißt: nichts Eigenes zu sagen */
+export const kurzText = (L, P, K = []) => {
+  const e_ = einesHeute(), ei = e_?.k, ex = e_ ? `${e_.t} ${e_.x}` : '', nennt = (x) => x.k === 'entfall' && ['erste', 'heim', 'frueh'].includes(ei) && /entf[aä]ll|fällt/.test(ex), l = L.filter((x) => !STEHTDA.has(x.k) && !nennt(x) && !(x.k === 'schlaf' && (K.some((y) => y.k === 'schlaf') || L.some((y) => y.k === 'form') || ['schlafen', 'muede', 'wach', 'partie'].includes(ei))) && !(x.k === 'pruefung' && (x.r < 90 || ['abfragen', 'vorpruefung', 'pruefungheute'].includes(ei))) && !(x.k === 'form' && ['ruhe', 'locker', 'schlafen', 'spieltag', 'nachspiel'].includes(ei)) && !(x.k === 'post' && ei === 'mail') && !(x.k === 'frei' && ei === 'ferienende')).slice(0, 3);
+  const t = l.sort((a, b) => folge(a) - folge(b)).map((x) => x.t).join(' '), mehr = (!l.length || (l.length === 1 && ['schlaf', 'form', 'post', 'frei', 'geburtstag', 'schule', 'entfall'].includes(l[0].k))) && P?.kal ? ausblick(P, K, ex) : ''; return [t, mehr].filter(Boolean).join(' ').replace(/(Morgen (?:ist frei|fällt)[^.]*\.) Morgen steht nichts an\./, '$1').replace(/(Morgen entf[^.]*\.) Morgen ist um (\S+) Schluss/, '$1 Schluss ist um $2') || (P?.weiss === false ? 'Sag mir, was ansteht, dann denke ich mit.' : '');
+};
+export const geraetText = (L, P) => (L.length ? L.slice(0, 5).sort((a, b) => folge(a) - folge(b)).map((x) => x.t).join(' ') : P?.weiss === false ? 'In deinem Kalender steht heute nichts.' : 'Heute steht nichts Besonderes an.');
 /* Was gestern war, für den ersten Bericht des Tages */
 function gestern() {
   const g = plus(heute(), -1), t = liste('training').filter((x) => x.tag === g), u = summeProTag('uebung')[g], s = liste('partien').filter((p) => p.t && iso(new Date(p.t)) === g), n = liste('noten').filter((x) => x.tag === g);
@@ -164,7 +184,7 @@ const THEMA_ = [/\bbus/, /train/, /klavier/, /\bspiel(?!st|en|t|r)|turnier/, NAS
 const anfang = (t) => /beginn|\bstart|\bvon \d|los(geht|gehen)?\b|geht .*los/.test(t), ende = (t) => /\bend[e]?[et]|schluss|\bbis(?! zu\b)|vorbei|schulaus|\baus ist/.test(t), teile = (t, r = /[;!?\n]|[.,](?=\s|$)|\s(?=(?:und|bis|dann|danach|aber|während|weil)\s)/) => t.split(r).filter((x) => x.trim());
 const WEG = /entfäll|entfall|fällt\b.*\baus\b|fallen\b.*\baus\b|ausfall|ausfäll|ausgefallen|abgesagt|absag|\bsag\b.*\bab\b|gestrichen|findet .*nicht|f[äa]hrt .*nicht|kommt .*nicht/, FREI = /schulfrei|\bfrei(e[nrsm]?)?\b/, MON = 'januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember'.split('|');
 /* Was nur stimmt, wenn es auch in den Angaben steht */
-const NURBELEGT = /krank|verletz|fieber|erkält|verspät|versch[oi]e?b|verlegt|messbar|beantwortet|erledigt|geschafft|bestanden|gefahr|garantiert|studie|streik|senkt|steiger|verbesser|verschlechter|wird dir helfen|neuer? raum/g;
+const NURBELEGT = /krank|verletz|fieber|erkält|verspät|versch[oi]e?b|verlegt|messbar|beantwortet|erledigt|geschafft|bestanden|gefahr|garantiert|studie|streik|senkt|steiger|verbesser|verschlechter|\bleicht(e[nrs]?)?\b|\bschwer(e[nrs]?)?\b|schwierig|vorbereitet|schaffst|packst du|kinderspiel|wird dir helfen|neuer? raum/g;
 /* Hauptwörter, die nichts behaupten, auch als Ende eines längeren Wortes */
 const LEER_ = /^(.*(zeit|zeiten|weg|schirm|jacke|schuhe|sachen|tasche|pause|puffer|stunden|block|schluss|vorbereitung)|(feier)?abends?|nachmittage?|vormittag|mittag|morgen|nacht|tage?s?|tagen|woche|wochenende|luft|ruhe|stunde|minuten?|uhr|grad|raum|folge|bett|schlaf|blick|rest|anfang|ende|start|beginn|plan|kopf|lücke|spielraum|reserve|fokus|wecker|haus|hause|schule|unterricht|termine?|antwort|antworten|thema|themen|stoff|fach|fächer|dinge|überblick|energie|kraft|programm|wiederholen|wiederholung|lernen|durchgang|hälfte|viertel|moment|schritt|sinn|mal|essen|trinken|anschluss)$/, TERMIN_ = /abend$|stunden?$|zeit$|pause$/, STARTER = /^(das|dies\w*|es|heute|morgen|übermorgen|gestern|dein\w*|du|der|die|den|dem|dann|danach|damit|dort|hier|vorher|nachher|davor|dazu|alles|nichts|was|wer|jetzt|zuerst|außerdem|noch|nur|erst|weiter|draußen|gleich|später|bis|ein\w*|kein\w*|sonst|wichtig|nass|trocken|kalt|frei|knapp|eng|so|da|beides?|viel|wenig|am|im|um|mit|nach|vor|ab|spätestens|nötig|besser|gut|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)$/i;
 export function belegt(text, angaben) {
@@ -186,7 +206,11 @@ export function belegt(text, angaben) {
     /* Dauern: so in den Angaben, ungefähr so („gut sechs Stunden“) oder der Abstand zwischen zwei Zeiten, um die es im Satz geht */
     const ZT = [...(/zwischen/.test(k) ? [] : [jetzt, ...G.filter((g) => SCHULE.test(g.s) && ende(g.c)).flatMap((g) => g.x)]), ...EREIGNIS.filter((q) => q.test(k)).flatMap(zeitVon), ...gr(satz).filter((w) => !LEER(w.toLowerCase())).flatMap((w) => zeitVon(RegExp(stamm(w.toLowerCase())))), ...uhren(satz)].filter(Boolean).map(M), L = [...a.matchAll(/(\d+(?:[.,]\d+)?)\s+(stunden?|minuten)/g)].map((y) => +y[1].replace(',', '.') * (y[2][0] === 's' ? 60 : 1)); for (const x of ZT) for (const y of ZT) if (y > x) L.push(y - x);
     let rest = ohneTag(satz); for (const m of satz.matchAll(/(?:\b(gut|über|mehr als|knapp|fast|unter|rund|etwa|nur|ungefähr)\s+)?(\d+(?:[.,]\d+)?)\s+(Stunden?|Minuten)/gi)) { const h = /^s/i.test(m[3]) ? 60 : 1, n = +m[2].replace(',', '.') * h, w = (m[1] || '').toLowerCase(), s = h > 1 ? 50 : 10, [u, o] = /gut|über|mehr/.test(w) ? [n, n + s] : /knapp|fast|unter/.test(w) ? [n - s, n] : /rund|etwa|ungef/.test(w) ? [n - s / 2, n + s / 2] : [n - 5, n + 5]; if (!L.some((y) => y >= u - 0.1 && y <= o + 0.1)) return false; rest = rest.replace(`${m[2]} ${m[3]}`, ' '); }
+    /* „bleiben dir fünf Tage“: so weit muss ein Ereignis aus dem Satz weg sein */
+    for (const m of satz.matchAll(/(\d+) Tage?n?\b/g)) if (EREIGNIS.some((q) => q.test(k) && G.some((g) => q.test(g.s) && g.d === +m[1]))) rest = rest.replace(m[0], ' ');
     if (!zahlen(rest).every((x) => da.has(norm(x)))) return false;
+    /* Später los oder länger schlafen: nur, wenn etwas ausfällt und die Schule wirklich erst nach der ersten Stunde beginnt */
+    if (/\bspäter\b.*\b(kommen|los|hin|anfangen|aufstehen|raus|beginn\w*)\b|länger schlafen|ausschlafen/.test(k) && !/später|länger/.test(a) && !(G.some((g) => WEG.test(g.c)) && G.some((g) => SCHULE.test(g.s) && anfang(g.c) && g.x.some((x) => M(x) > 490)))) return false;
     for (const [, n, w] of rest.matchAll(/(?<![\d.,:])(\d+) ([A-ZÄÖÜ][a-zäöüß]{3,})/g)) { const q = stamm(w.toLowerCase()); if (a.includes(q) && !a.includes(`${n} ${q}`) && !LEER(w.toLowerCase())) return false; }
     /* Schlaf: mehr oder weniger als sonst */
     if (/geschlafen|nacht (war|ist)|nächte (waren|sind)|schlaf war|(kurz|lang)\w* n[aä]ch|\bfit\b|erholt/.test(k)) {
@@ -203,16 +227,16 @@ export function belegt(text, angaben) {
         /* „vor der Schulaufgabe ist morgen Luft“ sagt nicht, dass sie morgen ist */
         if (T1) { const d = T1[2], dicht = T1[0] >= i && T1[0] - i < 34 && !/\s(ist|sind|hast|bleib\w*|lohnt|wird|liegen|noch)\s/.test(c.slice(i, T1[0])); if (!gibt(q, d) && !(vorne && !dicht && G.some((g) => q.every((y) => y.test(g.s)) && (g.d === null || (vorne === 'nach' ? g.d <= d : g.d >= d))))) return false; }
         if (/\b(früher|später|eher)\b/.test(c) && !/bett|abend|\blos\b|aufsteh|schlaf/.test(c) && !uhren(c).length && !/früher|später|eher/.test(a)) return false;
-        if (nein && !NASS.test(c) && !vorne && !G.some((g) => am(g, T1?.[2]) && (q.every((y) => y.test(g.s)) ? WEG.test(g.c) || /\bkeine?\b|nicht|\bfrei\b/.test(g.c) : r === SCHULE && FREI.test(g.c)))) return false;
+        if (nein && (weg || !NASS.test(c)) && !vorne && !G.some((g) => am(g, T1?.[2]) && (q.every((y) => y.test(g.s)) ? WEG.test(g.c) || /\bkeine?\b|nicht|\bfrei\b/.test(g.c) : r === SCHULE && FREI.test(g.c)))) return false;
       }
       if (weg && !G.some((g) => WEG.test(g.c) && (!T.length || T.some((x) => am(g, x[2]))) && (!fa.length || fa.some((n) => g.s.includes(n))))) return false;
       if (fa.length && !weg && T.length) { const d = (n) => nah(c.indexOf(n))[2]; if (/schreib/.test(c) && !fa.every((n) => gibt([PR, RegExp(n)], d(n)))) return false; if (!PR.test(k) && /hast du|beginn|geht.*los/.test(c) && !/\bfür\b/.test(c) && !fa.every((n) => G.some((g) => g.s.includes(n) && !WEG.test(g.c) && am(g, d(n))))) return false; }
       const tg = T.length ? T.at(-1)[2] : tw ?? 0, wd = T.length || tw !== undefined ? tg : undefined;
       /* Frei: ganzer Tag nur, wenn es dasteht. Nachmittag und Abend, wenn dann nichts im Kalender steht */
-      if (FREI.test(c) && !/frei (sein|halten|machen)/.test(c)) { const ab = /abend/.test(c) ? 1020 : /nachmittag/.test(c) ? 780 : /freie[nrsm]? (block|zeit|stunde|fenster|lücke)/.test(c) ? 1440 : 0; if (ab ? G.some((g) => g.d === tg && !SCHULE.test(g.s) && !/\bbus|bett|regen|schnee/.test(g.s) && g.x.some((x) => M(x) >= ab)) : !G.some((g) => FREI.test(g.c) && am(g, tg))) return false; }
+      if (FREI.test(c) && !/frei (sein|halten|machen)/.test(c)) { const ab = /abend/.test(c) ? 1020 : /nachmittag/.test(c) ? 780 : /freie[nrsm]? (block|zeit|stunde|fenster|lücke)/.test(c) ? 1440 : 0; if (ab ? G.some((g) => g.d === tg && !SCHULE.test(g.s) && !/\bbus|bett|regen|schnee/.test(g.s) && g.x.some((x) => M(x) >= ab && !(ab === 780 && M(x) >= 1020))) : !G.some((g) => FREI.test(g.c) && am(g, tg))) return false; }
       /* Wetter: trocken gegen Regen, und Regen nicht vor seinem Beginn */
-      if (/\btrocken\b(?! (ein|halten))|(kein|ohne|keinen) (regen|schirm|niederschlag)|schirm\b.*\b(nicht|daheim|zu ?hause|unnötig|überflüssig)/.test(c)) { if (!G.some((g) => /trocken/.test(g.c) && am(g, wd))) return false; }
-      else if (NASS.test(c)) { const q = G.filter((g) => NASS.test(g.c) && !/trocken/.test(g.c) && am(g, wd)), ab = q.flatMap((g) => (/\bab\b/.test(g.c) ? g.x : [])).map(M)[0], ev = E.flatMap(([r]) => zeitVon(r)).map(M), sagt = c.match(/(?:regen|regnet|schauer|nass)\S*(?: es)?(?: erst| schon| wahrscheinlich)? (?:ab|um|gegen|bis)(?: etwa| ca\.?)? (\d+:\d\d)|^\s*(?:ab|gegen|bis)(?: etwa)? (\d+:\d\d)/); if (!q.length || (sagt && !q.some((g) => g.x.includes(norm(sagt[1] || sagt[2])))) || (ab && ev.length && Math.max(...ev) < ab)) return false; }
+      if (/\btrocken\b(?! (ein|halten))|(kein|ohne|keinen) (regen|schirm|niederschlag)|schirm\b.*\b(nicht|daheim|zu ?hause|unnötig|überflüssig)/.test(c)) { if (!G.some((g) => /trocken/.test(g.c) && am(g, wd))) { /* Vor dem Beginn des Regens ist es noch trocken */ const ab = G.filter((g) => NASS.test(g.c) && /\bab\b/.test(g.c) && am(g, wd)).flatMap((g) => g.x).map(M)[0], ev = E.flatMap(([r]) => zeitVon(r)).map(M), u = uhren(c).map(M); if (!ab || !((ev.length && Math.max(...ev) < ab) || (/\bbis\b/.test(c) && u.length && u.every((x) => x <= ab)))) return false; } }
+      else if (NASS.test(c)) { const q = G.filter((g) => NASS.test(g.c) && !/trocken/.test(g.c) && am(g, wd)), ab = q.flatMap((g) => (/\bab\b/.test(g.c) ? g.x : [])).map(M)[0], ev = E.flatMap(([r]) => zeitVon(r)).map(M), sagt = c.match(/(?:regen|regnet|schauer|nass)\S*(?: es)?(?: erst| schon| wahrscheinlich)? (?:ab|um|gegen|bis)(?: etwa| ca\.?)? (\d+:\d\d)|^\s*(?:ab|gegen|bis)(?: etwa)? (\d+:\d\d)/); const aus = /hör\w*\b.*\bauf\b|aufhör|lässt .*nach|\bbis\b|vorbei|endet/.test(c); if (!q.length || (aus && uhren(c).length && !q.some((g) => /\bbis\b/.test(g.c))) || (/\bab\b|beginnt|fängt .*an|kommt/.test(c) && !aus && uhren(c).length && q.every((g) => /\bbis\b/.test(g.c) && !/\bab\b/.test(g.c))) || (sagt && !q.some((g) => g.x.includes(norm(sagt[1] || sagt[2])))) || (ab && ev.length && Math.max(...ev) < ab)) return false; }
       /* Uhrzeiten: gehören zum nächsten Thema davor, sonst dahinter, sonst zu dem aus dem Teilsatz davor */
       const O = [...E, ...[NASS, SL].map((r) => [r, c.search(r)]).filter((x) => x[1] >= 0)].sort((x, y) => x[1] - y[1]); for (const x of uhren(teil)) {
         const i = c.indexOf(x), be = [...O].reverse().find((y) => y[1] < i) || O[0] || (thema && [thema]), r = be ? (be[0] === SL ? [/schlaf|schläf|bett/] : genau(be[0])) : [], d = T.length ? nah(i)[2] : tw, wo = G.filter((g) => g.x.includes(norm(x)) && am(g, d) && r.every((y) => y.test(g.s)));
@@ -257,11 +281,14 @@ export const bereit = (seit) => !konto() || abgleich.zeit > 0 || Date.now() - se
 
 /* ---------- Das eine für heute: höchstens eine Empfehlung. Die Regeln stehen in rat.js ---------- */
 export const einesHeute = () => { const x = hole('jarvis', 'eines-' + heute()); return x && !x.weg_ && !x.leer ? x : null; };
+/* Steht im Rat eine Uhrzeit von heute, die schon vorbei ist? Ab einem Satz über morgen, Wecker oder Bett gelten die Zeiten danach für morgen, außer bei „Vor 15:00 …“ */
+export const vergangen = (x, m) => { let spaeter = false; return String(`${x?.t || ''} ${x?.x || ''}`).split(/(?<=[.!?])\s+/).some((s) => { spaeter = spaeter || /morgen|wecker|\bbett|schlaf|hinlegen|leg dich/i.test(s); return (!spaeter || /^(Vor|Bis|Zwischen) /.test(s)) && (s.match(/\b\d{1,2}:\d\d\b/g) || []).some((z) => minuten(z) < m); }); };
 /* Morgens gewählt, danach bei jeder neuen Tageszeit und bei geänderten Daten geprüft (lage.js). Getauscht wird nur, wenn der alte Rat abgelaufen ist (bis), nicht mehr stimmt
-   oder etwas deutlich Dringenderes dazukommt, das höchstens zweimal am Tag. min: Zeitpunkt der Wahl, mit ihm wird der alte Rat nachgerechnet. Nachts nicht, da gehört der Tag noch zu gestern */
+   oder etwas deutlich Dringenderes dazukommt, das höchstens zweimal am Tag. Ob er noch stimmt, wird mit dem Zeitpunkt der Wahl (min) nachgerechnet, der Text kommt von jetzt.
+   Nachts nicht, da gehört der Tag noch zu gestern */
 export async function waehleEines(kal, w, d = new Date()) {
   const id = 'eines-' + heute(), alt = hole('jarvis', id), m = d.getHours() * 60 + d.getMinutes(); if (d.getHours() < 5 || alt?.weg_) return; const { kandidaten } = await import('./rat.js'), da = alt && !alt.leer, um0 = new Date(d), vor = [...(alt?.vor || []), ...(da ? [{ k: alt.k, t: alt.t }] : [])]; if (da) um0.setHours(0, alt.min ?? 425, 0, 0);
-  const jetzt = da && (alt.k === 'regen' && !w?.d ? alt : kandidaten(kal, w, um0, alt.k).find((x) => x.k === alt.k)), gut = jetzt && m < (jetzt.bis ?? 1440), k = kandidaten(kal, w, d).find((x) => (!da || x.k !== alt.k) && !(alt?.vor || []).some((y) => y.k === x.k));
+  const L = kandidaten(kal, w, d, da ? alt.k : ''), damals = da && (alt.k === 'regen' && !w?.d ? alt : kandidaten(kal, w, um0, alt.k).find((x) => x.k === alt.k)), jetzt = damals && (L.find((x) => x.k === alt.k) || damals), gut = jetzt && m < (jetzt.bis ?? 1440) && !vergangen(jetzt, m), k = L.find((x) => (!da || x.k !== alt.k) && !(alt?.vor || []).some((y) => y.k === x.k) && !vergangen(x, m));
   const tausch = !gut || (k && k.g >= 80 && k.g >= jetzt.g + 12 && (alt.neu || 0) < 2), nimm = !da || tausch ? k : jetzt.t !== alt.t || jetzt.x !== alt.x ? { ...jetzt, min: alt.min } : null;
   if (!nimm) { if (da && !gut) setze('jarvis', { id, art: 'eines', tag: heute(), leer: 1, neu: alt.neu, vor }); return; } const { s, ...x } = nimm; let q = null;
   if (s) { const { WISSEN } = await import('./wissen.js'), e = WISSEN[s[0]].find((y) => y.q.startsWith(s[1])); if (e) q = { t: e.q, url: e.u, s: e.s, g: e.g || '' }; }
@@ -271,7 +298,7 @@ export const nichtMehr = (x) => aendere('jarvis', x.id, { weg_: 1 });
 
 /* ---------- Hat es geholfen? 14 Tage vor der ersten Empfehlung gegen 14 Tage danach, mit demselben Zufallstest wie bei den Zusammenhängen ---------- */
 const MASS = { schlaf: ['schläfst du', (v) => `${z(Math.abs(v) * 60)} Minuten ${v > 0 ? 'länger' : 'kürzer'}`], schlafnote: ['ist deine Schlafnote', (v) => `${z(Math.abs(v))} Punkte ${v > 0 ? 'höher' : 'niedriger'}`], schritte: ['gehst du am Tag', (v) => `${z(Math.round(Math.abs(v) / 50) * 50)} Schritte ${v > 0 ? 'mehr' : 'weniger'}`] };
-export const THEMA = { frei: 'Wecker ausschalten', wach: 'Partien an guten Tagen', erste: 'Wecker anpassen', frueh: 'Wecker früher stellen', packen: 'Sachen packen', regen: 'Regen unterwegs', locker: 'Beim Training kürzertreten', stelle: 'Vor der Klavierstunde', muede: 'Puzzles statt Partien', schach: 'Dein häufigster Schachfehler', mail: 'Mails beantworten', heim: 'Früher nach Hause', schlafen: 'Früher schlafen', abfragen: 'Abfragen statt lesen', ruhe: 'Locker machen', vorspiel: 'Schlaf vor dem Spiel', handy: 'Handy weglegen', rhythmus: 'Gleiche Schlafenszeit', bewegen: 'Raus an die Luft', klavier: 'Schwere Stelle üben' };
+export const THEMA = { vorpruefung: 'Abend vor der Prüfung', pruefungheute: 'Am Tag der Prüfung', spieltag: 'Am Spieltag', nachspiel: 'Nach dem Spiel', ferienende: 'Zurück in den Schulrhythmus', partie: 'Partien an guten Tagen', raus: 'Raus an die Luft', frei: 'Wecker ausschalten', wach: 'Partien an guten Tagen', erste: 'Wecker anpassen', frueh: 'Wecker früher stellen', packen: 'Sachen packen', regen: 'Regen unterwegs', locker: 'Beim Training kürzertreten', stelle: 'Vor der Klavierstunde', muede: 'Puzzles statt Partien', schach: 'Dein häufigster Schachfehler', mail: 'Mails beantworten', heim: 'Früher nach Hause', schlafen: 'Früher schlafen', abfragen: 'Abfragen statt lesen', ruhe: 'Locker machen', vorspiel: 'Schlaf vor dem Spiel', handy: 'Handy weglegen', rhythmus: 'Gleiche Schlafenszeit', bewegen: 'Raus an die Luft', klavier: 'Schwere Stelle üben' };
 export function wirkung() {
   const E = liste('jarvis').filter((x) => x.art === 'eines' && x.m && !x.weg_), o = [];
   for (const k of new Set(E.map((x) => x.k))) {

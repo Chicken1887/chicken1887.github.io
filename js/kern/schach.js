@@ -6,17 +6,17 @@ export { Chess };
 
 /* ---------- Kategorien ---------- */
 export const KAT = {
-  B: ['Brillant', '!!', '#12908a', 'Bester oder fast bester Zug, der eine Figur opfert, ohne schon vorher klar zu gewinnen'],
+  B: ['Brillant', '!!', '#11847f', 'Bester oder fast bester Zug, der eine Figur opfert, ohne schon vorher klar zu gewinnen'],
   G: ['Großartig', '!', '#3f6fb5', 'Der einzige gute Zug an einer wichtigen Stelle'],
-  b: ['Bester Zug', '★', '#4d8a3a', 'Die erste Wahl von Stockfish'],
-  a: ['Ausgezeichnet', '✓', '#5f9a4c', 'Fast so gut wie der beste Zug, höchstens 2 % verschenkt'],
-  g: ['Gut', '·', '#7e9a63', 'Ordentlich, 2 bis 5 % verschenkt'],
-  t: ['Theorie', '≡', '#97744f', 'Bekannter Eröffnungszug'],
-  z: ['Erzwungen', '→', '#7d8790', 'Der einzige erlaubte Zug'],
+  b: ['Bester Zug', '★', '#4a8438', 'Die erste Wahl von Stockfish'],
+  a: ['Ausgezeichnet', '✓', '#508140', 'Fast so gut wie der beste Zug, höchstens 2 % verschenkt'],
+  g: ['Gut', '·', '#667d50', 'Ordentlich, 2 bis 5 % verschenkt'],
+  t: ['Theorie', '≡', '#916f4c', 'Bekannter Eröffnungszug'],
+  z: ['Erzwungen', '→', '#6e777f', 'Der einzige erlaubte Zug'],
   k: ['Knifflig', '~', '#8a63ad', 'Nicht der beste Zug, aber ein Opfer, das der Gegner erst widerlegen muss'],
-  u: ['Ungenauigkeit', '?!', '#c79a1c', '5 bis 10 % verschenkt'],
-  f: ['Fehler', '?', '#d0742a', '10 bis 20 % verschenkt'],
-  v: ['Verpasst', '×', '#cf5a4a', 'Fehler des Gegners nicht genutzt, der Gewinn ist weg'],
+  u: ['Ungenauigkeit', '?!', '#937215', '5 bis 10 % verschenkt'],
+  f: ['Fehler', '?', '#af6123', '10 bis 20 % verschenkt'],
+  v: ['Verpasst', '×', '#c15445', 'Fehler des Gegners nicht genutzt, der Gewinn ist weg'],
   p: ['Patzer', '??', '#b3302a', 'Mehr als 20 % verschenkt'],
 };
 export const REIHE = Object.keys(KAT), FEHLER = 'fvp';

@@ -31,10 +31,13 @@ export function lage() {
   return o;
 }
 export const lageWort = (x) => (x.m === undefined ? 'noch zu wenig Tage' : !x.stufe ? 'normal für dich' : `${x.stufe > 1 ? 'deutlich' : 'etwas'} ${(['schlaf', 'tief', 'rem', 'schritte'].includes(x.k) ? ['mehr', 'weniger'] : ['höher', 'niedriger'])[x.q > 0 ? 0 : 1]} als sonst`);
+/* Schlaf, Schlafnote und Body Battery messen dasselbe und zählen zusammen einmal. Die Schwellen sind an Zufallswerten eingestellt: „Ruhe“ kommt dort an etwa 4 von 100 Tagen.
+   Mindestens zwei Gruppen müssen aus dem Rahmen fallen, oder die Nacht war sehr kurz */
 export function form(l = lage()) {
   const w = l.filter((x) => ['schlaf', 'schlafnote', 'hrv', 'ruhepuls', 'bb', 'stress'].includes(x.k) && x.q !== undefined); if (w.length < 2) return null;
-  const p = w.reduce((a, x) => a + (x.art === 'schlecht' ? x.stufe : x.art === 'gut' ? -x.stufe * 0.5 : 0), 0), wer = ((l) => (l.length > 3 ? `${l.slice(0, 2).join(', ')} und ${l.length - 2} weitere Werte` : l.length > 1 ? `${l.slice(0, -1).join(', ')} und ${l.at(-1)}` : l.join('')))(w.filter((x) => x.art === 'schlecht').map((x) => x.kurz));
-  return p >= 3 ? { s: 2, t: 'Dein Körper braucht heute Ruhe', x: wer + ' schlechter als sonst' } : p >= 1.5 ? { s: 1, t: 'Heute eher locker', x: wer + ' schlechter als sonst' } : { s: 0, t: p <= -1.5 ? 'Du bist richtig gut erholt' : 'Du bist normal erholt', x: wer ? wer + ' etwas schlechter als sonst' : 'Alle Werte in deinem Bereich' };
+  const G = [['schlaf', 'schlafnote', 'bb'], ['hrv'], ['ruhepuls'], ['stress']].map((g) => w.filter((x) => g.includes(x.k)).map((x) => -x.q * x.gut)).filter((g) => g.length).map((g) => Math.max(-1, Math.min(3, mittel(g)))), p = G.reduce((a, b) => a + b, 0), viele = G.filter((x) => x >= 1).length > 1, kurz = (w.find((x) => x.k === 'schlaf')?.q ?? 0) < -2.5;
+  const wer = ((l) => (l.length > 3 ? `${l.slice(0, 2).join(', ')} und ${l.length - 2} weitere Werte` : l.length > 1 ? `${l.slice(0, -1).join(', ')} und ${l.at(-1)}` : l.join('')))(w.filter((x) => x.art === 'schlecht').map((x) => x.kurz));
+  return p >= 5.5 && viele ? { s: 2, t: 'Dein Körper braucht heute Ruhe', x: wer + ' schlechter als sonst' } : (p >= 3.5 && viele) || kurz ? { s: 1, t: 'Heute eher locker', x: wer + ' schlechter als sonst' } : { s: 0, t: p <= -2.5 ? 'Du bist richtig gut erholt' : 'Du bist normal erholt', x: wer ? wer + ' etwas schlechter als sonst' : 'Alle Werte in deinem Bereich' };
 }
 
 /* ---------- Zusammenhänge: vergleicht zwei Gruppen eigener Tage. Zufall wird durch 2000-faches Mischen abgeschätzt. Weil viele Paare geprüft werden,
@@ -78,16 +81,16 @@ export function busgrenze(kal, t, von, T = wachZeiten(kal)) {
   const b = von && schulbus(t, von); if (!b) return null; const l = T.filter((x) => x.P.e).slice(0, 20).map((x) => (x.P.bus ? losZeit(x.P.bus) - x.auf : 0)).filter((x) => x >= 15 && x < 150); return losZeit(b) - (l.length > 3 ? mitte(l) : 45);
 }
 export function weckzeit(kal, t, von) {
-  const T = wachZeiten(kal), P = tagesplan(kal, t), s = von === undefined ? P.von : von, W = (f) => T.filter((x) => x.P.frei === f).slice(0, 20).map((x) => x.auf);
-  if (!s && P.frei) { const w = W(true); return w.length > 3 ? mitte(w) : 545; }
-  const w = W(false); if (!s) return w.length > 3 ? mitte(w) : 420;      // Werktag, aber der Stundenplan fehlt: nicht als frei behandeln
+  const T = wachZeiten(kal), P = tagesplan(kal, t), s = von === undefined ? P.von : von, W = (f) => T.filter((x) => x.P.frei === f).slice(0, 20).map((x) => x.auf), fest = P.auf ?? 1440;      // fest: früher Termin, auch an freien Tagen
+  if (!s && P.frei) { const w = W(true); return Math.min(fest, w.length > 3 ? mitte(w) : 545); }
+  const w = W(false); if (!s) return Math.min(fest, w.length > 3 ? mitte(w) : 420);      // Werktag, aber der Stundenplan fehlt: nicht als frei behandeln
   const m = minuten(s), ab = T.filter((x) => x.P.e).slice(0, 20).map((x) => minuten(x.P.von) - x.auf).filter((x) => x > 20 && x < 200), bus = busgrenze(kal, t, s, T);
-  return Math.min(ab.length > 3 ? m - mitte(ab) : Math.min(w.length > 3 ? mitte(w) : 1440, m - 75), bus ?? 1440);
+  return Math.min(ab.length > 3 ? m - mitte(ab) : Math.min(w.length > 3 ? mitte(w) : 1440, m - 75), bus ?? 1440, fest);
 }
 /* bett: nie später als sonst und höchstens 45 Minuten früher, sonst hält sich keiner daran. std: so viel Schlaf wird es dann. spaet: die Zeit ist schon vorbei, rest sagt, was noch bleibt */
 export function schlafplan(kal, d = new Date()) {
-  const m = d.getHours() * 60 + d.getMinutes(), t = m < 300 ? heute() : plus(heute(), 1), Q = tagesplan(kal, t), ziel = wert('schlafziel', 8.5), frei = (x) => tagesplan(kal, x).frei, N = Array.from({ length: 28 }, (_, i) => hole('tag', plus(heute(), -i))).filter((x) => x?.bett), auf = Math.round(weckzeit(kal, t) / 5) * 5;
-  const B = N.map((x) => nacht(x.bett)), wie = N.filter((x) => frei(x.id) === Q.frei).map((x) => nacht(x.bett)), ueblich = wie.length > 4 ? mitte(wie) : B.length > 4 ? mitte(B) : null, spaetestens = Q.frei ? 345 : 300, wunsch = auf + 360 - ziel * 60 - 15;      // Minuten nach 18 Uhr, 345 ist 23:45
+  const m = d.getHours() * 60 + d.getMinutes(), t = m < 300 ? heute() : plus(heute(), 1), Q = tagesplan(kal, t), ziel = wert('schlafziel', 8.5), frei = (x) => tagesplan(kal, x).frei, N = Array.from({ length: 28 }, (_, i) => hole('tag', plus(heute(), -i))).filter((x) => x?.bett), auf = Math.round(weckzeit(kal, t) / 5) * 5, lang = Q.frei && auf >= 480;      // lang: ausschlafen. Muss er an einem freien Tag früh raus, gilt die Bettzeit wie vor der Schule
+  const B = N.map((x) => nacht(x.bett)), wie = N.filter((x) => frei(x.id) === lang).map((x) => nacht(x.bett)), ueblich = wie.length > 4 ? mitte(wie) : B.length > 4 ? mitte(B) : null, spaetestens = lang ? 345 : 300, wunsch = auf + 360 - ziel * 60 - 15;      // Minuten nach 18 Uhr, 345 ist 23:45
   let b = Math.min(wunsch, spaetestens, ueblich ?? 1e9); if (ueblich !== null) b = Math.max(b, Math.min(ueblich, spaetestens) - 45); b = Math.ceil(b / 5) * 5;
   const jetzt = (m - 1080 + 1440) % 1440, spaet = jetzt < 660 && jetzt > b + 10, std = (x) => Math.round(((auf + 360 - x - 15) / 60) * 10) / 10;
   return { tag: t, auf: ausMinuten(auf), bett: ausMinuten((b + 1080) % 1440), ziel, std: std(b), spaet, rest: spaet ? Math.max(0, std(jetzt)) : null, frueher: ueblich === null ? 0 : Math.max(0, Math.round((ueblich - b) / 5) * 5), erste: Q.von, frei: Q.frei, unklar: !Q.schule, schwankt: B.length > 6 ? Math.round(Math.sqrt(mittel(B.map((x) => (x - mittel(B)) ** 2)))) : null };

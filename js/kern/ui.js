@@ -23,7 +23,7 @@ export const Karte = ({ titel, i, rechts, class: c, zu, children, ...p }) => htm
 export function Rand({ still, name, children }) { const [f, neu] = useErrorBoundary((e) => console.error(e)); if (!f) return children; return still ? null : html`<section class="karte"><p class="leise">${name ? `„${name}“ lässt` : 'Dieser Teil lässt'} sich gerade nicht anzeigen.</p><div class="reihe"><${Knopf} art="klein" i="refresh-cw" onClick=${neu}>Noch einmal<//></div></section>`; }
 export const Leer = ({ i, children, knopf }) => html`<div class="leer">${i && html`<${Icon} n=${i} g=${28} />`}<p>${children}</p>${knopf}</div>`;
 export const Segment = ({ wert, tun, optionen, name, class: c }) => html`<div class=${cx('segment', c)} role="group" aria-label=${name}>${optionen.map(([k, t, i]) => html`<button type="button" key=${k} aria-pressed=${wert === k} onClick=${() => tun(k)}>${i && html`<${Icon} n=${i} g=${18} />`}${t}</button>`)}</div>`;
-export const Feld = ({ name, hinweis, breit, children }) => html`<label class=${cx('feld', breit && 'breit')}><span>${name}</span>${children}${hinweis && html`<small>${hinweis}</small>`}</label>`;
+export const Feld = ({ name, hinweis, fehler, breit, children }) => html`<label class=${cx('feld', breit && 'breit')}><span>${name}</span>${children}${fehler ? html`<small class="rot" role="alert">${fehler}</small>` : hinweis && html`<small>${hinweis}</small>`}</label>`;
 export const Wahl = ({ optionen, ...p }) => html`<select ...${p}>${optionen.map((o) => { const [k, t] = Array.isArray(o) ? o : [o, o]; return html`<option key=${k} value=${k} selected=${String(p.value) === String(k)}>${t}</option>`; })}</select>`;
 export const Schalter = ({ an, tun, children }) => html`<label class="schalter"><input type="checkbox" checked=${!!an} onChange=${(e) => tun(e.target.checked)} /><i></i><span>${children}</span></label>`;
 export const Haken = ({ an, tun, name }) => html`<button type="button" class="haken" role="checkbox" aria-checked=${!!an} aria-label=${name} onClick=${(e) => { e.stopPropagation(); tun(!an); }}>${an && html`<${Icon} n="check" g=${18} />`}</button>`;
@@ -56,14 +56,20 @@ const Fenster = ({ e }) => {
   e.offen = () => neu.current && !e.o.egal && [...(r.current?.querySelectorAll('.finhalt .haupt-k') || [])].some((b) => /Speichern|Eintragen/.test(b.textContent)); e.fragt = () => s(true); const weg = () => (e.offen() ? s(true) : e.zu());
   useEffect(() => { const d = r.current; if (!d.open) { d.showModal(); (d.querySelector('[data-zuerst]') || d).focus({ preventScroll: true }); } return () => d.close(); }, []);
   return html`<dialog ref=${r} tabindex="-1" class=${cx('fenster', e.o.class)} aria-label=${e.titel} onInput=${() => { neu.current = true; }} onCancel=${(x) => { x.preventDefault(); weg(); }} onClose=${() => { if (ebenen.includes(e)) e.offen() ? r.current.showModal() : e.zu(); }} onClick=${(x) => { if (x.target === r.current && !e.o.fest) weg(); }}>
-    <div class="fin"><header><h2>${e.titel}</h2><button type="button" class="knopf nur still" aria-label="Schließen" onClick=${weg}><${Icon} n="x" /></button></header>${frag && html`<div class="verwerf" role="alertdialog" aria-label="Eingaben verwerfen?"><b>Noch nicht gespeichert</b><div class="reihe eng"><${Knopf} art="klein haupt-k" onClick=${() => s(false)}>Weiter bearbeiten<//><${Knopf} art="klein still" onClick=${() => e.zu()}>Verwerfen<//></div></div>`}<div class="finhalt"><${e.Inhalt} zu=${e.zu} ...${e.o.p} /></div></div><${Meldungen} an=${e === ebenen.at(-1)} /></dialog>`;
+    <div class="fin"><header><h2>${e.titel}</h2><${Meldungen} an=${e === ebenen.at(-1)} /><button type="button" class="knopf nur still" aria-label="Schließen" onClick=${weg}><${Icon} n="x" /></button></header>${frag && html`<div class="verwerf" role="alertdialog" aria-label="Eingaben verwerfen?"><b>Noch nicht gespeichert</b><div class="reihe eng"><${Knopf} art="klein haupt-k" onClick=${() => s(false)}>Weiter bearbeiten<//><${Knopf} art="klein still" onClick=${() => e.zu()}>Verwerfen<//></div></div>`}<div class="finhalt"><${e.Inhalt} zu=${e.zu} ...${e.o.p} /></div></div></dialog>`;
 };
-let melde = [];
-/* Ein offenes Fenster sperrt alles außerhalb, auch „Rückgängig“. Deshalb stehen die Meldungen im obersten Fenster. Die leeren Bereiche sind immer da, sonst liest ein Vorleseprogramm neue Meldungen nicht vor */
-const Meldungen = ({ an }) => html`<div class="toasts">${[['status', melde.filter((m) => m.art !== 'warn')], ['alert', melde.filter((m) => m.art === 'warn')]].map(([rolle, l]) => html`<div role=${rolle} key=${rolle}>${an && l.map((m) => html`<div class=${cx('toast', m.art)} key=${m.id}><span>${m.text}</span>${m.knopf && html`<button type="button" onClick=${() => { melde = melde.filter((x) => x !== m); m.tun(); neuZeichnen(); }}>${m.knopf}</button>`}</div>`)}</div>`)}</div>`;
+/* Immer nur eine Meldung: Warnungen vor denen mit Knopf, die vor reinen Hinweisen. „Rückgängig“ wird so nie verdrängt, ein Hinweis wartet kurz dahinter */
+let melde = [], gezeigt = null, seit = 0, uhrM = 0;
+const rang = (m) => (m.knopf ? 1 : m.art === 'warn' ? 2 : 0), melderaus = (m) => { melde = melde.filter((x) => x !== m); meldeTakt(); };
+function meldeTakt(hoechstens = Infinity) {
+  const v = melde.reduce((a, m) => (!a || rang(m) >= rang(a) ? m : a), null), jetzt = Date.now();
+  if (gezeigt) gezeigt.ms -= jetzt - seit; clearTimeout(uhrM); gezeigt = v; seit = jetzt; if (v) { v.ms = Math.min(Math.max(1500, v.ms), hoechstens); uhrM = setTimeout(melderaus, v.ms, v); } neuZeichnen();
+}
+/* Ein offenes Fenster sperrt alles außerhalb, auch „Rückgängig“. Deshalb stehen Meldungen dann in seinem Kopf anstelle des Titels, dort verdecken sie nichts. Die leeren Bereiche sind immer da, sonst liest ein Vorleseprogramm neue Meldungen nicht vor */
+const Meldungen = ({ an }) => html`<div class="toasts">${['status', 'alert'].map((rolle) => { const m = an && gezeigt && (gezeigt.art === 'warn') === (rolle === 'alert') ? gezeigt : null; return html`<div role=${rolle} key=${rolle}>${m && html`<div class=${cx('toast', m.art)} key=${m.id}><span>${m.text}</span>${m.knopf && html`<button type="button" onClick=${() => { melderaus(m); m.tun(); }}>${m.knopf}</button>`}</div>`}</div>`; })}</div>`;
 export function toast(text, o = {}) {
-  const m = { id: Math.random(), text, ...o }; melde = [...melde.filter((x) => /Rückgängig|Neu laden/.test(x.knopf)).slice(-1), m]; neuZeichnen();   // nur eine auf einmal, außer die alte lässt sich noch zurücknehmen
-  setTimeout(() => { melde = melde.filter((x) => x !== m); neuZeichnen(); }, o.ms || (o.knopf ? 7000 : 3500));
+  const m = { id: Math.random(), text, ...o, ms: o.ms || (o.knopf ? 7000 : 3500) }, r = rang(m);
+  melde = [...melde.filter((x) => rang(x) !== r || (x.knopf === 'Neu laden' && m.knopf !== x.knopf)), m]; meldeTakt(!r && melde.length > 1 ? 3000 : Infinity);
 }
 export function Ebenen() {
   const [, s] = useState(0); useEffect(() => { neuZeichnen = () => s((x) => x + 1); neuZeichnen(); }, []);

@@ -20,7 +20,7 @@ const laden = { heute: () => import('./bereiche/heute.js'), schule: () => import
 
 /* ---------- Weg: #/schule/karten ---------- */
 export const weg = () => { const [, b, u, ...r] = location.hash.split('/'); return { b: laden[b] ? b : 'heute', u: u || '', r: r.map(decodeURIComponent) }; };
-export const gehe = (b, u = '', ...r) => { const h = `#/${b}${u ? '/' + u : ''}${r.length ? '/' + r.map(encodeURIComponent).join('/') : ''}`; if (location.hash === h) return scrollTo({ top: 0, behavior: 'smooth' }); location.hash = h; };
+export const gehe = (b, u = '', ...r) => { const h = `#/${b}${u ? '/' + u : ''}${r.length ? '/' + r.map(encodeURIComponent).join('/') : ''}`; if (location.hash === h) return scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); location.hash = h; };
 globalThis.tagwerk = { gehe };                // für Module, die app.js nicht einbinden können
 
 /* ---------- Anmeldung ---------- */
@@ -55,7 +55,7 @@ const zeigPruefung = () => dialog('Läuft alles?', Pruefung); globalThis.tagwerk
 function Glocke() { useBericht(); const n = neue(), p = probleme().length; return p > 0 && html`<button type="button" class="glocke" aria-label=${`${p} ${p === 1 ? 'Problem' : 'Probleme'} ansehen`} onClick=${zeigPruefung}><${Icon} n="bell" />${n > 0 ? html`<i class="neu">${n}</i>` : html`<i></i>`}</button>`; }
 
 /* ---------- Rahmen ---------- */
-export const Werkzeuge = ({ b }) => html`<div class="werkzeug"><${NeuKnopf} /><${Glocke} /><button type="button" class="ki" title="Eintragen, suchen oder fragen (Taste /)" onClick=${() => assistent(b)}><${Icon} n="sparkles" g=${19} />Jarvis</button></div>`;
+export const Werkzeuge = ({ b }) => html`<div class="werkzeug"><${NeuKnopf} /><${Glocke} /><button type="button" class="ki" aria-label="Jarvis" title="Eintragen, suchen oder fragen (Taste /)" onClick=${() => assistent(b)}><${Icon} n="sparkles" g=${19} /><span>Jarvis</span></button></div>`;
 export const assistent = (b = 'heute', p = {}) => dialog('Jarvis', Assistent, { class: 'breitf ' + b, p: { b, ...p } });
 globalThis.tagwerk.assistent = assistent;
 /* Am Rechner öffnet „/“ oder Strg/Cmd + K das Feld für alles */
@@ -69,7 +69,7 @@ const bName = (b, t) => wert('bereiche', { name: {} }).name?.[b] || t;
    die als zweite Zeile erscheinen. allein: keine zweite Zeile, z. B. wenn ein einzelnes Stück offen ist */
 const MITFELD = ['heute/kalender', 'schule/stundenplan', 'schule/noten', 'schach/partien'];      // Unterseiten mit dem Eingabefeld, dort ohne Vorschläge
 export const Kopf = ({ b, titel, reiter, u, bild, allein, children }) => { if (reiter) REITER[b] = reiter.flatMap(([k, t, s]) => s || [[k, t]]); const weg_ = wert('reiterAus', {})[b] || [], G = (reiter || []).map(([k, t, s]) => [t, (s || [[k, t]]).filter(([q]) => !q || q === u || !weg_.includes(q))]).filter((x) => x[1].length), da = G.find((x) => x[1].some(([q]) => q === u)), name = BEREICHE.some((x) => x[0] === b && x[1] === titel) ? bName(b, titel) : titel, seite = [da && (da[1].find(([q]) => q === u)?.[1] || da[0]), name].filter((x, i, a) => x && a.indexOf(x) === i).join(', ');
-  useEffect(() => { document.title = `${seite} · Tagwerk`; }, [seite]); return html`<header class="kopf"><div class="innen"><div class="oben"><h1 tabindex="-1">${name}</h1><${Werkzeuge} b=${b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<${Reiter} b=${b} l=${G.map(([t, s]) => [s[0][0], t])} u=${da?.[1][0][0]} name=${titel} />`}</div></header>${!u && !['einstellungen', 'ich'].includes(b) && html`<${Frag} b=${b} />`}${!allein && MITFELD.includes(`${b}/${u}`) && html`<div class="nurfeld"><${Frag} b=${b} /></div>`}${!allein && da?.[1].length > 1 && html`<div class="innen unterl"><${Segment} class="unter" name="Seite" wert=${u} tun=${(k) => gehe(b, k)} optionen=${da[1]} /></div>`}`; };
+  useEffect(() => { document.title = `${seite} · Tagwerk`; }, [seite]); return html`<header class="kopf"><div class="innen"><div class="oben"><h1 tabindex="-1" class=${name.length > 11 ? 'langt' : null}>${name}</h1><${Werkzeuge} b=${b} /></div>${children}</div>${bild}<div class="innen">${reiter && html`<${Reiter} b=${b} l=${G.map(([t, s]) => [s[0][0], t])} u=${da?.[1][0][0]} name=${titel} />`}</div></header>${!u && !['einstellungen', 'ich'].includes(b) && html`<${Frag} b=${b} />`}${!allein && MITFELD.includes(`${b}/${u}`) && html`<div class="nurfeld"><${Frag} b=${b} /></div>`}${!allein && da?.[1].length > 1 && html`<div class="innen unterl"><${Segment} class="unter" name="Seite" wert=${u} tun=${(k) => gehe(b, k)} optionen=${da[1]} /></div>`}`; };
 
 const Sicherung = ({ children }) => { const [f, zurueck] = useErrorBoundary((e) => console.error(e)); return f ? html`<div class="innen" style="padding-top:80px"><div class="karte"><h2>Hier ist etwas schiefgegangen</h2><p class="leise">Deine Daten sind davon nicht betroffen. ${String(f.message || f)}</p><div class="reihe"><${Knopf} art="haupt-k" onClick=${zurueck}>Noch einmal versuchen<//><${Knopf} onClick=${() => location.reload()}>Seite neu laden<//></div></div></div>` : children; };
 /* Laufende Uhr und Radio bleiben in jedem Bereich sichtbar */

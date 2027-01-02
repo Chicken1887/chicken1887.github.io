@@ -48,9 +48,12 @@ const MON = ['januar', 'februar', 'märz', 'april', 'mai', 'juni', 'juli', 'augu
 const WT = 'montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag', MO = `${MON.join('|')}|jan|feb|mär|apr|jun|jul|aug|sept?|okt|nov|dez`, TEIL = 'früh|vormittag|mittag|nachmittag|abend|nacht', ST = 'eins?|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf';
 /* Was morgens und was abends gemeint ist, wenn nur „um 6“ oder „um 8“ dasteht */
 const MORGENS = /aufsteh|aufwach|wecke|frühstück|abflug|\bflug|\bzug\b|losfahr/i, ABENDS = /\b(kino|party|konzert|theater|abendessen|disco|feiern)\b/i;
+const eins = (a, b) => { if (Math.abs(a.length - b.length) > 1) return false; let i = 0; while (i < a.length && a[i] === b[i]) i++; return a.slice(i + 1) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) || a.slice(i) === b.slice(i + 1); };
 export function lesen(text) {
-  let t = ' ' + String(text).replace(/[„“"]/g, '').replace(/,(?=\s)/g, ' ') + ' ', tag = null, zeit = null, bis = null, bisTag = null, wdh = null, teil = null, grob = 0;
+  let t = ' ' + String(text).replace(/[„“"]/g, '').replace(/,(?=\s)/g, ' ') + ' ', tag = null, zeit = null, bis = null, bisTag = null, nacht = false, wdh = null, teil = null, grob = 0;
   t = t.replace(/\s(?:mrgn|morgn|mogen|moregn|morgne)(?=\s)/gi, ' morgen').replace(/\s(?:übermorgn|übermrgn|uebermorgen)(?=\s)/gi, ' übermorgen').replace(/\s(?:heut|haute)(?=\s)/gi, ' heute').replace(/\sheut(?:e)?abend(?=\s)/gi, ' heute abend').replace(/\sin der (früh|nacht)(?=\s)/gi, ' $1');
+  /* Vertipper bei Wochentagen: ein Buchstabe fehlt, ist zu viel oder falsch */
+  t = t.replace(/(?<=\s)[a-zäöü]{6,11}(?=\s)/gi, (w) => { const k = w.toLowerCase(); if (/^(montage|sonntage)$/.test(k) || TAGE.some((x) => [x.toLowerCase(), x.toLowerCase() + 's'].includes(k))) return w; return TAGE.find((x) => eins(k, x.toLowerCase())) || w; });
   const nimm = (re, f) => { const m = t.match(re); if (m) { const r = f(m); if (r !== false) t = t.replace(m[0], ' '); } }, h = heute();
   const U = (s, m) => (+s > 23 || +(m || 0) > 59 ? null : `${p2(+s)}:${p2(+(m || 0))}`), echt = (y, mo, d) => { const x = new Date(y, mo - 1, d); return x.getMonth() === mo - 1 && x.getDate() === +d ? iso(x) : null; }, zahl = (x) => (/\d/.test(x) ? +x : ZWO.findIndex((w) => x.toLowerCase().startsWith(w)) + 1), W = (x) => TAGE.findIndex((y) => y.toLowerCase() === x.toLowerCase()), naechst = (w) => plus(h, ((w - wtag(h) + 6) % 7) + 1), ANF = '\\s(?:bis |am |zum |ab |den )?', monat = (x) => (/\d/.test(x) ? +x : MON.findIndex((y) => y.startsWith(x.toLowerCase().slice(0, 3))) + 1), te = (x) => { if (x) teil = x.toLowerCase(); };
   /* Wiederholung */
@@ -79,7 +82,7 @@ export function lesen(text) {
   if (!tag) nimm(/\s(?:in einer woche|nächste woche)(?=\s)/i, () => { tag = plus(h, 7); }); if (!tag) nimm(/\s(?:am )?(?:nächstes )?wochenende(?=\s)/i, () => { tag = wtag(h) > 4 ? h : naechst(5); });
   nimm(/\s(?:am )?(morgens|vormittags?|mittags?|nachmittags?|abends?|nachts)(?=\s)/i, (m) => { if (!/s$/i.test(m[1]) && !/\sam\s/i.test(m[0])) return false; te(m[1].toLowerCase() === 'morgens' ? 'früh' : m[1].replace(/s$/i, '')); });
   /* Zeitspanne, dann einzelne Uhrzeit */
-  const Z = '(\\d{1,2})(?:[:.](\\d{2}))?'; if (!zeit) nimm(RegExp(`\\s(?:von |um |ab )?${Z}(?: uhr)? ?(?:bis|-|–) ?${Z}(?: uhr)?(?=\\s)`, 'i'), (m) => { const a = U(m[1], m[2]), b = U(m[3], m[4]); if (!a || !b || a >= b || (!/uhr|:|\.\d\d|von /i.test(m[0]))) return false; zeit = a; bis = b; });
+  const Z = '(\\d{1,2})(?:[:.](\\d{2}))?'; if (!zeit) nimm(RegExp(`\\s(?:von |um |ab )?${Z}(?: uhr)? ?(?:bis|-|–) ?${Z}(?: uhr)?(?=\\s)`, 'i'), (m) => { const a = U(m[1], m[2]), c = +m[3] === 24 && !+m[4] ? '00:00' : U(m[3], m[4]), d = c && p2(+c.slice(0, 2) + 12) + c.slice(2); let b = c; if (!a || !b || (!/uhr|:|\.\d\d|von /i.test(m[0]))) return false; if (a >= b && !(nacht = (a >= '17:00' || (/abend|nacht/.test(teil) && a >= '05:00')) && b <= '08:00')) { if (b >= '12:00' || d <= a) return false; b = d; } zeit = a; bis = b; });
   if (!zeit) nimm(/\s(?:um |ab |gegen )?(\d{1,2}):(\d{2})(?: uhr)?(?=\s)/i, (m) => { zeit = U(m[1], m[2]); return !!zeit; });
   if (!zeit) nimm(/\s(?:um |ab |gegen )?(\d{1,2})[.](\d{2}) uhr(?=\s)/i, (m) => { zeit = U(m[1], m[2]); return !!zeit; }); if (!zeit) nimm(/\s(?:um|ab|gegen) (\d{1,2})[.](\d{2})(?=\s)/i, (m) => { zeit = U(m[1], m[2]); return !!zeit; });
   if (!zeit) nimm(/\s(?:um |ab |gegen )?(\d{1,2}) ?(?:uhr|h)(?: (\d{2}))?(?=\s)/i, (m) => { zeit = U(m[1], m[2]); if (+m[1] < 6) grob = 1; return !!zeit; });
@@ -89,10 +92,10 @@ export function lesen(text) {
   if (!zeit) nimm(RegExp(`\\s(?:um |ab |gegen )?halb ${S}`, 'i'), (m) => { const s = zahl(m[1]); return s < 1 || s > 12 ? false : G(s - 1 || 12, 30); });
   if (!zeit) nimm(RegExp(`\\s(?:um|gegen|ab) (\\d{1,2}|${ST})(?=\\s)`, 'i'), (m) => { const s = zahl(m[1]); if (s < 1 || s > 23) return false; zeit = U(s); grob = 1; });
   if (zeit) {
-    const s = +zeit.slice(0, 2), q = (z, n) => z && p2(+z.slice(0, 2) + n) + z.slice(2), dazu = () => { zeit = q(zeit, 12); if (bis && +bis.slice(0, 2) < 12) bis = q(bis, 12); };
+    const s = +zeit.slice(0, 2), q = (z, n) => z && p2(+z.slice(0, 2) + n) + z.slice(2), dazu = () => { zeit = q(zeit, 12); if (bis?.startsWith('12')) { bis = '00' + bis.slice(2); nacht = true; } else if (bis && !nacht && +bis.slice(0, 2) < 12) bis = q(bis, 12); };
     if (teil === 'nacht') { if (s === 12) zeit = '00' + zeit.slice(2); if (s === 12 || s < 6) tag = (tag || h) === h && new Date().getHours() < 5 && zeit > uhr(new Date()) ? h : plus(tag || h, 1); else if (s > 7 && s < 12) dazu(); }
     else if ((/abend|nachmittag/.test(teil) && s < 12) || (teil === 'mittag' && s < 6)) dazu();
     else if (grob && !teil && s < 12 && !MORGENS.test(t) && (s < 7 || ABENDS.test(t) || (tag === h && zeit <= uhr(new Date()) && !wdh))) dazu();
   }
-  return { tag, zeit, bis, bisTag, wdh, teil, rest: t.replace(/\s+/g, ' ').replace(/\s(?:um|am|bis|ab|von|im)\s*$/i, '').trim() };
+  return { tag, zeit, bis, bisTag, nacht, wdh, teil, rest: t.replace(/\s+/g, ' ').replace(/\s(?:um|am|bis|ab|von|im)\s*$/i, '').trim() };
 }

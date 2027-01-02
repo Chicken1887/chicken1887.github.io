@@ -28,3 +28,18 @@ jobs:
         run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node pruefung/seite.cjs
       - name: Jarvis denkt mit
         run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node pruefung/jarvis.cjs
+  safari:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Browser holen
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y > /dev/null && npm install playwright@1
+          npx playwright install --with-deps webkit
+      - name: Seiten, Sprache und Ablauf mit WebKit
+        run: BROWSER=webkit NODE_PATH="$RUNNER_TEMP/pw/node_modules" node pruefung/seite.cjs
