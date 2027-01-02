@@ -2,7 +2,7 @@
 import { useState, useEffect } from '../lib/preact.js';
 import { liste, hole, setze, loesche, wert, setWert, abgleich } from './store.js';
 import { heute, plus, plusMonat, wtag, abstand, minuten, ausMinuten, fmt, useTakt } from './zeit.js';
-import { freiAm, summeProTag, stunden, planBekannt } from './plan.js';
+import { freiAm, summeProTag, tagesplan, schulbus, istSpiel } from './plan.js';
 import { kiJson, worker, workerStand } from './ki.js';
 import { konto } from './konto.js';
 import { pmc, studien } from './quellen.js';
@@ -16,18 +16,21 @@ export const reihe = (k, n = 28) => Array.from({ length: n }, (_, i) => { const 
 /* Minuten nach 18 Uhr, damit 23:40 und 0:20 nebeneinander liegen */
 export const nacht = (u) => (minuten(u) - 1080 + 1440) % 1440;
 
-/* ---------- Heute im Vergleich zum eigenen Normalbereich (28 Tage davor) ---------- */
+/* ---------- Heute im Vergleich zum eigenen Normalbereich (28 Tage davor). Schlaf wird mit gleichen Tagen verglichen: Nächte vor der Schule sind kürzer als freie.
+   Ferien kennt nur der Kalender, den merkt sich kenne(), weil lage() an vielen Stellen ohne ihn gerufen wird ---------- */
+let kalZ = null; export const kenne = (kal) => { if (kal?.fer) kalZ = kal; };
+const freierTag = (t) => (kalZ ? tagesplan(kalZ, t).frei : wtag(t) > 4);
 export function lage() {
   const o = [];
   for (const [k, [n, e, s, gut, kurz]] of Object.entries(WERTE)) {
     const r = reihe(k, 30).filter((x) => x[1] !== null); if (!r.length) continue; const [tag, v] = r.at(-1); if (abstand(heute(), tag) > 2) continue;
-    const vor = r.slice(0, -1).map((x) => x[1]); if (vor.length < 7) { o.push({ k, n, e, s, kurz, gut, tag, v }); continue; }
+    let vor = r.slice(0, -1).map((x) => x[1]), gleich = ''; if (k === 'schlaf') { const f = freierTag(tag), g = reihe(k, 43).filter((x) => x[1] !== null && x[0] < tag && freierTag(x[0]) === f).slice(-20).map((x) => x[1]); if (g.length > 6) { vor = g; gleich = f ? 'frei' : 'schule'; } } if (vor.length < 7) { o.push({ k, n, e, s, kurz, gut, tag, v }); continue; }
     const m = mittel(vor), sd = Math.max(Math.sqrt(mittel(vor.map((x) => (x - m) ** 2))), Math.abs(m) * 0.02), q = (v - m) / sd;
-    o.push({ k, n, e, s, kurz, gut, tag, v, m, sd, q, von: m - sd, bis: m + sd, stufe: Math.abs(q) < 1 ? 0 : Math.abs(q) < 2 ? 1 : 2, art: Math.abs(q) < 1 || !gut ? '' : q * gut > 0 ? 'gut' : 'schlecht' });
+    o.push({ k, n, e, s, kurz, gut, tag, v, m, sd, q, gleich, von: m - sd, bis: m + sd, stufe: Math.abs(q) < 1 ? 0 : Math.abs(q) < 2 ? 1 : 2, art: Math.abs(q) < 1 || !gut ? '' : q * gut > 0 ? 'gut' : 'schlecht' });
   }
   return o;
 }
-export const lageWort = (x) => (x.m === undefined ? 'noch zu wenig Tage' : !x.stufe ? 'normal für dich' : `${x.stufe > 1 ? 'deutlich' : 'etwas'} ${x.q > 0 ? 'höher' : 'niedriger'} als sonst`);
+export const lageWort = (x) => (x.m === undefined ? 'noch zu wenig Tage' : !x.stufe ? 'normal für dich' : `${x.stufe > 1 ? 'deutlich' : 'etwas'} ${(['schlaf', 'tief', 'rem', 'schritte'].includes(x.k) ? ['mehr', 'weniger'] : ['höher', 'niedriger'])[x.q > 0 ? 0 : 1]} als sonst`);
 export function form(l = lage()) {
   const w = l.filter((x) => ['schlaf', 'schlafnote', 'hrv', 'ruhepuls', 'bb', 'stress'].includes(x.k) && x.q !== undefined); if (w.length < 2) return null;
   const p = w.reduce((a, x) => a + (x.art === 'schlecht' ? x.stufe : x.art === 'gut' ? -x.stufe * 0.5 : 0), 0), wer = ((l) => (l.length > 3 ? `${l.slice(0, 2).join(', ')} und ${l.length - 2} weitere Werte` : l.length > 1 ? `${l.slice(0, -1).join(', ')} und ${l.at(-1)}` : l.join('')))(w.filter((x) => x.art === 'schlecht').map((x) => x.kurz));
@@ -67,22 +70,27 @@ export function muster(kal) {
 }
 
 /* ---------- Schlafenszeit für morgen ---------- */
-/* Wann er aufstehen muss. An Schultagen zählt, wie lange vor der ersten Stunde er sonst aufsteht: Fällt sie aus, rückt der Wecker mit */
+/* Wann er aufstehen muss. An Schultagen zählt, wie lange vor der ersten Stunde er sonst aufsteht: Fällt sie aus, rückt der Wecker mit. Er muss aber immer den Bus erreichen:
+   Abfahrt minus Fußweg minus die Zeit, die er morgens sonst braucht (aus Garmin, ohne genug Tage 45 Minuten). Es gilt der frühere Wert */
+const wachZeiten = (kal) => Array.from({ length: 42 }, (_, i) => hole('tag', plus(heute(), -i))).filter((x) => x?.auf && minuten(x.auf) > 240 && minuten(x.auf) < 780).map((x) => ({ auf: minuten(x.auf), P: tagesplan(kal, x.id) }));
+const losZeit = (b) => minuten(b.q) - (b.f.weg ?? 5);
+export function busgrenze(kal, t, von, T = wachZeiten(kal)) {
+  const b = von && schulbus(t, von); if (!b) return null; const l = T.filter((x) => x.P.e).slice(0, 20).map((x) => (x.P.bus ? losZeit(x.P.bus) - x.auf : 0)).filter((x) => x >= 15 && x < 150); return losZeit(b) - (l.length > 3 ? mitte(l) : 45);
+}
 export function weckzeit(kal, t, von) {
-  const erste = (x) => stunden(x, kal.untis, kal.fer).filter((q) => q.status !== 'entfall')[0], frei = (x) => wtag(x) > 4 || !!freiAm(kal.fer, x), s = von === undefined ? erste(t) : von && { von }, T = Array.from({ length: 42 }, (_, i) => hole('tag', plus(heute(), -i))).filter((x) => x?.auf && minuten(x.auf) > 240 && minuten(x.auf) < 780), W = (f) => T.filter((x) => frei(x.id) === f).slice(0, 20).map((x) => minuten(x.auf));
-  if (!s && frei(t)) { const w = W(true); return w.length > 3 ? mitte(w) : 545; }
+  const T = wachZeiten(kal), P = tagesplan(kal, t), s = von === undefined ? P.von : von, W = (f) => T.filter((x) => x.P.frei === f).slice(0, 20).map((x) => x.auf);
+  if (!s && P.frei) { const w = W(true); return w.length > 3 ? mitte(w) : 545; }
   const w = W(false); if (!s) return w.length > 3 ? mitte(w) : 420;      // Werktag, aber der Stundenplan fehlt: nicht als frei behandeln
-  const m = minuten(s.von), ab = T.filter((x) => !frei(x.id)).slice(0, 20).map((x) => { const e = erste(x.id); return e ? minuten(e.von) - minuten(x.auf) : 0; }).filter((x) => x > 20 && x < 200); if (ab.length > 3) return m - mitte(ab);
-  const bus = (wert('bus', {}).fenster || []).filter((f) => f.tage?.includes(wtag(t))).flatMap((f) => (f.ziele || []).map((q) => minuten(q) - (f.weg || 5))).filter((q) => q < m && q > m - 120).sort((p, q) => q - p)[0];
-  return Math.min(w.length > 3 ? mitte(w) : 1440, bus === undefined ? m - 75 : bus - 40);
+  const m = minuten(s), ab = T.filter((x) => x.P.e).slice(0, 20).map((x) => minuten(x.P.von) - x.auf).filter((x) => x > 20 && x < 200), bus = busgrenze(kal, t, s, T);
+  return Math.min(ab.length > 3 ? m - mitte(ab) : Math.min(w.length > 3 ? mitte(w) : 1440, m - 75), bus ?? 1440);
 }
 /* bett: nie später als sonst und höchstens 45 Minuten früher, sonst hält sich keiner daran. std: so viel Schlaf wird es dann. spaet: die Zeit ist schon vorbei, rest sagt, was noch bleibt */
 export function schlafplan(kal, d = new Date()) {
-  const m = d.getHours() * 60 + d.getMinutes(), t = m < 300 ? heute() : plus(heute(), 1), s = stunden(t, kal.untis, kal.fer).filter((x) => x.status !== 'entfall')[0], ziel = wert('schlafziel', 8.5), frei = (x) => wtag(x) > 4 || !!freiAm(kal.fer, x), N = Array.from({ length: 28 }, (_, i) => hole('tag', plus(heute(), -i))).filter((x) => x?.bett), auf = Math.round(weckzeit(kal, t) / 5) * 5;
-  const B = N.map((x) => nacht(x.bett)), wie = N.filter((x) => frei(x.id) === (!s && frei(t))).map((x) => nacht(x.bett)), ueblich = wie.length > 4 ? mitte(wie) : B.length > 4 ? mitte(B) : null, spaetestens = !s && frei(t) ? 345 : 300, wunsch = auf + 360 - ziel * 60 - 15;      // Minuten nach 18 Uhr, 345 ist 23:45
+  const m = d.getHours() * 60 + d.getMinutes(), t = m < 300 ? heute() : plus(heute(), 1), Q = tagesplan(kal, t), ziel = wert('schlafziel', 8.5), frei = (x) => tagesplan(kal, x).frei, N = Array.from({ length: 28 }, (_, i) => hole('tag', plus(heute(), -i))).filter((x) => x?.bett), auf = Math.round(weckzeit(kal, t) / 5) * 5;
+  const B = N.map((x) => nacht(x.bett)), wie = N.filter((x) => frei(x.id) === Q.frei).map((x) => nacht(x.bett)), ueblich = wie.length > 4 ? mitte(wie) : B.length > 4 ? mitte(B) : null, spaetestens = Q.frei ? 345 : 300, wunsch = auf + 360 - ziel * 60 - 15;      // Minuten nach 18 Uhr, 345 ist 23:45
   let b = Math.min(wunsch, spaetestens, ueblich ?? 1e9); if (ueblich !== null) b = Math.max(b, Math.min(ueblich, spaetestens) - 45); b = Math.ceil(b / 5) * 5;
   const jetzt = (m - 1080 + 1440) % 1440, spaet = jetzt < 660 && jetzt > b + 10, std = (x) => Math.round(((auf + 360 - x - 15) / 60) * 10) / 10;
-  return { tag: t, auf: ausMinuten(auf), bett: ausMinuten((b + 1080) % 1440), ziel, std: std(b), spaet, rest: spaet ? Math.max(0, std(jetzt)) : null, frueher: ueblich === null ? 0 : Math.max(0, Math.round((ueblich - b) / 5) * 5), erste: s?.von || '', unklar: !s && !frei(t) && !planBekannt(kal, t), schwankt: B.length > 6 ? Math.round(Math.sqrt(mittel(B.map((x) => (x - mittel(B)) ** 2)))) : null };
+  return { tag: t, auf: ausMinuten(auf), bett: ausMinuten((b + 1080) % 1440), ziel, std: std(b), spaet, rest: spaet ? Math.max(0, std(jetzt)) : null, frueher: ueblich === null ? 0 : Math.max(0, Math.round((ueblich - b) / 5) * 5), erste: Q.von, frei: Q.frei, unklar: !Q.schule, schwankt: B.length > 6 ? Math.round(Math.sqrt(mittel(B.map((x) => (x - mittel(B)) ** 2)))) : null };
 }
 const um = (t) => t.replace(/^0/, '');
 export const bettSatz = (p) => (p.spaet ? `Leg dich jetzt hin, dann sind es noch etwa ${z(p.rest, 1)} Stunden Schlaf bis ${um(p.auf)}.` : `Geh um ${um(p.bett)} ins Bett, dann sind es etwa ${z(p.std, 1)} Stunden Schlaf bis ${um(p.auf)}.`);
@@ -108,7 +116,7 @@ const schlecht = (L, k) => { const x = L.find((y) => y.k === k); return x?.art =
 export const berichte = () => liste('berichte').filter((x) => !x.monat).sort((a, b) => (a.id < b.id ? 1 : -1));
 export const monatsberichte = () => liste('berichte').filter((x) => x.monat).sort((a, b) => (a.id < b.id ? 1 : -1));
 function thema(L, p, M, kal) {
-  const E = { vor: [0, 1].some((i) => kal.tag(plus(heute(), i), { stunden: false }).some((e) => e.art === 'spiel')), nach: kal.tag(plus(heute(), -1), { stunden: false }).some((e) => e.art === 'spiel') }, sp = summeProTag('training'), s7 = (a) => { let s = 0; for (let i = a; i < a + 7; i++) s += sp[plus(heute(), -i)] || 0; return s; }; E.viel = s7(0) > 150 && s7(0) > ((s7(7) + s7(14) + s7(21)) / 3) * 1.5;
+  const E = { vor: [0, 1].some((i) => kal.tag(plus(heute(), i), { stunden: false }).some(istSpiel)), nach: kal.tag(plus(heute(), -1), { stunden: false }).some(istSpiel) }, sp = summeProTag('training'), s7 = (a) => { let s = 0; for (let i = a; i < a + 7; i++) s += sp[plus(heute(), -i)] || 0; return s; }; E.viel = s7(0) > 150 && s7(0) > ((s7(7) + s7(14) + s7(21)) / 3) * 1.5;
   const B = berichte(), her = (k) => { const b = B.find((x) => x.thema === k && x.id !== heute()); return b ? abstand(heute(), b.id) : 60; };
   return Object.keys(THEMEN).map((k) => [k, her(k) < 6 ? -5 + her(k) / 10 : THEMEN[k][2](L, p, M, E) + Math.min(her(k), 60) / 40]).sort((a, b) => b[1] - a[1])[0][0];
 }

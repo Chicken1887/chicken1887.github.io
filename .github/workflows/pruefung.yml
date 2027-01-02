@@ -22,5 +22,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
           npm init -y > /dev/null && npm install playwright@1
           npx playwright install --with-deps chromium
+      - name: Abgleich, Tresor, Worker und Rechnen
+        run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node pruefung/rechnen.cjs
       - name: Seiten, Sprache und Ablauf
         run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node pruefung/seite.cjs
+      - name: Jarvis denkt mit
+        run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node pruefung/jarvis.cjs

@@ -47,7 +47,7 @@ const Rat = ({ l, voll, leer, mehr }) => html`<${Karte} titel="Empfehlungen aus 
 /* ---------- Übersicht ---------- */
 export function Uebersicht({ R, kal }) {
   const B = Object.keys(BEREICHE).map((b) => R.bereich(b)), s = schnitt(B), E = empfehlungen(R, kal), [alle, sa] = useState(false), zeit = useZeit(), n = zeit[0], ziel = { mental: 'mental', gesund: 'gesundheit', leistung: 'leistung' };
-  return html`<${Kreise} R=${R} b="alle" zeit=${zeit} r=${s} unten="Durchschnitt aus den drei Bereichen" />
+  return html`<${Kreise} R=${R} b="alle" zeit=${zeit} r=${s} unten=${(() => { const d = B.filter((x) => x.w !== null || x.woche !== null).length; return d === 0 ? 'Noch keine Daten' : d === 3 ? 'Durchschnitt aus den drei Bereichen' : d === 1 ? 'Bisher nur aus einem Bereich, für die anderen fehlen Daten' : `Bisher aus ${d} von drei Bereichen`; })()} />
     <div class="raster"><${Karte} titel="Einzelwerte" class="ichf"><div class="ichk2"><span></span><small>Heute</small><small>${ZEIT.find((x) => x[0] === n)[3]}</small>${B.map((r) => html`<button type="button" key=${r.b} onClick=${() => gehe('ich', ziel[r.b])}><b>${r.n}</b><small><${Einfluss} r=${r} /></small></button><b>${r.w ?? '–'}</b><b class="leise">${(n === 7 ? r.woche : R.zeit(r.b, n).w) ?? '–'}</b>`)}</div><//>
     ${n === 7 && s.verlauf.filter((x) => x[1]).length > 2 && html`<${Karte} titel="Letzte 7 Tage"><${Woche} v=${s.verlauf} /><//>`}
     <${Rat} voll l=${alle ? E : E.slice(0, 3)} leer=${!B.some((r) => r.da) && 'Sobald Werte da sind, stehen hier Empfehlungen.'} mehr=${E.length > 3 && html`<div class="reihe"><${Knopf} art="klein" onClick=${() => sa(!alle)}>${alle ? 'Weniger zeigen' : pl(E.length - 3, 'weitere zeigen', 'weitere zeigen')}<//></div>`} /></div>`;

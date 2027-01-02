@@ -1,6 +1,6 @@
 /* Erinnerungen: solange die Seite offen ist direkt, sonst über Web-Push vom Cloudflare-Worker (wenn eingerichtet) */
 import { liste, wert, setWert, beiAenderung, cacheHole } from './store.js';
-import { heute, plus, datum, minuten, abstand } from './zeit.js';
+import { heute, plus, datum, minuten, abstand, fmt, iso } from './zeit.js';
 import { terminAm, fach } from './plan.js';
 import { toast } from './ui.js';
 import { konto } from './konto.js';
@@ -9,12 +9,14 @@ import { kalenderCache } from './plan.js';
 import { morgens } from './jarvis.js';
 import { wetterCache } from './standort.js';
 
+/* Wann etwas ist, vom Augenblick der Mitteilung aus: „15:30 Uhr“, „Morgen, 15:30 Uhr“, „Mi., 20. Jan., 19:00 Uhr“ */
+const wannText = (tag, von, um) => { const n = Math.round((datum(tag, '12:00') - datum(iso(new Date(um)), '12:00')) / 864e5); return [n === 0 ? (von ? '' : 'Heute') : n === 1 ? 'Morgen' : fmt(tag, { weekday: 'short', day: 'numeric', month: 'short' }), von && `${von} Uhr`].filter(Boolean).join(', '); };
 /* Alle Erinnerungen der nächsten Tage: { um: Zeitstempel, titel, text } */
 export function faellig(tage = 7) {
   const o = [];
   for (let i = 0; i <= tage; i++) {
     const tag = plus(heute(), i);
-    for (const t of liste('termine')) if (t.erinnern !== undefined && t.erinnern !== '' && terminAm(t, tag) && (t.wdh || tag === t.tag)) o.push({ id: t.id + tag, um: datum(tag, t.von || '08:00') - t.erinnern * 6e4, titel: t.art === 'geburtstag' ? `Geburtstag: ${t.t}` : t.t, text: t.von ? `${t.von} Uhr${t.ort ? ', ' + t.ort : ''}` : 'Heute' });
+    for (const t of liste('termine')) if (t.erinnern !== undefined && t.erinnern !== '' && terminAm(t, tag) && (t.wdh || tag === t.tag)) { const um = datum(tag, t.von || '08:00') - t.erinnern * 6e4; o.push({ id: t.id + tag, um, titel: t.art === 'geburtstag' ? `Geburtstag: ${t.t}` : t.t, text: wannText(tag, t.von, um) + (t.von && t.ort ? ', ' + t.ort : '') }); }
     for (const a of liste('aufgaben')) if (!a.fertig && a.faellig === tag && a.zeit) o.push({ id: a.id, um: +datum(tag, a.zeit), titel: a.t, text: a.fach ? fach(a.fach)?.name || '' : 'Aufgabe fällig' });
     for (const p of liste('pruefungen')) if (p.tag === tag) o.push({ id: p.id, um: +datum(plus(tag, -1), wert('abends', '17:00')), titel: `Morgen: ${p.art || 'Prüfung'} ${fach(p.fach)?.name || ''}`, text: p.t || '' });
   }
@@ -26,7 +28,7 @@ const gezeigt = new Set();
 export function wache() {
   setInterval(() => {
     if (!wert('erinnern', true)) return;
-    for (const e of faellig(1)) if (e.um <= Date.now() && !gezeigt.has(e.id)) { gezeigt.add(e.id); toast(`${e.titel}${e.text ? ` · ${e.text}` : ''}`, { ms: 12000 }); if (!wert('push') && globalThis.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification(e.titel, { body: e.text, tag: e.id, icon: 'icons/icon-192.png' })).catch(() => {}); }
+    for (const e of faellig(8)) if (e.um <= Date.now() && !gezeigt.has(e.id)) { gezeigt.add(e.id); toast(`${e.titel}${e.text ? ` · ${e.text}` : ''}`, { ms: 12000 }); if (!wert('push') && globalThis.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification(e.titel, { body: e.text, tag: e.id, icon: 'icons/icon-192.png' })).catch(() => {}); }
   }, 20000);
   /* Verschickt den Plan nur, wenn sich etwas geändert hat. Alle zehn Minuten auch ohne Eintrag, weil sich der Stundenplan ändern kann */
   let t = 0, alt = ''; const sieh = async () => { if (!pushAn() || document.hidden) return; const p = await plan(), n = JSON.stringify(p); if (n === alt) return; alt = n; workerRuf('push/plan', p).catch(() => { alt = ''; }); };

@@ -1,10 +1,11 @@
 /* Ein Feld für alles: Was man tippt, wird eingetragen, eingestellt, geöffnet, gefunden oder geht an Jarvis. Dazu „Mehr“, das Fenster hinter dem letzten Knopf der Leiste */
-import { html, Icon, cx, dialog, toast, pl } from './kern/ui.js';
+import { html, Icon, cx, dialog, toast, pl, useMemo } from './kern/ui.js';
 import { liste, wert } from './kern/store.js';
 import { relativ, fmt, heute } from './kern/zeit.js';
-import { fach } from './kern/plan.js';
+import { fach, useKalender } from './kern/plan.js';
+import { useWetter } from './kern/standort.js';
 import { SEITEN, leiste, verborgen, haeufig } from './kern/jarvis.js';
-import { deute, seiten } from './kern/direkt.js';
+import { deute, seiten, antwort, pruefungOhneTag } from './kern/direkt.js';
 import { useBericht, probleme } from './kern/pruefung.js';
 
 const gehe = (...z) => globalThis.tagwerk.gehe(...z);
@@ -32,11 +33,24 @@ const W = [
 const rang = (x) => (x.tag >= heute() ? 2e13 - Date.parse(x.tag) : x.u || 0);
 export const finde = (q, n = 5) => { const w = q.trim().toLowerCase(); return w.length < 2 ? [] : W.flatMap(([k, i, f, u, z]) => liste(k).filter((x) => f(x).some((y) => String(y || '').toLowerCase().includes(w))).map((x) => ({ art: 'da', i, t: f(x)[0] || f(x)[1], x: u(x), z: z(x), g: (String(f(x)[0] || '').toLowerCase().startsWith(w) ? 1e14 : 0) + rang(x) })).sort((a, b) => b.g - a.g).slice(0, 3)).sort((a, b) => b.g - a.g).slice(0, n); };
 
+/* Tätigkeiten öffnen gleich das passende Fenster oder die passende Seite: [Muster, Symbol, Titel, Ziel] */
+const TUN = '(?:eintragen|anlegen|hinzufügen|erstellen|eingeben|notieren|dazu|schreiben|neu)', N_ = '(?:neue[rsn]? |ein(?:e|en)? (?:neue[rsn]? )?)?';
+const FORM = [
+  [`${N_}(?:termin|kalendereintrag)`, 'calendar', 'Termin eintragen', () => import('./bereiche/termin.js').then((m) => dialog('Neuer Termin', m.TerminDialog, { p: {} }))], [`${N_}geburtstag`, 'cake', 'Geburtstag eintragen', () => import('./bereiche/termin.js').then((m) => dialog('Neuer Geburtstag', m.TerminDialog, { p: { art: 'geburtstag' } }))],
+  [`${N_}(?:prüfung|schulaufgabe|klausur|ex|kurzarbeit|referat)`, 'graduation-cap', 'Prüfung eintragen', () => import('./bereiche/schule.js').then((m) => m.pruefDialog())], [`${N_}(?:note|schulnote)`, 'trending-up', 'Note eintragen', () => import('./bereiche/notenbuch.js').then((m) => m.noteDialog())],
+  [`${N_}(?:training|einheit|trainingseinheit|sport)`, 'dumbbell', 'Training eintragen', () => import('./bereiche/sport.js').then((m) => m.trainDialog())], [`${N_}(?:noten|musik|lied|melodie|notenblatt)`, 'music', 'Noten schreiben', ['musik', 'noten']], [`${N_}(?:stück|stücke|klavierstück)`, 'music', 'Stück anlegen', ['musik', 'ueben']],
+].map(([r, ...x]) => [RegExp(`^(?:${r} ${TUN}|neue[rsn]? ${r})$`, 'i'), ...x]).concat([
+  [/^(?:komponieren|noten komponieren)$/i, 'music', 'Noten schreiben', ['musik', 'noten']], [/^(?:(?:schach)?partien? (?:eingeben|eintragen|einfügen|vom brett|hinzufügen|analysieren)|(?:eigene|neue) (?:schach)?partie(?: .*)?)$/i, 'chess-knight', 'Partie vom Brett eingeben', ['schach', 'partien']],
+  [/^(?:karten?|überblick|startseite|seite) (?:aus|ein)blenden$|^(?:karten|überblick|seite|startseite) (?:anpassen|sortieren|ordnen)$/i, 'sliders-horizontal', 'Überblick anpassen', () => { gehe('heute'); setTimeout(() => document.querySelector('main .anpassen button')?.click(), 500); }], [/^(?:bus|haltestelle|busse)(?: \w+)? (?:einrichten|einstellen|ändern|hinzufügen)$|^bus einrichten$/i, 'bus', 'Bus einrichten', () => import('./bereiche/start.js').then((m) => m.startDialog('bus'))], [/^(?:app|seite|alles|tagwerk) einrichten$|^einrichten$/i, 'list-checks', 'Einrichten in fünf Schritten', () => import('./bereiche/start.js').then((m) => m.startDialog())],
+]);
+const formVon = (q) => { const f = FORM.find(([r]) => r.test(q)); if (f) return { art: 'seite', i: f[1], n: 'Öffnen', t: f[2], x: '', z: f[3], sicher: true }; const p = pruefungOhneTag(q); return p ? { art: 'seite', i: 'graduation-cap', n: 'Prüfung eintragen', t: [p.typ, p.f.name].join(' '), x: 'Nur der Tag fehlt noch', z: () => import('./bereiche/schule.js').then((m) => m.pruefDialog(null, { art: p.typ, fach: p.f.id })), sicher: true } : null; };
+
 const FRAGE = /\?\s*$|^(wer|was|wann|wo|wie|wieso|warum|weshalb|welche|erklär|schreib|kann|soll|muss|ist|hab)/i;
 /* Alle Möglichkeiten zu einem Text. Die erste ist die, die die Eingabetaste nimmt */
 export function treffer(t, b) {
-  const q = t.trim(); if (!q) return []; const D = deute(q), sicher = D.find((x) => x.sicher), da = new Set(D.filter((x) => x.art === 'seite').map((x) => x.z.join('/'))), E = finde(q), S = seiten(q, 3).filter((x) => !da.has(x.s)).map((x) => ({ art: 'seite', i: x.i, n: 'Öffnen', t: x.t, x: '', z: x.s.split('/') })), J = { art: 'frag', i: 'sparkles', n: 'Jarvis fragen', t: q, b }, kurz = q.split(/\s+/).length < 3 && !FRAGE.test(q), rest = [...D.filter((x) => x !== sicher), ...S, ...E];
-  return sicher ? [sicher, ...rest, J] : kurz && rest.length ? [...rest, J] : [J, ...rest];
+  const q = t.trim().replace(/\s+/g, ' '); if (!q) return []; const f = formVon(q), D = f ? [f] : deute(q), sicher = D.find((x) => x.sicher), da = new Set(D.filter((x) => Array.isArray(x.z)).map((x) => x.z.join('/'))), E = finde(q), S = seiten(q, 3).filter((x) => !da.has(x.s)).map((x) => ({ art: 'seite', i: x.i, n: 'Öffnen', t: x.t, x: '', z: x.s.split('/') })), J = { art: 'frag', i: 'sparkles', n: 'Jarvis fragen', t: q, b }, kurz = q.split(/\s+/).length < 3 && !FRAGE.test(q), rest = [...D.filter((x) => x !== sicher), ...S, ...E];
+  /* Was nur vielleicht gemeint ist, trägt die Eingabetaste nie ein */
+  return sicher ? [sicher, ...rest, J] : kurz && rest.length && rest[0].art !== 'tun' ? [...rest, J] : [J, ...rest];
 }
 /* Führt eine Möglichkeit aus. Eingetragenes lässt sich gleich zurücknehmen */
 export async function nimm(x, { zu, frag } = {}) {
@@ -46,8 +60,9 @@ export async function nimm(x, { zu, frag } = {}) {
 }
 const pfeil = (e) => { const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!d) return; const B = [...e.currentTarget.querySelectorAll('button')], n = B[B.indexOf(document.activeElement) + d]; e.preventDefault(); n ? n.focus() : d < 0 && e.currentTarget.closest('.fragz,.fin')?.querySelector('input,textarea')?.focus(); };
 export function Treffer({ t, b, zu, frag }) {
-  const l = treffer(t, b); if (!l.length) return null;
-  return html`<div class="treffer" role="group" aria-label="Möglichkeiten" onKeyDown=${pfeil}>${l.map((x, i) => html`<button type="button" class=${cx('zeile', !i && 'erste')} key=${x.art + x.t + i} onClick=${() => nimm(x, { zu, frag })}><${Icon} n=${x.i} /><div><small>${x.n || x.x}</small><b>${x.t}</b>${x.n && x.x && html`<small>${x.x}</small>`}</div>${!i && html`<kbd aria-label="Eingabetaste">↵</kbd>`}</button>`)}</div>`;
+  const kal = useKalender(), w = useWetter(), l = treffer(t, b), a = useMemo(() => { try { return l[0]?.art === 'tun' ? null : antwort(t, kal, w); } catch { return null; } }, [t, kal.untis?.d, kal.abos?.d, kal.fer?.d, w?.d]); if (!l.length) return null;
+  /* Was das Gerät schon weiß, steht gleich da. Das Gespräch braucht es dafür nicht */
+  return html`<div class="treffer" role="group" aria-label="Möglichkeiten" onKeyDown=${pfeil}>${a && html`<div class="zeile auskunft" role="status"><${Icon} n="lightbulb" /><div><small>Von deinem Gerät</small><b>${a}</b></div></div>`}${l.map((x, i) => html`<button type="button" class=${cx('zeile', !i && 'erste')} key=${x.art + x.t + i} onClick=${() => nimm(x, { zu, frag })}><${Icon} n=${x.i} /><div><small>${x.n || x.x}</small><b>${x.t}</b>${x.n && x.x && html`<small>${x.x}</small>`}</div>${!i && html`<kbd aria-label="Eingabetaste">↵</kbd>`}</button>`)}</div>`;
 }
 
 /* ---------- Mehr: alles, was nicht in der Leiste steht ---------- */

@@ -39,7 +39,8 @@ Adresse: https://chicken1887.github.io. GitHub Pages veröffentlicht den Zweig `
 | `js/bereiche/dateien.js` | Einstellungen, Dateien: alles Gespeicherte mit Größe, zum Öffnen und Löschen |
 | `js/kern/gesund.js` | Gesundheit rechnen: eigener Normalbereich, Zusammenhänge, Schlafenszeit, Auswertung des Tages mit Studien. Sammlung `berichte`: ein Eintrag je Tag, am nächsten Tag nur noch unter Verlauf und ohne die langen Kurzfassungen (`klein`). Monate vor dem letzten fasst `fasse` zu `monat-JJJJ-MM` zusammen (Feld `monat`) und löscht die einzelnen |
 | `js/kern/jarvis.js`, `js/bereiche/lage.js` | Jarvis im Überblick, Rechnen und Anzeige: Kacheln (`useKacheln`, `k` sagt, was eine zeigt, damit es darunter nicht noch einmal steht), Lagebericht (`kurzText` am Bildschirm, `geraetText` zum Vorlesen), „Das eine für heute“, höchstens eine Rückfrage am Tag, „Was ansteht“, Gedächtnis, Auswertungen. `phase` teilt den Tag ein (morgen, schule, nachmittag, abend), `ORDNUNG` sortiert die Karten danach. `saetze` baut den Text auf dem Gerät, die KI schreibt ihn höchstens viermal je Phase um, `belegt` verwirft jeden Satz, dessen Zahlen, Themen oder Tage nicht zu den Angaben passen. Jeder Bereich meldet sich nur über `meldungen`, wenn etwas ist. `aufstehen` rechnet aus Garmin, wann morgens die Mitteilung kommt (Startwerte 6:55 und 9:00). Sammlung `jarvis` (`art`: bericht, eines, woche), Gedächtnis in `merk` mit Herkunft |
-| `js/kern/rat.js` | „Das eine für heute“: feste Regeln, die Bereiche verbinden (erste Stunde entfällt und Wecker, Regen und Heimweg, Schlaf und Training oder Schach). Neue Verbindungen hier ergänzen. Ein Thema kommt höchstens zweimal in sieben Tagen. Schlafenszeiten kommen überall aus `schlafplan` und `bettSatz` in `gesund.js` |
+| `js/kern/plan.js` | Stundenplan, Ferien, Termine. `tagesplan(kal, tag)` ist der gemeinsame Plan eines Tages (Schule `ja`, `nein`, `entfall` oder unbekannt, Stunden, Ausfälle, Busse, Termine). Kacheln, Bericht, „Das eine“, Wecker und Bettzeit lesen nur dort |
+| `js/kern/rat.js` | „Das eine für heute“: feste Regeln, die Bereiche verbinden (erste Stunde entfällt und Wecker, Regen und Heimweg, Schlaf und Training oder Schach). Neue Verbindungen hier ergänzen. Ein Thema kommt höchstens zweimal in sieben Tagen. Ein Rat kann mit `bis` ablaufen, dann oder bei geändertem Plan rückt der nächste nach. Schlafenszeiten kommen überall aus `schlafplan` und `bettSatz` in `gesund.js` |
 | `js/kern/direkt.js` | was ohne KI und ohne Netz geht: `deute` erkennt Eintragen, Einstellen, Öffnen und Merken (Datum und Uhrzeit liest `lesen` in `zeit.js`), `antwort` beantwortet einfache Fragen zum Tag, `WORTE` sind Suchwörter für Seiten |
 | `js/kern/tun.js` | was Jarvis auf der Seite darf: Aktionen in `AKT` (jede liefert `alt` zum Zurücknehmen), Nachsehen in `DATEN`, Einstellungen in `EINST`. Neue Fähigkeiten hier ergänzen, geladen wird die Datei erst bei Gebrauch |
 | `js/kern/post.js`, `google/` | Mails: Outlook leitet an Gmail weiter, ein eigenes Apps Script liest dort nur mit (`gmail.readonly`) und prüft die Firebase-Anmeldung. Der Text bleibt auf dem Gerät (Zwischenspeicher `post`), ins Konto kommt nur die Einordnung (Sammlung `post`). `google/post.gs` ist nur die Vorlage mit Platzhaltern, die echte Adresse steht im Konto |
@@ -94,7 +95,7 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 ## Speicher
 
 - Lesen: `liste('stuecke')`, `hole('stuecke', id)`, `wert('uebeziel', 120)`
-- Schreiben: `setze`, `aendere(sammlung, id, teil)`, `loesche`, `setWert`. Der Abgleich läuft danach von selbst.
+- Schreiben: `setze`, `aendere(sammlung, id, teil)`, `loesche`, `setWert`. Der Abgleich läuft danach von selbst: erst nur die Stände aller Dokumente (`aenderungen`), dann fehlende Inhalte in kleinen Gruppen (`inhalte`), Anhänge zuletzt.
 - Neue Sammlung: in `S` eintragen, mit einer Zahl für die Anzahl der Dokumente. Firestore erlaubt höchstens 1 MB pro Dokument.
 - Anhänge bis etwa 680 KB nach `dateien`, größere nur auf dem Gerät mit `cacheSetze`.
 - Tage sind Texte wie `2026-12-28`, Uhrzeiten wie `07:10` (`js/kern/zeit.js`).
@@ -137,7 +138,7 @@ Die erste Zeile jeder Datei sagt, wofür sie da ist. Lies sie, bevor du etwas ne
 
 ## Testen
 
-**Zuerst die fertigen Prüfungen**, sie dauern zusammen unter einer Minute: `node pruefung/dateien.cjs` (Dateien, Importe, `KERN`, Schlüssel) und `node pruefung/seite.cjs` (alle Seiten, Sprache, Eintragen mit erfundenen Daten, braucht Playwright). GitHub führt beide nach jedem Hochladen selbst aus (`.github/workflows/pruefung.yml`). Neue Seiten und neue Regeln für Sprache dort ergänzen.
+**Zuerst die fertigen Prüfungen**, sie dauern zusammen unter einer Minute: `node pruefung/dateien.cjs` (Dateien, Importe, `KERN`, Schlüssel), `node pruefung/seite.cjs` (alle Seiten, Sprache, Eintragen), `node pruefung/jarvis.cjs` (Ausfall, Wecker und Bus, „Das eine“) und `node pruefung/rechnen.cjs` (Abgleich zweier Geräte, Tresor, `privat`, Worker, Noten, Schach, `belegt`), alle außer der ersten brauchen Playwright. GitHub führt alle nach jedem Hochladen selbst aus (`.github/workflows/pruefung.yml`). Neue Seiten und neue Regeln für Sprache dort ergänzen.
 
 Für alles andere `python3 -m http.server 8000` starten und mit einem Browser (zum Beispiel Playwright mit Chrome) prüfen:
 

@@ -174,15 +174,16 @@ const EN = { S: 'N', L: 'B', T: 'R', D: 'Q' };
 export function ausText(text, { ich, gegner, erg, tag } = {}) {
   const kopf = (k) => (text.match(RegExp(`\\[${k}\\s+"([^"]*)"\\]`, 'i')) || [])[1]?.trim().replace(/^[?.\s-]+$/, '') || '', uhr = [...text.matchAll(/\[%clk ([\d:.]+)\]/g)].map((m) => m[1].split(':').reduce((a, b) => a * 60 + +b, 0));
   if (/\[SetUp\s+"1"\]/i.test(text)) throw { msg: 'Partien mit eigener Anfangsstellung gehen hier nicht.' };
-  let t = text.replace(/^\s*\[\w+\s+"[^"]*"\]\s*$/gm, ' ').replace(/\{[^}]*\}/g, ' ').replace(/;.*$/gm, ' '); while (/\([^()]*\)/.test(t)) t = t.replace(/\([^()]*\)/g, ' ');
-  const ch = new Chess(), W = t.replace(/\$\d+/g, ' ').replace(/(\d+)\s*\.+/g, ' ').replace(/[–—]/g, '-').split(/\s+/).map((x) => x.replace(/[!?]+$/, '').replace(/e\.?p\.?$/, '')).filter(Boolean); let e = erg || '';
+  let t = text.replace(/^\s*\[\w+\s+"[^"]*"\]\s*$/gm, ' ').replace(/\{[^}]*\}/g, ' ').replace(/;.*$/gm, ' ').replace(/[♔♚]\uFE0E?/g, 'K').replace(/[♕♛]\uFE0E?/g, 'D').replace(/[♖♜]\uFE0E?/g, 'T').replace(/[♗♝]\uFE0E?/g, 'L').replace(/[♘♞]\uFE0E?/g, 'S').replace(/([a-h][18])\(([SLTDNBRQ])\)/g, '$1=$2').replace(/\s*(\+\+|(?<=[a-h][1-8SLTDNBRQ]|O|0)\s+(?:schach)?matt\b)/gi, '#'); while (/\([^()]*\)/.test(t)) t = t.replace(/\([^()]*\)/g, ' ');
+  const ch = new Chess(), W = t.replace(/\$\d+/g, ' ').replace(/(\d+)\s*\.+/g, ' ').replace(/[–—]/g, '-').split(/\s+/).map((x) => x.replace(/[!?]+$/, '').replace(/e\.?p\.?$/, '')).filter((x) => x && !/^[.…]+$/.test(x)); let e = erg || '';
   for (const w of W) {
+    if (/^(remis|unentschieden|patt|aufgegeben|matt|schach)[.,]?$/i.test(w)) { if (/^[rup]/i.test(w)) e ||= 'r'; continue; }
     if (/^(1-0|0-1|1\/2-1\/2|½-½|\*)$/.test(w)) { e ||= w === '1-0' ? 'w' : w === '0-1' ? 'b' : w === '*' ? '' : 'r'; break; }
     const z = w.replace(/^0-0-0/, 'O-O-O').replace(/^0-0/, 'O-O').replace(/:/g, 'x'), V = [z, z.replace(/^[SLTD](?=[a-h1-8x])/, (c) => EN[c]).replace(/=?([SLTD])(?=[+#]?$)/, (_, c) => '=' + EN[c])]; let ok = false;
     for (const v of V) try { ch.move(v); ok = true; break; } catch {}
     if (!ok) { const n = ch.history().length; throw { msg: `Zug ${Math.floor(n / 2) + 1} von ${n % 2 ? 'Schwarz' : 'Weiß'} („${w.slice(0, 12)}“) ist so nicht möglich. Prüf ihn und die Züge davor.` }; }
   }
-  const zuege = ch.history(); if (zuege.length < 6) throw { msg: 'Das sind zu wenige Züge. Es braucht mindestens drei von jeder Seite.' };
+  const zuege = ch.history(); if (zuege.length < 6 && !ch.isCheckmate()) throw { msg: 'Das sind zu wenige Züge. Es braucht mindestens drei von jeder Seite.' };
   if (ch.isCheckmate()) e = ch.turn() === 'w' ? 'b' : 'w'; const d = kopf('Date').match(/^(\d{4})\.(\d{2})\.(\d{2})$/), T = tag || (d ? d.slice(1).join('-') : ''), S = (f) => ({ n: (f === ich ? '' : gegner) || kopf(f === 'w' ? 'White' : 'Black') || (f === ich ? 'Du' : 'Gegner'), e: +kopf(f === 'w' ? 'WhiteElo' : 'BlackElo') || 0 });
   let q = 7; for (const c of zuege.join()) q = (q * 31 + c.charCodeAt(0)) >>> 0;
   return { id: `pgn${q.toString(36)}${ich}`, url: '', t: T ? new Date(`${T}T12:00:00`).getTime() : Date.now(), w: S('w'), b: S('b'), ich, erg: !e ? '' : e === 'r' ? 'U' : e === ich ? 'S' : 'N', grund: ch.isCheckmate() ? 'Matt' : '', art: 'verein', tc: '', zuege, uhr: uhr.length === zuege.length ? uhr : [], cc: null, kopf: { w: kopf('White'), b: kopf('Black') } };

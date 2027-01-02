@@ -24,7 +24,7 @@ export async function anfrage(url, { body, token, method = 'POST', signal, kopf 
   try {
     r = await fetch(url, { method, signal: signal || AbortSignal.timeout?.(45000), headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: 'Bearer ' + token } : {}), ...kopf }, body: body && JSON.stringify(body) });
   } catch { throw { code: signal?.aborted ? 'abgebrochen' : 'offline', msg: signal?.aborted ? 'Abgebrochen.' : 'Keine Verbindung. Prüfe dein Internet.' }; }
-  const j = await r.json().catch(() => ({}));
+  const j = await r.json().catch((e) => { if (r.ok && e?.name !== 'SyntaxError') throw { code: signal?.aborted ? 'abgebrochen' : 'offline', msg: signal?.aborted ? 'Abgebrochen.' : 'Die Verbindung ist unterwegs abgebrochen.' }; return {}; });
   if (!r.ok) { const e = j.error || j[0]?.error || {}; throw { ...fehler(j.fehler || String(e.message || '').split(' ')[0], r.status, e.status), ...(j.text ? { msg: j.text } : {}) }; }
   return j;
 }
@@ -35,9 +35,10 @@ export async function registrieren(email, password) { merken(alsSitzung(await an
 export async function anmelden(email, password) { merken(alsSitzung(await anfrage(authUrl('signInWithPassword'), { body: { email, password, returnSecureToken: true } }), email)); }
 export const abmelden = () => merken(null);
 export const passwortVergessen = (email) => anfrage(authUrl('sendOobCode'), { body: { requestType: 'PASSWORD_RESET', email }, kopf: { 'X-Firebase-Locale': 'de' } });
-export async function kontoLoeschen(password) {
+/* vorher: läuft nach geprüftem Passwort, solange die Anmeldung noch gilt, zum Beispiel Mitteilungen abmelden */
+export async function kontoLoeschen(password, vorher) {
   const s = alsSitzung(await anfrage(authUrl('signInWithPassword'), { body: { email: sitzung.email, password, returnSecureToken: true } }), sitzung.email);
-  merken(s);
+  merken(s); await vorher?.();
   for (const d of await aenderungen('')) await fs(':commit', { writes: [{ delete: d.name }] });
   await anfrage(authUrl('delete'), { body: { idToken: s.tok } }); merken(null);
 }
@@ -59,14 +60,20 @@ async function fs(pfad, body) {
   try { return await anfrage(FS + pfad, { body, token: await token() }); } catch (e) { if (e.status !== 401 || e.code === 'login') throw e; return anfrage(FS + pfad, { body, token: await token(true) }); }
 }
 
-/* Alles, was sich auf dem Server seit dem Zeitpunkt geändert hat, in Seiten zu 40 */
-export async function aenderungen(seit) {
+/* Alles, was sich auf dem Server seit dem Zeitpunkt geändert hat. Ohne ganz kommen nur Kennung und Stand, das sind wenige Byte je Dokument.
+   Den Inhalt holt inhalte() in kleinen Gruppen, damit auch ein langsames Netz durchkommt und nichts doppelt geladen wird */
+export async function aenderungen(seit, ganz) {
+  const seite = ganz ? 40 : 300;
   const ab0 = seit ? new Date(Date.parse(seit) - 10000).toISOString() : '1970-01-01T00:00:00Z', uid = sitzung.uid, rows = [];
   for (let ab = null; ;) {
-    const l = (await fs(`/users/${uid}:runQuery`, { structuredQuery: { from: [{ collectionId: 'items' }], where: { fieldFilter: { field: { fieldPath: 'srv' }, op: 'GREATER_THAN', value: { timestampValue: ab0 } } }, orderBy: [{ field: { fieldPath: 'srv' }, direction: 'ASCENDING' }], limit: 40, ...(ab ? { startAt: { values: [{ timestampValue: ab }], before: false } } : {}) } })).filter((x) => x.document);
-    rows.push(...l); if (l.length < 40) break; ab = l.at(-1).document.fields.srv.timestampValue;
+    const l = (await fs(`/users/${uid}:runQuery`, { structuredQuery: { ...(ganz ? {} : { select: { fields: [{ fieldPath: 'srv' }, { fieldPath: 'deleted' }] } }), from: [{ collectionId: 'items' }], where: { fieldFilter: { field: { fieldPath: 'srv' }, op: 'GREATER_THAN', value: { timestampValue: ab0 } } }, orderBy: [{ field: { fieldPath: 'srv' }, direction: 'ASCENDING' }], limit: seite, ...(ab ? { startAt: { values: [{ timestampValue: ab }], before: false } } : {}) } })).filter((x) => x.document);
+    rows.push(...l); if (l.length < seite) break; ab = l.at(-1).document.fields.srv.timestampValue;
   }
   return rows.map(({ document: d }) => ({ id: d.name.split('/').pop(), name: d.name, json: d.fields.json?.stringValue, weg: !!d.fields.deleted?.booleanValue, srv: d.fields.srv?.timestampValue, stand: d.updateTime }));
+}
+export async function inhalte(ids) {
+  const l = await fs(':batchGet', { documents: ids.map((id) => `${DOCS}/users/${sitzung.uid}/items/${id}`) }); if (!Array.isArray(l)) throw { code: 'unbekannt', msg: 'Unerwartete Antwort.' };
+  return l.filter((x) => x.found).map(({ found: d }) => ({ id: d.name.split('/').pop(), json: d.fields?.json?.stringValue, weg: !!d.fields?.deleted?.booleanValue, stand: d.updateTime }));
 }
 /* Schreibt ein Dokument. stand ist die zuletzt gelesene Fassung, sonst schlägt das Schreiben fehl (st = FAILED_PRECONDITION) */
 export async function schreiben(id, json, stand) {

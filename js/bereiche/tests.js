@@ -21,7 +21,7 @@ const schritt = (t) => { if (lauf) { lauf.schritt = t; melde(); } };
 async function lesen(L, alt, signal, zaehl) {
   const text = [], bilder = [];
   for (const f of L) { if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name)) { const p = await pdfText(f, 40, MAX); if (p.text) text.push(p.text); bilder.push(...p.bilder); } else { let d = await bildKlein(f, 1600, 0.8); if (d.length > 900000) d = await bildKlein(f, 1300, 0.7); bilder.push(d); } }
-  for (let i = 0; i < bilder.length; i += 3) { zaehl(Math.min(3, bilder.length - i)); text.push((await ki(lesAuftrag(alt), { bilder: bilder.slice(i, i + 3), stufe: 'bild', max: 6000, signal })).text); }
+  for (let i = 0; i < bilder.length; i += 3) { zaehl(Math.min(3, bilder.length - i)); text.push((await ki(lesAuftrag(alt), { bilder: bilder.slice(i, i + 3), stufe: 'bild', privat: true, max: 6000, signal })).text); }
   return text.join('\n\n').trim();
 }
 async function erstellen(o) {

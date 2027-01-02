@@ -49,6 +49,25 @@ export function stunden(tag, untis, fer) {
 export function planBekannt(kal, tag = heute()) { if (wtag(tag) > 4 || freiAm(kal.fer, tag) || liste('stunden').length) return true; const d = kal.untis?.d; return !!d?.length && tag >= d[0].tag && tag <= d.at(-1).tag; }
 /* WebUntis antwortet nicht und der letzte Stand ist älter als 12 Stunden: Zeitpunkt dieses Stands, sonst 0 */
 export const planVeraltet = (kal) => (kal.untis?.d && kal.untis.fehler && Date.now() - kal.untis.zeit > 432e5 ? kal.untis.zeit : 0);
+/* Der späteste eigene Bus, der sicher reicht: Er fährt höchstens 5 Minuten knapper vor der ersten Stunde ab als der knappste, den der Nutzer an normalen Schultagen nimmt */
+const busse = (tag) => (wert('bus', {}).fenster || []).filter((f) => f.stop && f.tage?.includes(wtag(tag))).flatMap((f) => (f.ziele || []).map((q) => ({ q, f })));
+const busVor = (tag, von, min) => busse(tag).filter((x) => minuten(x.q) <= minuten(von) - min && minuten(x.q) > minuten(von) - 120).sort((a, b) => minuten(b.q) - minuten(a.q))[0] || null;
+function vorlauf() {
+  const B = Object.values(liste('stunden').reduce((o, s) => { if (!o[s.wt] || minuten(s.von) < minuten(o[s.wt])) o[s.wt] = s.von; return o; }, {})), t = montag(heute()), frueh = B.length && B.reduce((a, b) => (minuten(b) < minuten(a) ? b : a)); if (!frueh) return 10;
+  const l = [0, 1, 2, 3, 4].map((i) => busVor(plus(t, i), frueh, 10)).filter(Boolean).map((x) => minuten(frueh) - minuten(x.q)); return l.length ? Math.max(10, Math.min(...l) - 5) : 10;
+}
+export const schulbus = (tag, von) => busVor(tag, von, vorlauf());
+/* Der erste eigene Bus nach der letzten Stunde */
+export const heimbus = (tag, bis) => busse(tag).filter((x) => minuten(x.q) >= minuten(bis) + 3 && minuten(x.q) < minuten(bis) + 90).sort((a, b) => minuten(a.q) - minuten(b.q))[0] || null;
+/* Spiele stehen im Spielplan oder nur als Termin: „Spiel gegen …“, „Turnier“ */
+export const istSpiel = (e) => e.art === 'spiel' || (['termin', 'abo', 'training'].includes(e.art) && /(^|[^a-zäöüß])((liga|punkt|pokal|test|freundschafts|heim|auswärts)spiel|spiel (gegen|bei|in|vs)\b)|(^|[^h])turnier/i.test(e.t));
+/* Ein Tag, wie ihn alle sehen: Kacheln, Bericht, „Das eine“, Wecker und Bettzeit lesen nur hier, damit sie sich nie widersprechen.
+   schule: 'ja', 'nein' (frei), 'entfall' (alle Stunden fallen aus) oder '' (unbekannt). soll: wie der Tag ohne Ausfälle wäre */
+export function tagesplan(kal, tag) {
+  const alle = stunden(tag, kal.untis, kal.fer), da = alle.filter((s) => s.status !== 'entfall'), ende = (l) => l.reduce((a, s) => (minuten(s.bis) > minuten(a) ? s.bis : a), '00:00'), schule = da.length ? 'ja' : alle.length && !freiAm(kal.fer, tag) ? 'entfall' : planBekannt(kal, tag) ? 'nein' : '', e = da[0], noch = new Set(da.map((s) => s.t));
+  return { tag, schule, frei: schule === 'nein' || schule === 'entfall', alle, da, e, von: e?.von || '', bis: ende(da), soll: { von: alle[0]?.von || '', bis: ende(alle) }, aus: [...new Set(alle.filter((s) => s.status === 'entfall').map((s) => s.t))], ganz: (t) => !noch.has(t), neu: da.filter((s) => s.status),
+    get bus() { return e ? schulbus(tag, e.von) : null; }, get heim() { return e ? heimbus(tag, ende(da)) : null; }, get termine() { return kal.tag(tag, { stunden: false }).filter((x) => x.von && !x.ganz && !x.fertig); } };
+}
 /* Nächster Tag, an dem ein Fach stattfindet */
 export function naechsteStunde(fid, untis, fer) { for (let i = 1; i < 22; i++) { const t = plus(heute(), i); if (stunden(t, untis, fer).some((s) => s.fach === fid && s.status !== 'entfall')) return t; } return ''; }
 
@@ -58,7 +77,7 @@ export function terminAm(t, tag) {
   if (!t.wdh) return tag <= (t.bisTag || t.tag);
   const n = abstand(tag, t.tag);
   if (t.wdh === 'tag') return true; if (t.wdh === 'woche') return n % 7 === 0; if (t.wdh === '2wochen') return n % 14 === 0; if (t.wdh === 'werktag') return wtag(tag) < 5;
-  if (t.wdh === 'monat') { const l = new Date(+tag.slice(0, 4), +tag.slice(5, 7), 0).getDate(); return +tag.slice(8) === Math.min(+t.tag.slice(8), l); } if (t.wdh === 'jahr') return tag.slice(5) === t.tag.slice(5); return false;
+  if (t.wdh === 'monat') { const l = new Date(+tag.slice(0, 4), +tag.slice(5, 7), 0).getDate(); return +tag.slice(8) === Math.min(+t.tag.slice(8), l); } if (t.wdh === 'jahr') return tag.slice(5) === (t.tag.slice(5) === '02-29' && new Date(+tag.slice(0, 4), 2, 0).getDate() < 29 ? '02-28' : t.tag.slice(5)); return false;
 }
 export const ARTEN = { stunde: ['Schule', 'schule'], termin: ['Termine', 'heute'], abo: ['Kalender-Abos', 'neutral'], spiel: ['Spiele', 'sport'], training: ['Training', 'sport'], pruefung: ['Prüfungen', 'schule'], aufgabe: ['Aufgaben', 'schule'], video: ['Social Media', 'social'], musik: ['Musikziele', 'musik'], frei: ['Ferien', 'neutral'], geburtstag: ['Geburtstage', 'heute'] };
 

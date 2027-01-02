@@ -26,7 +26,7 @@ export async function pruefen() {
   /* Zweiter Versuch, damit ein kurzer Aussetzer nicht als Problem gilt */
   const dienst = async (id, name, f, ziel, wasTun) => { for (let i = 0; i < 2; i++) try { const t = await f(); return neu(id, name, Array.isArray(t) ? t[0] : 'gut', Array.isArray(t) ? t[1] : t || 'läuft', ziel); } catch (e) { if (i) return neu(id, name, 'warn', `${e?.msg || 'nicht erreichbar'}. ${wasTun || 'Das liegt meist am Anbieter und gibt sich von selbst.'}`, ziel); await pause(2500); } };
   const st = await workerStand(true), an = !!konto(), arbeit = [];
-  if (!st.version) neu('worker', 'Eigener Server', 'fehler', 'Er antwortet nicht. Garmin, WebUntis und die KI gehen so lange nicht. Prüfe zuerst dein Internet.', VERB);
+  if (!st.version) neu('worker', 'Verbindung zu Garmin, WebUntis und KI', 'fehler', 'Sie antwortet nicht. Garmin, WebUntis und die KI gehen so lange nicht. Prüfe zuerst dein Internet.', VERB);
   else if (st.version < WORKERNEU) neu('worker', 'Eigener Server', 'warn', 'Dafür liegt eine neue Fassung bereit. Die Schritte stehen unter Verbindungen, Für Betreuer.', VERB);
   else if (!st.erlaubt) neu('worker', 'Eigener Server', 'warn', 'Dein Konto ist dort noch nicht freigeschaltet. Die Schritte stehen unter Verbindungen, Für Betreuer.', VERB);
   else neu('worker', 'Eigener Server', 'gut', `Version ${st.version} läuft`, VERB);

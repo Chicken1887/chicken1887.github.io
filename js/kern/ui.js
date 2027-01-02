@@ -18,7 +18,7 @@ export function Sicher({ i = 'trash-2', art, frage = 'Wirklich löschen?', tun, 
   useEffect(() => { if (!da) return; const t = setTimeout(() => s(false), 4000); return () => clearTimeout(t); }, [da]);
   return html`<${Knopf} i=${i} art=${cx(art, da && 'rot')} ...${p} onClick=${(e) => { e.stopPropagation(); da ? (s(false), tun()) : s(true); }}>${da ? frage : children}<//>`;
 }
-export const Karte = ({ titel, i, rechts, class: c, zu, children, ...p }) => html`<section class=${cx('karte', c)} ...${p}>${(titel || rechts) && html`<header class="kkopf">${zu ? html`<button type="button" class="ktitel" onClick=${zu}>${i && html`<${Icon} n=${i} g=${20} />`}<h3>${titel}</h3><${Icon} n="chevron-right" g=${18} /></button>` : html`<div class="ktitel">${i && html`<${Icon} n=${i} g=${20} />`}<h3>${titel}</h3></div>`}${rechts}</header>`}${children}</section>`;
+export const Karte = ({ titel, i, rechts, class: c, zu, children, ...p }) => html`<section class=${cx('karte', c)} ...${p}>${(titel || rechts) && html`<header class="kkopf">${zu ? html`<button type="button" class="ktitel" onClick=${zu}>${i && html`<${Icon} n=${i} g=${20} />`}<h2>${titel}</h2><${Icon} n="chevron-right" g=${18} /></button>` : html`<div class="ktitel">${i && html`<${Icon} n=${i} g=${20} />`}<h2>${titel}</h2></div>`}${rechts}</header>`}${children}</section>`;
 /* Fängt Fehler einer Karte ab, damit der Rest der Seite stehen bleibt. still: dann verschwindet sie nur */
 export function Rand({ still, name, children }) { const [f, neu] = useErrorBoundary((e) => console.error(e)); if (!f) return children; return still ? null : html`<section class="karte"><p class="leise">${name ? `„${name}“ lässt` : 'Dieser Teil lässt'} sich gerade nicht anzeigen.</p><div class="reihe"><${Knopf} art="klein" i="refresh-cw" onClick=${neu}>Noch einmal<//></div></section>`; }
 export const Leer = ({ i, children, knopf }) => html`<div class="leer">${i && html`<${Icon} n=${i} g=${28} />`}<p>${children}</p>${knopf}</div>`;
@@ -39,10 +39,14 @@ const tief = () => history.state?.fen || 0, auffuellen = () => { while (tief() <
 let raeumt = 0; const angleichen = () => { if (!raeumt && tief() > ebenen.length) { raeumt = setTimeout(() => { raeumt = 0; }, 800); history.go(ebenen.length - tief()); } };
 addEventListener('popstate', () => { if (raeumt) { clearTimeout(raeumt); raeumt = 0; auffuellen(); return angleichen(); } const n = tief(); if (n > ebenen.length) return angleichen(); while (ebenen.length > n) { const e = ebenen.at(-1); if (e.offen?.()) { history.pushState({ fen: ebenen.length }, ''); return e.fragt(); } e.zu(); } }); setTimeout(angleichen);
 /* Kurz nach dem Schließen trifft ein zweiter Tipp sonst die Leiste darunter */
-let zuletzt = 0; addEventListener('click', (x) => { if (Date.now() - zuletzt < 350 && x.detail && x.target.closest?.('nav.leiste')) { x.preventDefault(); x.stopPropagation(); } }, true);
+let zuletzt = 0, spur = [], getippt = null; addEventListener('click', (x) => { getippt = { e: x.target.closest?.('button,a,summary,input,[tabindex]'), zeit: Date.now() }; if (Date.now() - zuletzt < 350 && x.detail && x.target.closest?.('nav.leiste')) { x.preventDefault(); x.stopPropagation(); } }, true);
+/* Wohin der Fokus nach dem Schließen gehört: auf den Knopf, der das Fenster geöffnet hat (Safari fokussiert Knöpfe beim Tippen nicht, deshalb getippt). Ging ein Fenster aus einem anderen hervor, zählt dessen Knopf (spur).
+   Gibt es keinen mehr oder hat die Seite gewechselt, geht er auf die Überschrift */
+const koennte = (x) => x?.isConnected && x !== document.body && !x.disabled && x.getClientRects().length > 0;
+const zurueckZu = (e) => { const D = [...document.querySelectorAll('dialog.fenster[open]')].at(-1), A = document.activeElement; if (A && A !== document.body && (!D || D.contains(A))) return; ((location.hash === e.wo && e.von.find((x) => koennte(x) && (!D || D.contains(x)))) || D || document.querySelector('main h1'))?.focus({ preventScroll: true }); };
 export function dialog(titel, Inhalt, o = {}) {
   return new Promise((ok) => {
-    const e = { titel, Inhalt, o, id: Math.random(), von: document.activeElement, zu: (w) => { const i = ebenen.indexOf(e); if (i < 0) return; ebenen.splice(i, 1); zuletzt = Date.now(); setTimeout(angleichen); neuZeichnen(); (e.von?.isConnected && e.von !== document.body ? e.von : document.querySelector('main h1'))?.focus?.({ preventScroll: true }); ok(w); } };
+    const e = { titel, Inhalt, o, id: Math.random(), wo: location.hash, von: [document.activeElement, Date.now() - (getippt?.zeit || 0) < 1500 && getippt.e, ...(Date.now() - zuletzt < 1500 ? spur : [])], zu: (w) => { const i = ebenen.indexOf(e); if (i < 0) return; ebenen.splice(i, 1); zuletzt = Date.now(); spur = e.von; setTimeout(angleichen); neuZeichnen(); ok(w); for (const ms of [0, 80, 300]) setTimeout(zurueckZu, ms, e); } };
     ebenen.push(e); if (!raeumt) auffuellen(); neuZeichnen();
   });
 }
@@ -50,18 +54,20 @@ const Fenster = ({ e }) => {
   const r = useRef(), [frag, s] = useState(false), neu = useRef(false);
   /* Ungespeicherte Eingaben: nur in Fenstern, die man mit „Speichern“ oder „Eintragen“ abschließt */
   e.offen = () => neu.current && !e.o.egal && [...(r.current?.querySelectorAll('.finhalt .haupt-k') || [])].some((b) => /Speichern|Eintragen/.test(b.textContent)); e.fragt = () => s(true); const weg = () => (e.offen() ? s(true) : e.zu());
-  useEffect(() => { const d = r.current; if (!d.open) { d.showModal(); (d.querySelector('[data-zuerst]') || d).focus({ preventScroll: true }); } }, []);
-  return html`<dialog ref=${r} tabindex="-1" class=${cx('fenster', e.o.class)} aria-label=${e.titel} onInput=${() => { neu.current = true; }} onCancel=${(x) => { x.preventDefault(); weg(); }} onClick=${(x) => { if (x.target === r.current && !e.o.fest) weg(); }}>
-    <div class="fin"><header><h2>${e.titel}</h2><button type="button" class="knopf nur still" aria-label="Schließen" onClick=${weg}><${Icon} n="x" /></button></header>${frag && html`<div class="verwerf" role="alertdialog" aria-label="Eingaben verwerfen?"><b>Noch nicht gespeichert</b><div class="reihe eng"><${Knopf} art="klein haupt-k" onClick=${() => s(false)}>Weiter bearbeiten<//><${Knopf} art="klein still" onClick=${() => e.zu()}>Verwerfen<//></div></div>`}<div class="finhalt"><${e.Inhalt} zu=${e.zu} ...${e.o.p} /></div></div></dialog>`;
+  useEffect(() => { const d = r.current; if (!d.open) { d.showModal(); (d.querySelector('[data-zuerst]') || d).focus({ preventScroll: true }); } return () => d.close(); }, []);
+  return html`<dialog ref=${r} tabindex="-1" class=${cx('fenster', e.o.class)} aria-label=${e.titel} onInput=${() => { neu.current = true; }} onCancel=${(x) => { x.preventDefault(); weg(); }} onClose=${() => { if (ebenen.includes(e)) e.offen() ? r.current.showModal() : e.zu(); }} onClick=${(x) => { if (x.target === r.current && !e.o.fest) weg(); }}>
+    <div class="fin"><header><h2>${e.titel}</h2><button type="button" class="knopf nur still" aria-label="Schließen" onClick=${weg}><${Icon} n="x" /></button></header>${frag && html`<div class="verwerf" role="alertdialog" aria-label="Eingaben verwerfen?"><b>Noch nicht gespeichert</b><div class="reihe eng"><${Knopf} art="klein haupt-k" onClick=${() => s(false)}>Weiter bearbeiten<//><${Knopf} art="klein still" onClick=${() => e.zu()}>Verwerfen<//></div></div>`}<div class="finhalt"><${e.Inhalt} zu=${e.zu} ...${e.o.p} /></div></div><${Meldungen} an=${e === ebenen.at(-1)} /></dialog>`;
 };
 let melde = [];
+/* Ein offenes Fenster sperrt alles außerhalb, auch „Rückgängig“. Deshalb stehen die Meldungen im obersten Fenster. Die leeren Bereiche sind immer da, sonst liest ein Vorleseprogramm neue Meldungen nicht vor */
+const Meldungen = ({ an }) => html`<div class="toasts">${[['status', melde.filter((m) => m.art !== 'warn')], ['alert', melde.filter((m) => m.art === 'warn')]].map(([rolle, l]) => html`<div role=${rolle} key=${rolle}>${an && l.map((m) => html`<div class=${cx('toast', m.art)} key=${m.id}><span>${m.text}</span>${m.knopf && html`<button type="button" onClick=${() => { melde = melde.filter((x) => x !== m); m.tun(); neuZeichnen(); }}>${m.knopf}</button>`}</div>`)}</div>`)}</div>`;
 export function toast(text, o = {}) {
-  const m = { id: Math.random(), text, ...o }; melde = [...melde.slice(-2), m]; neuZeichnen();
+  const m = { id: Math.random(), text, ...o }; melde = [...melde.filter((x) => /Rückgängig|Neu laden/.test(x.knopf)).slice(-1), m]; neuZeichnen();   // nur eine auf einmal, außer die alte lässt sich noch zurücknehmen
   setTimeout(() => { melde = melde.filter((x) => x !== m); neuZeichnen(); }, o.ms || (o.knopf ? 7000 : 3500));
 }
 export function Ebenen() {
   const [, s] = useState(0); useEffect(() => { neuZeichnen = () => s((x) => x + 1); neuZeichnen(); }, []);
-  return html`${ebenen.map((e) => html`<${Fenster} key=${e.id} e=${e} />`)}<div class="toasts" role="status" popover="manual" ref=${(el) => { if (!el?.showPopover) return; try { if (el.matches(':popover-open')) el.hidePopover(); if (melde.length) el.showPopover(); } catch {} }}>${melde.map((m) => html`<div class=${cx('toast', m.art)} key=${m.id}><span>${m.text}</span>${m.knopf && html`<button type="button" onClick=${() => { m.tun(); melde = melde.filter((x) => x !== m); neuZeichnen(); }}>${m.knopf}</button>`}</div>`)}</div>`;
+  return html`${ebenen.map((e) => html`<${Fenster} key=${e.id} e=${e} />`)}<${Meldungen} an=${!ebenen.length} />`;
 }
 
 /* ---------- Diagramme ---------- */
