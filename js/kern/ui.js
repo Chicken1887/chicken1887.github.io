@@ -72,7 +72,7 @@ export function Linie({ reihen, von, bis, h = 170, x, fmtY = (v) => zahl(v, 1), 
   let lo = von ?? Math.min(...alle), hi = bis ?? Math.max(...alle); if (hi - lo < 1e-9) { hi += 1; lo -= von === undefined ? 1 : 0; }
   const L = 40, T = 10, B = 24, n = Math.max(...reihen.map((q) => q.p.length)), X = (i) => L + (n < 2 ? (b - L - 10) / 2 : (i * (b - L - 10)) / (n - 1)), Y = (v) => T + (h - T - B) * (1 - (v - lo) / (hi - lo));
   const marken = [lo, (lo + hi) / 2, hi], schritt = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((b - L) / 74))));
-  return html`<div ref=${r} class="dia"><svg width=${b} height=${h} role="img">
+  return html`<div ref=${r} class="dia"><svg width=${b} height=${h} role="img" aria-label=${`Verlauf, zuletzt ${fmtY(reihen[0].p.map((p) => p[1]).filter(Number.isFinite).at(-1) ?? alle.at(-1))}, zwischen ${fmtY(Math.min(...alle))} und ${fmtY(Math.max(...alle))}`}>
     ${band && html`<rect x=${L} width=${b - L - 10} y=${Y(band[1])} height=${Y(band[0]) - Y(band[1])} fill="var(--b)" opacity=".5" rx="6" />`}
     ${marken.map((m) => html`<line x1=${L} x2=${b - 10} y1=${Y(m)} y2=${Y(m)} class="gitter" /><text x=${L - 8} y=${Y(m) + 4} text-anchor="end">${fmtY(m)}</text>`)}
     ${reihen[0].p.map((p, i) => (n - 1 - i) % schritt === 0 && html`<text x=${X(i)} y=${h - 6} text-anchor=${i === n - 1 && n > 1 ? 'end' : 'middle'}>${x ? x(p[0]) : p[0]}</text>`)}
@@ -81,9 +81,16 @@ export function Linie({ reihen, von, bis, h = 170, x, fmtY = (v) => zahl(v, 1), 
 }
 export function Balken({ p, h = 150, x, fmtY = (v) => zahl(v, 1), ziel, farbe, dicht }) {
   const [r, b] = useBreite(), hi = Math.max(ziel || 0, ...p.map((q) => q[1] || 0), 1e-9), T = 20, B = 24, w = b / p.length, s = dicht ? 1 : Math.max(1, Math.ceil(p.length / (b / 34)));
-  return html`<div ref=${r} class="dia"><svg width=${b} height=${h} role="img">${p.map(([k, v], i) => { const hh = ((h - T - B) * (v || 0)) / hi; return html`<rect x=${i * w + w * 0.16} width=${w * 0.68} y=${h - B - Math.max(hh, 2)} height=${Math.max(hh, 2)} rx=${Math.min(6, w * 0.3)} fill=${v ? (farbe?.(k, v) || 'var(--a)') : 'var(--rand)'} />${v > 0 && w > Math.max(20, String(fmtY(v)).length * 7.6) && html`<text x=${i * w + w / 2} y=${h - B - hh - 6} text-anchor="middle">${fmtY(v)}</text>`}${(p.length - 1 - i) % s === 0 && html`<text x=${i * w + w / 2} y=${h - 6} text-anchor="middle">${x ? x(k) : k}</text>`}`; })}${ziel && html`<line x1="0" x2=${b} y1=${h - B - ((h - T - B) * ziel) / hi} y2=${h - B - ((h - T - B) * ziel) / hi} class="ziel" />`}</svg></div>`;
+  return html`<div ref=${r} class="dia"><svg width=${b} height=${h} role="img" aria-label=${`Balken: ${p.filter((q) => q[1] > 0).slice(-7).map(([k, v]) => `${x ? x(k) : k} ${fmtY(v)}`).join(', ') || 'noch keine Werte'}`}>${p.map(([k, v], i) => { const hh = ((h - T - B) * (v || 0)) / hi; return html`<rect x=${i * w + w * 0.16} width=${w * 0.68} y=${h - B - Math.max(hh, 2)} height=${Math.max(hh, 2)} rx=${Math.min(6, w * 0.3)} fill=${v ? (farbe?.(k, v) || 'var(--a)') : 'var(--rand)'} />${v > 0 && w > Math.max(20, String(fmtY(v)).length * 7.6) && html`<text x=${i * w + w / 2} y=${h - B - hh - 6} text-anchor="middle">${fmtY(v)}</text>`}${(p.length - 1 - i) % s === 0 && html`<text x=${i * w + w / 2} y=${h - 6} text-anchor="middle">${x ? x(k) : k}</text>`}`; })}${ziel && html`<line x1="0" x2=${b} y1=${h - B - ((h - T - B) * ziel) / hi} y2=${h - B - ((h - T - B) * ziel) / hi} class="ziel" />`}</svg></div>`;
 }
 export const Ring = ({ w, g = 92, d = 10, farbe = 'var(--a)', children }) => { const r = (g - d) / 2, u = 2 * Math.PI * r, v = Math.max(0, Math.min(1, w || 0)); return html`<div class="ring" style=${`width:${g}px;height:${g}px`}><svg width=${g} height=${g}><circle cx=${g / 2} cy=${g / 2} r=${r} fill="none" stroke="var(--rand)" stroke-width=${d} />${v > 0 && html`<circle cx=${g / 2} cy=${g / 2} r=${r} fill="none" stroke=${farbe} stroke-width=${d} stroke-linecap="round" stroke-dasharray=${`${u * v} ${u}`} transform=${`rotate(-90 ${g / 2} ${g / 2})`} />`}</svg><div>${children}</div></div>`; };
+/* Karten im Raster rücken ab zwei Spalten nach oben auf, sonst bleiben unter kurzen Karten Löcher. Die Reihenfolge bleibt */
+export function packe(wurzel) {
+  const da = new WeakSet(); let r = 0, vor = false;
+  const los = () => { r = 0; const weit = innerWidth >= 640; if (!weit && !vor) return; vor = weit;
+    for (const R of wurzel.querySelectorAll('.raster')) { R.classList.toggle('dicht', weit); for (const k of R.children) { if (!da.has(k)) { da.add(k); RO.observe(k); } const z = weit ? `span ${k.offsetHeight ? Math.ceil(k.offsetHeight / 4) + 4 : 1}` : ''; if (k.style.gridRowEnd !== z) k.style.gridRowEnd = z; } } };
+  const RO = new ResizeObserver(los); new MutationObserver(() => { r ||= requestAnimationFrame(los); }).observe(wurzel, { childList: true, subtree: true }); addEventListener('resize', los); los();
+}
 /* Kalender der letzten Wochen, Farbe nach Menge */
 export function Waerme({ werte, stufen = [1, 20, 45, 90], einheit = 'Min.' }) {
   const [r, b] = useBreite(), [an, s] = useState(null), n = Math.max(8, Math.min(40, Math.floor((b - 24) / 17))), h = heute(), start = plus(montag(h), -7 * (n - 1));

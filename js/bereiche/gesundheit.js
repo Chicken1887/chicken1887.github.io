@@ -70,7 +70,7 @@ export function SchlafKarte({ kal }) {
 }
 export function GarminKarte({ g }) {
   if (g.da && !g.f) return null;
-  return html`<${Karte} titel="Garmin" i="watch">${g.da ? html`<p class="warnt">${g.f}</p><div class="reihe"><${Knopf} i="refresh-cw" disabled=${g.l} onClick=${() => g.hol(28)}>Noch einmal abgleichen<//></div>` : html`<p>Noch nicht verbunden. Mit deinem Garmin-Schlüssel kommen Schlaf, Puls, HRV, Stress und Aktivitäten von selbst hierher.</p><div class="reihe"><${Knopf} art="haupt-k" onClick=${() => gehe('einstellungen', 'verbindungen')}>So verbindest du Garmin<//></div>`}<//>`;
+  return html`<${Karte} titel="Garmin" i="watch">${g.da ? html`<p class="warnt">${g.f}</p><div class="reihe"><${Knopf} i="refresh-cw" disabled=${g.l} onClick=${() => g.hol(28)}>Noch einmal abgleichen<//></div>` : html`<p>Noch nicht verbunden. Einmal verbunden, kommen Schlaf, Puls, HRV, Stress und Aktivitäten von selbst hierher.</p><div class="reihe"><${Knopf} art="haupt-k" onClick=${() => gehe('einstellungen', 'verbindungen')}>So verbindest du Garmin<//></div>`}<//>`;
 }
 export const SpielKarte = ({ kal }) => { const s = naechstes(kal); return s ? html`<${Karte} titel="Nächstes Spiel" i=${sportart() === 'Fußball' ? 'goal' : 'trophy'} zu=${() => gehe('sport', 'fussball')}><p class="mittel">${s.t}</p><p>${[relativ(s.tag), fmt(s.tag), s.zeit && `${s.zeit} Uhr`].filter(Boolean).join(', ')}</p><//>` : null; };
 

@@ -150,11 +150,6 @@ export async function nachrichten() {
   if (await mitWorker()) try { const j = await workerRuf('hole', { url: 'https://www.tagesschau.de/api2u/homepage/', als: 'json' }); const l = (j.news || []).filter((n) => n.title && n.content?.length).map((n) => ({ t: n.title, o: n.topline, x: n.firstSentence, zeit: n.date, bild: n.teaserImage?.imageVariants?.['16x9-512'], art: n.content.filter((c) => c.type === 'text' || c.type === 'headline').map((c) => c.value.replace(/<h2>(.*?)<\/h2>/g, '## $1').replace(/<br\s*\/?>/g, '\n').replace(/<\/?strong>/g, '**').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"')) })); if (l.length) return l.slice(0, 14); } catch {}
   return (await feed('https://www.tagesschau.de/index~rss2.xml')).eintraege.map((n) => ({ t: n.t, x: n.x, zeit: n.zeit, bild: n.bild, art: null })).slice(0, 14);
 }
-export async function trends() {
-  const [g, m, b] = await Promise.all([feed('https://trends.google.com/trending/rss?geo=DE').catch(() => null), json('https://mastodon.social/api/v1/trends/tags?limit=12').catch(() => []), json('https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrendingTopics?limit=12').catch(() => ({ topics: [] }))]);
-  if (!g && !m.length && !b.topics.length) throw { msg: 'nicht erreichbar' };
-  return { google: g?.eintraege.map((x) => ({ t: x.t, n: x.verkehr })) || [], tags: m.map((x) => ({ t: '#' + x.name, n: x.history.reduce((s, h) => s + +h.uses, 0) })), bsky: b.topics.map((x) => ({ t: x.displayName || x.topic, x: x.description })) };
-}
 export const youtube = (pfad, p) => workerRuf('youtube', { pfad, p });
 
 /* ---------- Nachschlagen: Wikipedia, Wiktionary, OpenAlex, MyMemory ---------- */
@@ -181,8 +176,6 @@ export async function pmc(q, n = 8, uebersicht) {
 export const uebersetze = async (t, von, nach) => { const j = await json(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(t.slice(0, 480))}&langpair=${von}|${nach}`); if (+j.responseStatus !== 200) throw { msg: 'nicht erreichbar' }; return { t: j.responseData.translatedText, mehr: [...new Set((j.matches || []).map((m) => m.translation))].filter((x) => x && x !== j.responseData.translatedText).slice(0, 4) }; };
 
 /* ---------- Musik ---------- */
-export const radio = async (q) => (await json(`https://de1.api.radio-browser.info/json/stations/search?${q}&hidebroken=true&order=clickcount&reverse=true&limit=24`)).filter((s) => /^https:/.test(s.url_resolved)).map((s) => ({ id: s.stationuuid, n: s.name.trim(), url: s.url_resolved, tags: s.tags, bild: /^https:/.test(s.favicon) ? s.favicon : '' }));
-export const itunes = async (q) => (await json(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=DE&media=music&entity=song&limit=20`)).results.map((x) => ({ id: x.trackId, t: x.trackName, wer: x.artistName, alb: x.collectionName, bild: x.artworkUrl100, hoer: x.previewUrl, sek: x.trackTimeMillis / 1000 }));
 
 /* ---------- Garmin (persönlicher API-Schlüssel, liegt nur im Worker) ---------- */
 export const garmin = (pfad, p) => workerRuf('garmin', { pfad, p });
