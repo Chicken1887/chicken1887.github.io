@@ -27,13 +27,13 @@ export const Marke = ({ c, g }) => html`<i class="kat" style=${`--k:${KAT[c][2]}
 /* ---------- Analyse im Hintergrund, läuft weiter, solange die Seite offen ist ---------- */
 const lauf = { an: false, l: [], i: 0, teil: 0, seit: 0, ab: null }, hoerer = new Set(), melde = () => hoerer.forEach((f) => f());
 const useLauf = () => { const [, s] = useState(0); useEffect(() => { const f = () => s((x) => x + 1); hoerer.add(f); return () => hoerer.delete(f); }, []); return lauf; };
-export async function analysiere(L) {
+export async function analysiere(L, oeffnet) {
   if (!L.length) return; if (lauf.an) { const da = new Set(lauf.l.map((p) => p.id)); lauf.l.push(...L.filter((p) => !da.has(p.id))); return melde(); }
   Object.assign(lauf, { an: true, l: [...L], i: 0, teil: 0, seit: Date.now(), ab: new AbortController(), fertig: 0 }); melde(); wach(true); let M = [];
   try {
     await buchLaden(); M = motoren(); const tiefe = STUFEN[wert('schachstufe', 'normal')][1];
     for (; lauf.i < lauf.l.length; lauf.i++) { const p = lauf.l[lauf.i]; lauf.teil = 0; melde(); let t = 0; const E = await rechne(p, tiefe, M, (f) => { lauf.teil = f; if (Date.now() - t > 250) { t = Date.now(); melde(); } }, lauf.ab.signal), r = einordnen(p, E), { zuege, uhr, ...rest } = p; setze('partien', { ...rest, m: zuege.join(' '), uhr: uhr.map((x) => Math.round(x)).join(' '), ...r, ev: r.ev.join(' '), ph: phasen(zuege), d: tiefe }); lauf.fertig++; }
-    toast(`${pl(lauf.fertig, 'Partie', 'Partien')} analysiert`, { knopf: 'Ansehen', tun: () => gehe('schach', lauf.fertig === 1 ? 'partie' : 'zuege', ...(lauf.fertig === 1 ? [L[0].id] : [])) });
+    if (!oeffnet || location.hash !== '#/schach/partien') toast(`${pl(lauf.fertig, 'Partie', 'Partien')} analysiert`, { knopf: 'Ansehen', tun: () => gehe('schach', lauf.fertig === 1 ? 'partie' : 'zuege', ...(lauf.fertig === 1 ? [L[0].id] : [])) });
   } catch (e) { if (!e?.ab) toast(e?.msg || 'Die Analyse ist abgebrochen.', { art: 'warn', ms: 6000 }); }
   M.forEach((m) => m.weg()); lauf.an = false; wach(false); melde();
 }
@@ -144,7 +144,7 @@ function EigenePartie({ zu, p: x }) {
     if (x) { const [n, zurueck] = partieNeu(x, f, sieger); zu(); if (n.id !== x.id) gehe('schach', 'partie', n.id); return toast('Partie geändert', { knopf: 'Rückgängig', tun: zurueck }); }
     const p = ausText(t, f); if (!p.erg) return toast('Wähl noch aus, wie die Partie ausging.', { art: 'warn' }); const { kopf: _, ...rest } = p, da = hole('partien', p.id);
     if (da) { const nenn = (k) => (/^(Du|Gegner)$/.test(rest[k].n) ? da[k] : rest[k]); aendere('partien', p.id, { w: nenn('w'), b: nenn('b'), erg: rest.erg, grund: rest.grund, ...(f.tag || /\[Date\s/i.test(t) ? { t: rest.t } : {}) }); zu(); toast('Partie aktualisiert', { knopf: 'Rückgängig', tun: () => setze('partien', da) }); return gehe('schach', 'partie', p.id); }
-    zu(); analysiere([rest]); gehe('schach', 'partien');
+    zu(); const frei = !lauf.an; gehe('schach', 'partien'); analysiere([rest], frei).then(() => { if (frei && location.hash === '#/schach/partien' && hole('partien', rest.id)) gehe('schach', 'partie', rest.id); });
   } catch (e) { toast(e?.msg || 'Diese Züge lassen sich nicht lesen.', { art: 'warn', ms: 7000 }); } };
   return html`${!x && html`<${Feld} name="Züge" hinweis="Einfach abtippen oder als PGN einfügen, auf Deutsch oder Englisch"><textarea rows="6" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="1. e4 e5 2. Sf3 Sc6 3. Lb5 …" value=${t} onInput=${(e) => { const v = e.target.value, n = wert('schachname', '').toLowerCase(); st(v); if (n && RegExp(`\\[Black\\s+"${n}"`, 'i').test(v)) farbe('b'); }}></textarea><//>`}
     <div class="feld"><span>Du hattest</span><${Segment} name="Deine Farbe" wert=${f.ich} tun=${farbe} optionen=${[['w', 'Weiß'], ['b', 'Schwarz']]} /></div>
@@ -153,7 +153,8 @@ function EigenePartie({ zu, p: x }) {
     <div class="finfuss"><${Knopf} art="haupt-k" i=${x ? undefined : 'play'} disabled=${!t.trim()} onClick=${los}>${x ? 'Speichern' : 'Analysieren'}<//></div>`;
 }
 export const partieAendern = (p) => dialog('Partie ändern', EigenePartie, { class: 'schach', p: { p } });
-const EigenKnopf = ({ art = 'klein' }) => html`<${Knopf} art=${art} i="plus" onClick=${() => dialog('Partie vom Brett', EigenePartie, { class: 'schach' })}>Partie vom Brett<//>`;
+export const partieEingeben = () => dialog('Partie vom Brett', EigenePartie, { class: 'schach' });
+const EigenKnopf = ({ art = 'klein' }) => html`<${Knopf} art=${art} i="plus" onClick=${partieEingeben}>Partie vom Brett<//>`;
 
 /* ---------- Partien wählen ---------- */
 const zwischen = { n: '', monate: null, bis: 0, l: [], wahl: new Set(), art: '' };
@@ -161,6 +162,7 @@ function Partien() {
   const n = wert('schachname', ''), [, mal] = useState(0), neu = () => mal((x) => x + 1), [l, sl] = useState(false), [f, sf] = useState(''), Z = zwischen, da = new Set(liste('partien').map((p) => p.id)), la = useLauf(), st = wert('schachstufe', 'normal');
   const mehr = async (ziel) => { sl(true); sf(''); try { Z.monate ||= await monate(n); while (Z.bis < Z.monate.length && Z.l.length < ziel) { Z.l.push(...(await partien(n, Z.monate[Z.bis++]))); neu(); } } catch (e) { sf(e?.msg || 'Chess.com ist gerade nicht erreichbar.'); } sl(false); };
   useEffect(() => { if (!n) return; if (Z.n !== n) Object.assign(Z, { n, monate: null, bis: 0, l: [], wahl: new Set(), art: '' }); if (!Z.l.length) mehr(25); }, [n]);
+  if (!n && liste('partien').length) return html`<${Rahmen} zu><div class="stapel"><${Fortschritt} /><section class="karte"><div class="reihe zw"><h2 class="ktit">Deine Partien</h2><${EigenKnopf} /></div><div class="liste">${fertige().map((p) => html`<${Zeile} key=${p.id} p=${p} />`)}</div></section><details class="karte"><summary>Konto bei Chess.com dazunehmen</summary><${NameFeld} /></details></div><//>`;
   if (!n) return html`<${Uebersicht} />`; const V = Z.l.filter((p) => !bart() || p.art === bart()), offen = V.filter((p) => !da.has(p.id)), W = Z.wahl, nimm = (k) => { Z.wahl = new Set(offen.slice(0, k).map((p) => p.id)); neu(); }, gew = Z.l.filter((p) => W.has(p.id)), zuege = gew.reduce((a, p) => a + p.zuege.length, 0), sek = (zuege * { schnell: 0.12, normal: 0.4, tief: 1.6 }[st]) / Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
   return html`<${Rahmen} zu><div class="stapel"><${Fortschritt} /><section class="karte"><div class="reihe zw"><h2 class="ktit">Partien auswählen</h2><div class="reihe eng"><${EigenKnopf} /><${Knopf} art="klein still" i="refresh-cw" aria-label="Neu laden" disabled=${l} onClick=${() => { Object.assign(Z, { monate: null, bis: 0, l: [] }); mehr(25); }} /></div></div>
       <div class="reihe">${[5, 10, 20].map((k) => html`<${Knopf} art="klein" disabled=${!offen.length} onClick=${() => nimm(k)}>Neueste ${k}<//>`)}<${Knopf} art="klein" disabled=${!offen.length} onClick=${() => nimm(1e4)}>Alle ${offen.length}<//>${W.size > 0 && html`<${Knopf} art="klein still" onClick=${() => nimm(0)}>Keine<//>`}</div>

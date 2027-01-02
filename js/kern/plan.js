@@ -52,7 +52,7 @@ export const planVeraltet = (kal) => (kal.untis?.d && kal.untis.fehler && Date.n
 /* Der späteste eigene Bus, der sicher reicht: Er fährt höchstens 5 Minuten knapper vor der ersten Stunde ab als der knappste, den der Nutzer an normalen Schultagen nimmt */
 const busse = (tag) => (wert('bus', {}).fenster || []).filter((f) => f.stop && f.tage?.includes(wtag(tag))).flatMap((f) => (f.ziele || []).map((q) => ({ q, f })));
 const busVor = (tag, von, min) => busse(tag).filter((x) => minuten(x.q) <= minuten(von) - min && minuten(x.q) > minuten(von) - 120).sort((a, b) => minuten(b.q) - minuten(a.q))[0] || null;
-function vorlauf() {
+export function vorlauf() {
   const B = Object.values(liste('stunden').reduce((o, s) => { if (!o[s.wt] || minuten(s.von) < minuten(o[s.wt])) o[s.wt] = s.von; return o; }, {})), t = montag(heute()), frueh = B.length && B.reduce((a, b) => (minuten(b) < minuten(a) ? b : a)); if (!frueh) return 10;
   const l = [0, 1, 2, 3, 4].map((i) => busVor(plus(t, i), frueh, 10)).filter(Boolean).map((x) => minuten(frueh) - minuten(x.q)); return l.length ? Math.max(10, Math.min(...l) - 5) : 10;
 }
@@ -68,6 +68,8 @@ export function tagesplan(kal, tag) {
   return { tag, schule, frei: schule === 'nein' || schule === 'entfall', alle, da, e, von: e?.von || '', bis: ende(da), soll: { von: alle[0]?.von || '', bis: ende(alle) }, aus: [...new Set(alle.filter((s) => s.status === 'entfall').map((s) => s.t))], ganz: (t) => !noch.has(t), neu: da.filter((s) => s.status),
     /* Termine mit Uhrzeit, zu denen man hinmuss. auf: spätestens dann aufstehen, 75 Minuten vor dem ersten, vor einem Spiel zwei Stunden */
     get fest() { return this.termine.filter((x) => !['aufgabe', 'pruefung', 'video'].includes(x.art) && minuten(x.von) >= 240); }, get erster() { return this.fest[0] || null; }, get letzter() { return this.fest.at(-1) || null; }, get auf() { const l = this.fest.map((x) => minuten(x.von) - (istSpiel(x) ? 120 : 75)); return l.length ? Math.min(...l) : null; },
+    /* Einzelne Termine, die in die Schulzeit fallen, mit den Fächern, die er dann verpasst. Was jede Woche ist oder nach Schule klingt, gehört dorthin */
+    get inSchule() { return this.fest.filter((x) => ['termin', 'abo', 'spiel'].includes(x.art) && !hole('termine', x.ref)?.wdh && !/schul|unterricht|wandertag|ausflug|exkursion|projekt|klasse|stufe|referat|prüfung|test|probe|\bags?\b/i.test(x.t)).map((x) => ({ e: x, fach: [...new Set(da.filter((s) => minuten(s.von) < (x.bis ? minuten(x.bis) : minuten(x.von) + 60) && minuten(s.bis) > minuten(x.von)).map((s) => s.t))] })).filter((x) => x.fach.length); },
     get bus() { return e ? schulbus(tag, e.von) : null; }, get heim() { return e ? heimbus(tag, ende(da)) : null; }, get termine() { return (kal.tag?.(tag, { stunden: false }) || []).filter((x) => x.von && !x.ganz && !x.fertig); } };
 }
 /* Nächster Tag, an dem ein Fach stattfindet */

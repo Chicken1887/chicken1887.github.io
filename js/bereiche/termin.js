@@ -7,8 +7,8 @@ import { heute, minuten, plus, abstand, fmt } from '../kern/zeit.js';
 const schieb = (z, n) => { const m = Math.max(0, Math.min(1439, minuten(z) + n)); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 export function TerminDialog({ zu, x, tag, art = 'termin' }) {
   const [f, s] = useState(x || { art, t: '', tag: tag || heute(), von: '', bis: '', ort: '', notiz: '', wdh: art === 'geburtstag' ? 'jahr' : '', erinnern: art === 'geburtstag' ? 0 : '', farbe: '' }), [er, se] = useState({}), set = (o) => { s({ ...f, ...o }); se({}); }, g = f.art === 'geburtstag', [mehr, sm] = useState(!!(x && (x.bisTag || x.ort || x.notiz || x.farbe || (!g && x.wdh)))), form = useRef();
-  /* Abends bis früh morgens ohne letzten Tag heißt: endet am Tag danach */
-  const umgekehrt = !g && f.von && f.bis && f.bis <= f.von && !(f.bisTag > f.tag), nacht = umgekehrt && f.von >= '17:00' && f.bis <= '08:00' && !f.wdh, letzter = nacht ? plus(f.tag, 1) : f.bisTag > f.tag ? f.bisTag : '';
+  /* Ab mittags bis zu 16 Stunden über Mitternacht ohne letzten Tag heißt: endet am Tag danach */
+  const umgekehrt = !g && f.von && f.bis && f.bis <= f.von && !(f.bisTag > f.tag), nacht = umgekehrt && f.von >= '12:00' && minuten(f.bis) + 1440 - minuten(f.von) <= 960 && !f.wdh, letzter = nacht ? plus(f.tag, 1) : f.bisTag > f.tag ? f.bisTag : '';
   const fehlt = (k, t, auf) => { se({ [k]: t }); if (auf) sm(true); setTimeout(() => form.current?.querySelector(`[name=${k}]`)?.focus(), 40); };
   const los = (e) => {
     e.preventDefault(); if (!f.t.trim()) return fehlt('t', g ? 'Schreib noch den Namen dazu.' : 'Schreib kurz, worum es geht.'); if (!f.tag) return fehlt('tag', 'Wähl noch einen Tag.');
